@@ -57,21 +57,26 @@ import com.mrchess.core.online.TimeControl
 import com.mrchess.core.rules.Side
 import kotlinx.coroutines.delay
 
-/** "Play Bot | Play Online" at the top of the Play tab. */
+/** Play hub tabs at the top of the Play tab: Play Bot | Two Player | Play Online. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayModeToggle(online: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    SingleChoiceSegmentedButtonRow(modifier.height(34.dp).width(200.dp)) {
-        SegmentedButton(selected = !online, onClick = { onChange(false) }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Play Bot", maxLines = 1) }
-        SegmentedButton(selected = online, onClick = { onChange(true) }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Play Online", maxLines = 1) }
+fun PlayHubTabs(mode: PlayMode, onChange: (PlayMode) -> Unit, modifier: Modifier = Modifier) {
+    val modes = PlayMode.entries
+    SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth().height(36.dp)) {
+        modes.forEachIndexed { i, m ->
+            SegmentedButton(
+                selected = mode == m, onClick = { onChange(m) }, shape = SegmentedButtonDefaults.itemShape(i, modes.size),
+                icon = {}, // no check mark: three labels must fit a phone's width
+            ) { Text(m.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
+        }
     }
 }
 
 @Composable
-fun OnlineScreen(st: OnlineUiState, c: OnlineController, username: String, onPlayBot: () -> Unit, onSignIn: (() -> Unit)?) {
+fun OnlineScreen(st: OnlineUiState, c: OnlineController, username: String, onPlayMode: (PlayMode) -> Unit, onSignIn: (() -> Unit)?) {
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
-            PlayModeToggle(online = true, onChange = { if (!it) onPlayBot() })
+        Box(Modifier.fillMaxWidth().padding(top = 4.dp, start = 8.dp, end = 8.dp), contentAlignment = Alignment.Center) {
+            PlayHubTabs(PlayMode.ONLINE, onChange = onPlayMode)
         }
         when (st.phase) {
             OnlinePhase.LOBBY, OnlinePhase.CONNECTING, OnlinePhase.SEARCHING -> Lobby(st, c, username, onSignIn)
@@ -278,7 +283,7 @@ private fun FinishedBar(st: OnlineUiState, c: OnlineController) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-            Button(onClick = c::review, enabled = st.timeline.nodes.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Game Review") }
+            Button(onClick = c::review, enabled = st.timeline.nodes.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Engine Review") }
             OutlinedButton(onClick = { c.leaveGame(); c.findMatch() }, modifier = Modifier.weight(1f)) { Text("New match") }
             TextButton(onClick = c::leaveGame) { Text("Lobby") }
         }

@@ -9,7 +9,10 @@ import com.mrchess.core.TimelineAnnotator
 import com.mrchess.core.engine.EngineStrength
 import com.mrchess.core.engine.SearchLimit
 import com.mrchess.core.explain.Explanation
+import com.mrchess.core.learn.ThinkTime
 import com.mrchess.core.review.GameSummary
+import com.mrchess.core.review.OpeningBook
+import com.mrchess.core.review.OpeningTracker
 import com.mrchess.core.review.MoveQuality
 import com.mrchess.core.rules.GameResult
 import com.mrchess.core.rules.GameTimeline
@@ -24,6 +27,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -32,6 +36,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class SessionMode { PLAY_AI, TWO_PLAYER, IMPORT_ANALYSIS, POST_GAME_REVIEW }
+
+/**
+ * Mandatory think time for the side to move: [total] seconds for their [moveNumber]-th move,
+ * [left] of them still to wait (0 = they may move).
+ */
+@Immutable
+data class ThinkClock(val moveNumber: Int, val total: Int, val left: Int) {
+    val ready: Boolean get() = left <= 0
+}
 
 /** How the 2 Player board faces the players. The board grid only turns in [SOLO_FLIP]. */
 enum class TwoPlayerView(val label: String, val short: String) {
@@ -126,6 +139,8 @@ class WorkspaceController(
     private val sounds: BoardSoundManager,
     private val history: ReviewRepository,
     private val onSaved: () -> Unit = {},
+    /** Enforce [ThinkTime] before each move of a local game (Play Bot and Two Player; not Learn practice). */
+    private val thinkTime: Boolean = mode == SessionMode.PLAY_AI || mode == SessionMode.TWO_PLAYER,
 ) {
     private val _state = MutableStateFlow(WorkspaceState(mode, title = defaultTitle(mode, 1500)))
     val state: StateFlow<WorkspaceState> = _state
@@ -147,11 +162,71 @@ class WorkspaceController(
      */
     val evalBar: StateFlow<Float> = _evalBar
 
+    private val _opening = MutableStateFlow<OpeningBook.Opening?>(null)
+    /**
+     * The opening of the line on the board (deepest book position up to the current move), named
+     * in the background on every move so the header always shows where the game stands.
+     */
+    val opening: StateFlow<OpeningBook.Opening?> = _opening
+
+    private val _think = MutableStateFlow<ThinkClock?>(null)
+    /** Mandatory think-time countdown for the side to move; null when no move is due from a player. */
+    val think: StateFlow<ThinkClock?> = _think
+    private val _thinkNudge = MutableStateFlow(0)
+    /** Bumped when a move was tried before the think time ran out (the timer badge pulses). */
+    val thinkNudge: StateFlow<Int> = _thinkNudge
+    /** Deadline (elapsed-realtime ms) per position of this game, so browsing back and forth never resets a clock. */
+    private val thinkDeadlines = HashMap<String, Long>()
+
+    private data class ThinkKey(val id: String, val moveNumber: Int)
+
+    private fun thinkKey(st: WorkspaceState): ThinkKey? {
+        if (!thinkTime || st.analysisMode || st.gameOver || st.engineToMove) return null
+        if (st.mode != SessionMode.PLAY_AI && st.mode != SessionMode.TWO_PLAYER) return null
+        val ply = st.timeline.currentPly
+        return ThinkKey("$ply|${st.fen}", ThinkTime.moveNumberAtPly(ply))
+    }
+
+    private fun now() = android.os.SystemClock.elapsedRealtime()
+
+    private fun deadline(k: ThinkKey): Long = thinkDeadlines.getOrPut(k.id) { now() + ThinkTime.secondsFor(k.moveNumber) * 1000L }
+
+    /** Milliseconds the side to move must still think before a move is accepted. */
+    private fun thinkLeftMs(): Long = thinkKey(s)?.let { (deadline(it) - now()).coerceAtLeast(0) } ?: 0
+
+    /** True (and the timer pulses) when the side to move may not submit a move yet. */
+    private fun thinkBlocked(): Boolean {
+        if (thinkLeftMs() <= 0) return false
+        _thinkNudge.update { it + 1 }
+        sounds.play(BoardSoundManager.Sfx.CHECK)
+        return true
+    }
+
     init {
         scope.launch {
             _state.map { st -> evalOf(st) }.distinctUntilChanged().conflate().collect { v ->
                 _evalBar.value = v
                 delay(EVAL_THROTTLE_MS)
+            }
+        }
+        scope.launch {
+            // Keyed on the moves (not their annotations) and the ply, so badges arriving never re-run it.
+            _state.map { st -> st.timeline.nodes.map { it.uci } to st.timeline.currentPly }.distinctUntilChanged().collectLatest {
+                val t = s.timeline
+                _opening.value = withContext(Dispatchers.Default) { OpeningTracker.at(t) }
+            }
+        }
+        scope.launch {
+            _state.map { thinkKey(it) }.distinctUntilChanged().collectLatest { k ->
+                if (k == null) { _think.value = null; return@collectLatest }
+                val total = ThinkTime.secondsFor(k.moveNumber)
+                val end = deadline(k)
+                while (true) {
+                    val left = end - now()
+                    _think.value = ThinkClock(k.moveNumber, total, ((left + 999) / 1000).toInt().coerceAtLeast(0))
+                    if (left <= 0) break
+                    delay(minOf(left, 1000L - (left % 1000L)).coerceAtLeast(16L))
+                }
             }
         }
     }
@@ -178,6 +253,7 @@ class WorkspaceController(
             )
         }
         this.recordId = recordId
+        thinkDeadlines.clear()
         summaryWhenDone = s.mode == SessionMode.POST_GAME_REVIEW
         reschedule()
     }
@@ -190,6 +266,7 @@ class WorkspaceController(
             liveCoach = s.liveCoach, cardOpen = s.liveCoach, twoPlayerView = s.twoPlayerView, title = defaultTitle(s.mode, elo),
         )
         recordId = null
+        thinkDeadlines.clear()
         summaryWhenDone = false
         scope.launch { runCatching { EngineProvider.engine(context).newGame() } }
         reschedule()
@@ -203,9 +280,10 @@ class WorkspaceController(
         ))
         _state.value = WorkspaceState(
             s.mode, timeline = t, twoPlayerView = s.twoPlayerView, player1Side = player1, flipped = player1 == Side.BLACK,
-            liveCoach = s.liveCoach, cardOpen = s.liveCoach, title = "2 Player",
+            liveCoach = s.liveCoach, cardOpen = s.liveCoach, title = "Two Player",
         )
         recordId = null
+        thinkDeadlines.clear()
         reschedule()
     }
 
@@ -217,6 +295,7 @@ class WorkspaceController(
         val pos = st.position
         val sel = st.selected
         if (sel != null && sq in st.targets) {
+            if (thinkBlocked()) return // selection stays: the move can be played once the clock runs out
             val piece = pos[sel]!!
             val promoRank = if (piece.side == Side.WHITE) 7 else 0
             if (piece.type == PieceType.PAWN && sq / 8 == promoRank) _state.update { it.copy(pendingPromotion = sel to sq) }
@@ -237,7 +316,7 @@ class WorkspaceController(
 
     fun playUci(uci: String) {
         val m = runCatching { Move.fromUci(uci) }.getOrNull() ?: return
-        if (s.canMovePieces && s.position.isLegal(m)) play(m)
+        if (s.canMovePieces && s.position.isLegal(m) && !thinkBlocked()) play(m)
     }
 
     /** Plays a move at the current ply; earlier plies branch (later moves are dropped). */
@@ -313,6 +392,7 @@ class WorkspaceController(
             while (target > 0 && t0.positionAt(target).sideToMove != s.userSide) target--
         }
         val t = t0.copy(nodes = t0.nodes.take(target), currentPly = target)
+        thinkDeadlines.clear() // a take-back does not skip the think time
         _state.update {
             it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null,
                 flipped = if (it.autoFlip) t.position.sideToMove == Side.BLACK else it.flipped)
@@ -473,7 +553,7 @@ class WorkspaceController(
     companion object {
         private const val EVAL_THROTTLE_MS = 250L
 
-        fun engineLabel(elo: Int) = if (elo >= 3200) "Stockfish (full)" else "Stockfish $elo"
+        fun engineLabel(elo: Int) = if (elo >= 3200) "Engine (full)" else "Engine $elo"
 
         fun defaultTitle(mode: SessionMode, elo: Int) = when (mode) {
             SessionMode.PLAY_AI -> "vs ${eloLabel(elo)}"
@@ -483,10 +563,10 @@ class WorkspaceController(
         }
 
         fun eloLabel(elo: Int) = when {
-            elo >= 3200 -> "Stockfish full (3200+)"
+            elo >= 3200 -> "Engine full (3200+)"
             elo < 950 -> "Beginner bot (~800)"
             elo < EngineStrength.MIN_ELO -> "Casual bot (~1100)"
-            else -> "Stockfish $elo"
+            else -> "Engine $elo"
         }
 
         /** First move index with a given quality for a side, for summary jumps. */

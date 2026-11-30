@@ -1,0 +1,27 @@
+name: puzzle-openings
+# Adds the source game's opening (Lichess OpeningTags, CC0) to every bundled puzzle and commits it.
+on:
+  push:
+    paths: [scripts/add_puzzle_openings.py]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  openings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag the bundled puzzles with their openings
+        run: |
+          DIR=chesscore/src/main/resources/com/mrchess/core/puzzle
+          curl -sSfL https://database.lichess.org/lichess_db_puzzle.csv.zst | zstd -dc \
+            | python3 scripts/add_puzzle_openings.py "$DIR/puzzles_tiers.csv" "$DIR/puzzles_gm.csv"
+          head -3 "$DIR/puzzles_tiers.csv"
+      - name: Commit the resources
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add chesscore/src/main/resources/com/mrchess/core/puzzle/
+          git diff --cached --quiet && exit 0
+          git commit -m "Add the source opening to every bundled puzzle (Lichess puzzle database, CC0)"
+          git push origin HEAD:${GITHUB_REF_NAME}

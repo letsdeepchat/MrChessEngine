@@ -27,7 +27,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { PLAY, TWO_PLAYER, IMPORT, REVIEW, PUZZLES, TV }
+enum class Screen { PLAY, LEARN, IMPORT, REVIEW, PUZZLES, TV }
+
+/** The three tabs at the top of the Play hub. */
+enum class PlayMode(val label: String) { BOT("Play Bot"), TWO_PLAYER("Two Player"), ONLINE("Play Online") }
 
 data class ImportState(
     val text: String = "",
@@ -61,11 +64,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val cloudName: StateFlow<String?> get() = history.cloud.profileName
     private val _showThemeSheet = MutableStateFlow(false)
     val showThemeSheet: StateFlow<Boolean> = _showThemeSheet
-    private val _playOnline = MutableStateFlow(false)
-    /** Play tab mode: false = Play Bot (Stockfish), true = Play Online. */
-    val playOnline: StateFlow<Boolean> = _playOnline
-    fun setPlayOnline(on: Boolean) {
-        _playOnline.value = on
+    private val _playMode = MutableStateFlow(PlayMode.BOT)
+    /** Play hub tab: Play Bot, Two Player or Play Online. */
+    val playMode: StateFlow<PlayMode> = _playMode
+    fun setPlayMode(m: PlayMode) {
+        _playMode.value = m
+        narrator.stop()
         activate()
     }
 
@@ -162,6 +166,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     val play = controller(SessionMode.PLAY_AI)
     val twoPlayer = controller(SessionMode.TWO_PLAYER).also { it.newTwoPlayerGame() }
+
+    /** Learn tab: Classic Basics, Practice (positions against the bot) and Opening Practice. */
+    val learn by lazy {
+        LearnController(viewModelScope, sounds, practice = WorkspaceController(ctx, viewModelScope, SessionMode.PLAY_AI, sounds, history, thinkTime = false),
+            onChanged = { activate() })
+    }
     private val _importWs = MutableStateFlow<WorkspaceController?>(null)
     val importWorkspace: StateFlow<WorkspaceController?> = _importWs
     private val _reviewWs = MutableStateFlow<WorkspaceController?>(null)
@@ -189,7 +199,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { soundPack.collect { sounds.pack = it } }
     }
 
+    private var learnStarted = false
+
     fun go(s: Screen) {
+        if (s == Screen.LEARN) learnStarted = true
         val was = _screen.value
         _screen.value = s
         narrator.stop()
@@ -200,8 +213,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Only the visible session may use the engine. */
     private fun activate() {
         val s = _screen.value
-        play.setActive(s == Screen.PLAY && !playOnline.value)
-        twoPlayer.setActive(s == Screen.TWO_PLAYER)
+        play.setActive(s == Screen.PLAY && playMode.value == PlayMode.BOT)
+        twoPlayer.setActive(s == Screen.PLAY && playMode.value == PlayMode.TWO_PLAYER)
+        if (learnStarted) learn.practice.setActive(s == Screen.LEARN && learn.state.value.practice != null)
         _importWs.value?.setActive(s == Screen.IMPORT)
         _reviewWs.value?.setActive(s == Screen.REVIEW)
     }
@@ -280,6 +294,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun newGameFromElsewhere() {
         _pendingNewGame.value = true
+        _playMode.value = PlayMode.BOT
         go(Screen.PLAY)
     }
 
@@ -383,6 +398,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val t = GameTimeline(Position.fromFen(fen).toFen(), tags = mapOf("White" to if (side == Side.WHITE) "You" else engine, "Black" to if (side == Side.BLACK) "You" else engine))
         play.newGame(side, play.state.value.elo)
         play.load(t, WorkspaceController.defaultTitle(SessionMode.PLAY_AI, play.state.value.elo))
+        _playMode.value = PlayMode.BOT
         go(Screen.PLAY)
     }
 
