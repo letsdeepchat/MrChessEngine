@@ -27,16 +27,50 @@ data class Puzzle(val id: String, val fen: String, val moves: List<String>, val 
     }
 }
 
-/** The bundled grandmaster-level set (Lichess puzzle database, CC0; ratings 2500+). */
-object PuzzleSet {
-    val all: List<Puzzle> by lazy {
-        val s = PuzzleSet::class.java.getResourceAsStream("/com/mrchess/core/puzzle/puzzles_gm.csv") ?: return@lazy emptyList()
-        s.bufferedReader().useLines { lines -> lines.drop(1).mapNotNull(Puzzle::parseCsvLine).toList() }
+/**
+ * Skill tiers for the Puzzles tab, by puzzle rating. [range] is inclusive; Grandmaster is open-ended.
+ */
+enum class PuzzleTier(val id: String, val label: String, val range: IntRange) {
+    BEGINNER("beginner", "Beginner", 0..999),
+    INTERMEDIATE("intermediate", "Intermediate", 1000..1399),
+    EXPERT("expert", "Expert", 1400..1999),
+    MASTER("master", "Master / IM", 2000..2399),
+    GRANDMASTER("gm", "Grandmaster", 2400..9999);
+
+    /** "< 1000", "1000–1400", "2400+" */
+    val ratingLabel: String get() = when {
+        range.first == 0 -> "< ${range.last + 1}"
+        range.last >= 9999 -> "${range.first}+"
+        else -> "${range.first}–${range.last + 1}"
     }
 
-    /** Adaptive, randomised pick (see [PuzzleSelector]). */
-    fun next(history: PuzzleHistory, exclude: String? = null, random: Random = Random.Default): Puzzle? =
-        PuzzleSelector.pick(all, history, exclude, random)
+    operator fun contains(p: Puzzle) = p.rating in range
+
+    companion object {
+        fun byId(id: String?): PuzzleTier? = entries.firstOrNull { it.id == id }
+        fun of(rating: Int): PuzzleTier = entries.first { rating in it.range }
+    }
+}
+
+/**
+ * The bundled puzzles (Lichess puzzle database, CC0): puzzles_tiers.csv covers 400–2499 for the
+ * Beginner…Grandmaster tiers, puzzles_gm.csv the 2500+ grandmaster set.
+ */
+object PuzzleSet {
+    val all: List<Puzzle> by lazy {
+        (load("puzzles_tiers.csv") + load("puzzles_gm.csv")).distinctBy { it.id }.sortedBy { it.rating }
+    }
+
+    private fun load(name: String): List<Puzzle> {
+        val s = PuzzleSet::class.java.getResourceAsStream("/com/mrchess/core/puzzle/$name") ?: return emptyList()
+        return s.bufferedReader().useLines { lines -> lines.drop(1).mapNotNull(Puzzle::parseCsvLine).toList() }
+    }
+
+    fun inTier(tier: PuzzleTier?): List<Puzzle> = if (tier == null) all else all.filter { it in tier }
+
+    /** Adaptive, randomised pick (see [PuzzleSelector]); [tier] null means "near my rating" across all tiers. */
+    fun next(history: PuzzleHistory, exclude: String? = null, random: Random = Random.Default, tier: PuzzleTier? = null): Puzzle? =
+        PuzzleSelector.pick(all, history, exclude, random, tier)
 }
 
 /**
@@ -76,25 +110,33 @@ object PuzzleSelector {
     const val MIN_CANDIDATES = 10
     /** A missed puzzle may return once this many other puzzles have been attempted. */
     const val RETRY_GAP = 5
-    /** If nothing is within ±[WIDE_WINDOW], pick among this many closest-rated puzzles. */
+    /** If fewer than [MIN_CANDIDATES] are within ±[WIDE_WINDOW], pick among this many closest-rated puzzles. */
     const val NEAREST = 20
 
     fun eligible(all: List<Puzzle>, h: PuzzleHistory, exclude: String?): List<Puzzle> = all.filter { p ->
         p.id != exclude && p.id !in h.solved && h.failed[p.id].let { at -> at == null || h.attempts - at >= RETRY_GAP }
     }
 
-    fun pick(all: List<Puzzle>, h: PuzzleHistory, exclude: String? = null, random: Random = Random.Default): Puzzle? {
-        var pool = eligible(all, h, exclude)
+    /**
+     * A random unsolved puzzle near the player's Elo. With a [tier], only that tier's puzzles are
+     * candidates and the target rating is the player's Elo clamped into the tier, so a 1500 player
+     * choosing Beginner gets the hardest beginner puzzles first, never the same sequence twice.
+     * Returns null only when [tier] has no bundled puzzles.
+     */
+    fun pick(all: List<Puzzle>, h: PuzzleHistory, exclude: String? = null, random: Random = Random.Default, tier: PuzzleTier? = null): Puzzle? {
+        val scope = if (tier == null) all else all.filter { it in tier }
+        val target = if (tier == null) h.elo else h.elo.coerceIn(tier.range.first, minOf(tier.range.last, 3400))
+        var pool = eligible(scope, h, exclude)
         if (pool.isEmpty()) {
             // Everything solved (or waiting to come back): fall back to missed ones, then to anything.
-            pool = all.filter { it.id != exclude && it.id !in h.solved }.ifEmpty { all.filter { it.id != exclude } }
+            pool = scope.filter { it.id != exclude && it.id !in h.solved }.ifEmpty { scope.filter { it.id != exclude } }.ifEmpty { scope }
         }
         if (pool.isEmpty()) return null
-        fun within(w: Int) = pool.filter { kotlin.math.abs(it.rating - h.elo) <= w }
+        fun within(w: Int) = pool.filter { kotlin.math.abs(it.rating - target) <= w }
         val near = within(WINDOW)
         val candidates = when {
             near.size >= MIN_CANDIDATES -> near
-            else -> within(WIDE_WINDOW).ifEmpty { pool.sortedBy { kotlin.math.abs(it.rating - h.elo) }.take(NEAREST) }
+            else -> within(WIDE_WINDOW).takeIf { it.size >= MIN_CANDIDATES } ?: pool.sortedBy { kotlin.math.abs(it.rating - target) }.take(NEAREST)
         }
         return candidates.random(random)
     }

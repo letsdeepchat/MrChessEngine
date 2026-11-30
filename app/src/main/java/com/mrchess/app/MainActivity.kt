@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Icon
@@ -37,6 +38,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import android.view.WindowManager
+import com.mrchess.app.ui.LiveTvScreen
 import com.mrchess.app.ui.BoardThemeSheet
 import com.mrchess.app.ui.CloudUi
 import com.mrchess.app.ui.OnlineScreen
@@ -137,9 +141,19 @@ class MainActivity : ComponentActivity() {
                             NavigationBarItem(screen == Screen.IMPORT, { vm.go(Screen.IMPORT) }, { Icon(Icons.Filled.FileOpen, null) }, label = { NavLabel("Import") })
                             NavigationBarItem(screen == Screen.REVIEW, { vm.go(Screen.REVIEW) }, { Icon(Icons.Filled.Analytics, null) }, label = { NavLabel("Review") })
                             NavigationBarItem(screen == Screen.PUZZLES, { vm.go(Screen.PUZZLES) }, { Icon(Icons.Filled.Extension, null) }, label = { NavLabel("Puzzles") })
+                            NavigationBarItem(screen == Screen.TV, { vm.go(Screen.TV) }, { Icon(Icons.Filled.LiveTv, null) }, label = { NavLabel("TV") })
                         }
                     },
                 ) { pad ->
+                    // Every chessboard session keeps the screen on: Play (bot and online), 2 Player,
+                    // an open Import / Review analysis, Puzzles and Live TV. The lists stay normal.
+                    KeepScreenOn(
+                        when (screen) {
+                            Screen.IMPORT -> importWs != null
+                            Screen.REVIEW -> reviewWs != null
+                            else -> true
+                        },
+                    )
                     Box(Modifier.fillMaxSize().padding(pad)) {
                         when (screen) {
                             Screen.PLAY -> if (playOnline) {
@@ -157,6 +171,10 @@ class MainActivity : ComponentActivity() {
                             Screen.PUZZLES -> {
                                 val ps by vm.puzzles.state.collectAsStateWithLifecycle()
                                 PuzzleScreen(ps, vm.puzzles, common)
+                            }
+                            Screen.TV -> {
+                                val ts by vm.tv.state.collectAsStateWithLifecycle()
+                                LiveTvScreen(ts, vm.tv, common)
                             }
                             Screen.REVIEW -> reviewWs?.let { c ->
                                 Workspace(c, common, hooks(c))
@@ -184,6 +202,19 @@ class MainActivity : ComponentActivity() {
         val st by c.state.collectAsStateWithLifecycle()
         val speaking by vm.narrator.speaking.collectAsStateWithLifecycle()
         UnifiedChessWorkspace(st, c, vm.narrator, speaking, menu, hooks)
+    }
+
+    /**
+     * FLAG_KEEP_SCREEN_ON on the window while [on]: the display never dims during long thinks,
+     * engine analysis or spectating. Android drops it by itself while the app is in the background.
+     */
+    @Composable
+    private fun KeepScreenOn(on: Boolean) {
+        DisposableEffect(on) {
+            val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            if (on) window.addFlags(flag) else window.clearFlags(flag)
+            onDispose { window.clearFlags(flag) }
+        }
     }
 
     /** Bottom-bar label: one line, slightly smaller, so "2 Player" lines up with the other tabs. */

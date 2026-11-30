@@ -1,3 +1,4 @@
-puzzles_gm.csv: puzzles rated 2500+ selected from the Lichess puzzle database
-(https://database.lichess.org/#puzzles), released under CC0 1.0 (public domain).
-Regenerate with scripts/extract_gm_puzzles.py (see .github/workflows/puzzles.yml on the puzzle-data branch).
+puzzles_gm.csv (2500+) and puzzles_tiers.csv (400-2499, the Beginner to Grandmaster tiers) are
+selected from the Lichess puzzle database (https://database.lichess.org/#puzzles), released under
+CC0 1.0 (public domain). Regenerate puzzles_tiers.csv with scripts/extract_puzzles.py
+(.github/workflows/puzzles.yml) and puzzles_gm.csv with scripts/extract_gm_puzzles.py.

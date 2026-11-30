@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No INTERNET permission: the app is 100% offline by design. -->
+<!-- Play, puzzles, engine, review, recognition and voice are fully offline. The network is used
+     only by Live TV (Lichess's public API) and, in the cloud build, sign-in, backup and online play. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Lets the app find the device's (offline) text-to-speech engine on Android 11+. -->
     <queries>

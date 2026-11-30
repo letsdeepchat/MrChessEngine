@@ -1,6 +1,8 @@
 package com.mrchess.core
 
+import com.mrchess.core.puzzle.Puzzle
 import com.mrchess.core.puzzle.PuzzleHistory
+import com.mrchess.core.puzzle.PuzzleTier
 import com.mrchess.core.puzzle.PuzzleRating
 import com.mrchess.core.puzzle.PuzzleSelector
 import com.mrchess.core.puzzle.PuzzleSession
@@ -14,8 +16,8 @@ import kotlin.random.Random
 class PuzzleTest {
     @Test fun everyBundledPuzzleIsPlayable() {
         val all = PuzzleSet.all
-        assertTrue("expected the GM set, got ${all.size}", all.size > 400)
-        assertTrue(all.all { it.rating >= 2500 })
+        assertTrue("expected at least the GM set, got ${all.size}", all.size > 400)
+        assertTrue("2500+ GM set is bundled", all.count { it.rating >= 2500 } > 400)
         for (p in all) {
             var s = PuzzleSession(p).opponentMove()
             while (!s.finished) {
@@ -59,9 +61,10 @@ class PuzzleTest {
     }
 
     @Test fun lowRatedPlayerStillGetsTheClosestPuzzles() {
-        // The bundled set starts at 2500, so a new 1500 player gets the easiest ones, at random.
-        val picks = (0 until 50).map { PuzzleSet.next(PuzzleHistory(), random = Random(it))!! }
-        val easiest = PuzzleSet.all.sortedBy { it.rating }.take(PuzzleSelector.NEAREST).maxOf { it.rating }
+        // With only the 2500+ set, a new 1500 player gets the easiest ones, at random.
+        val gm = PuzzleSet.all.filter { it.rating >= 2500 }
+        val picks = (0 until 50).map { PuzzleSelector.pick(gm, PuzzleHistory(), random = Random(it))!! }
+        val easiest = gm.sortedBy { it.rating }.take(PuzzleSelector.NEAREST).maxOf { it.rating }
         assertTrue(picks.all { it.rating <= easiest })
         assertTrue(picks.map { it.id }.toSet().size > 5)
     }
@@ -78,5 +81,55 @@ class PuzzleTest {
         h = h.record(p, solvedCleanly = true)
         assertTrue(p.id in h.solved && p.id !in h.failed)
         assertEquals(7, h.attempts)
+    }
+
+    /** A synthetic spread of ratings 400..2990 (real, playable lines; only ids and ratings differ). */
+    private val spread: List<Puzzle> by lazy {
+        val base = PuzzleSet.all.filter { it.rating >= 2500 }
+        (400 until 3000 step 10).flatMapIndexed { i, r -> (0 until 3).map { k -> base[(i * 3 + k) % base.size].copy(id = "s$r-$k", rating = r) } }
+    }
+
+    @Test fun tiersCoverEveryRatingOnce() {
+        for (r in listOf(0, 400, 999, 1000, 1399, 1400, 1999, 2000, 2399, 2400, 3300)) {
+            assertEquals(1, PuzzleTier.entries.count { r in it.range })
+        }
+        assertEquals(PuzzleTier.BEGINNER, PuzzleTier.of(999))
+        assertEquals(PuzzleTier.GRANDMASTER, PuzzleTier.of(2400))
+        assertEquals("< 1000", PuzzleTier.BEGINNER.ratingLabel)
+        assertEquals("1000–1400", PuzzleTier.INTERMEDIATE.ratingLabel)
+        assertEquals("2400+", PuzzleTier.GRANDMASTER.ratingLabel)
+        PuzzleTier.entries.forEach { assertEquals(it, PuzzleTier.byId(it.id)) }
+    }
+
+    @Test fun tierPicksStayInTierNearRatingAndAreRandom() {
+        val h = PuzzleHistory(elo = 1500)
+        for (tier in PuzzleTier.entries) {
+            val picks = (0 until 100).map { PuzzleSelector.pick(spread, h, random = Random(it), tier = tier)!! }
+            assertTrue("$tier", picks.all { it in tier })
+            assertTrue("$tier should vary", picks.map { it.id }.toSet().size > 10)
+            val target = 1500.coerceIn(tier.range.first, minOf(tier.range.last, 3400))
+            assertTrue("$tier near $target", picks.all { kotlin.math.abs(it.rating - target) <= PuzzleSelector.WIDE_WINDOW })
+        }
+        // In the player's own tier the window centres on their Elo.
+        val own = (0 until 100).map { PuzzleSelector.pick(spread, h, random = Random(it), tier = PuzzleTier.EXPERT)!! }
+        assertTrue(own.all { it.rating in 1350..1650 })
+    }
+
+    @Test fun tierNeverRepeatsSolvedAndFallsBackWhenExhausted() {
+        val tier = PuzzleTier.BEGINNER
+        val inTier = spread.filter { it in tier }
+        val solved = inTier.drop(3).map { it.id }.toSet()
+        val h = PuzzleHistory(elo = 800, solved = solved)
+        repeat(50) { assertTrue(PuzzleSelector.pick(spread, h, random = Random(it), tier = tier)!!.id !in solved) }
+        val all = PuzzleHistory(elo = 800, solved = inTier.map { it.id }.toSet())
+        assertTrue(PuzzleSelector.pick(spread, all, tier = tier)!! in tier)
+        assertEquals(null, PuzzleSelector.pick(spread.filter { it !in tier }, h, tier = tier))
+    }
+
+    @Test fun bundledTiersArePopulatedWhenTheTierSetIsPresent() {
+        val all = PuzzleSet.all
+        if (all.none { it.rating < 2400 }) return // puzzles_tiers.csv not generated in this checkout
+        for (tier in PuzzleTier.entries) assertTrue("$tier: ${PuzzleSet.inTier(tier).size}", PuzzleSet.inTier(tier).size >= 100)
+        assertEquals(all.size, all.map { it.id }.toSet().size)
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -26,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mrchess.core.puzzle.PuzzleRating
 import com.mrchess.core.puzzle.PuzzleSession
+import com.mrchess.core.puzzle.PuzzleSet
+import com.mrchess.core.puzzle.PuzzleTier
 import com.mrchess.core.rules.Side
 import kotlin.math.roundToInt
 
@@ -56,7 +60,7 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // ---- header: Elo estimate
         Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("GM Puzzles", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("Puzzles", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(50)) {
                 Text(
                     "Your Elo ${st.stats.rating.roundToInt()}" + if (st.stats.played < PuzzleRating.PROVISIONAL) "?" else "",
@@ -73,11 +77,30 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
                 }
             }
         }
+        // ---- skill tiers: "For you" follows the player's Elo across every tier.
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FilterChip(selected = st.tier == null, onClick = { c.setTier(null) }, label = { Text("For you", maxLines = 1) })
+            PuzzleTier.entries.forEach { t ->
+                FilterChip(
+                    selected = st.tier == t, onClick = { c.setTier(t) },
+                    label = { Text("${t.label} · ${t.ratingLabel}", maxLines = 1) },
+                )
+            }
+        }
         val stats = st.stats
+        val tier = st.tier
+        val tierLine = if (tier == null || st.session == null) null else remember(tier, st.history.solved) {
+            val inTier = PuzzleSet.inTier(tier)
+            "${tier.label}: solved ${inTier.count { it.id in st.history.solved }} of ${inTier.size}"
+        }
         Text(
-            if (stats.played == 0) "Every puzzle here is rated 2500+ (grandmaster level). Your estimate starts at 1500 and moves with each first attempt."
+            if (stats.played == 0) "Pick a skill tier, or \"For you\" for puzzles near your rating. Your estimate starts at 1500 and moves with each first attempt."
             else "${PuzzleRating.title(stats.rating)} · solved ${stats.solved} of ${stats.played}" +
-                if (stats.played < PuzzleRating.PROVISIONAL) " · provisional until ${PuzzleRating.PROVISIONAL} puzzles" else "",
+                (if (stats.played < PuzzleRating.PROVISIONAL) " · provisional until ${PuzzleRating.PROVISIONAL} puzzles" else "") +
+                (tierLine?.let { " · $it" } ?: ""),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp),
         )
