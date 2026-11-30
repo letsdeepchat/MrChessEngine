@@ -12,7 +12,11 @@ import kotlin.math.roundToInt
  * [moves][0] is that move, and the solver plays moves[1], moves[3], … with the opponent's
  * replies in between.
  */
-data class Puzzle(val id: String, val fen: String, val moves: List<String>, val rating: Int, val themes: List<String>) {
+data class Puzzle(
+    val id: String, val fen: String, val moves: List<String>, val rating: Int, val themes: List<String>,
+    /** Lichess OpeningTags of the source game, e.g. ["Sicilian_Defense", "Sicilian_Defense_Najdorf_Variation"]. */
+    val openingTags: List<String> = emptyList(),
+) {
     /** The position the solver sees after the opponent's setup move. */
     val solverSide: Side get() = Position.fromFen(fen).sideToMove.opposite
     val solverMoves: Int get() = moves.size / 2
@@ -22,7 +26,7 @@ data class Puzzle(val id: String, val fen: String, val moves: List<String>, val 
             val p = line.split(',')
             if (p.size < 5) return null
             return Puzzle(p[0], p[1], p[2].split(' ').filter { it.isNotBlank() }, p[3].toIntOrNull() ?: return null,
-                p[4].split(' ').filter { it.isNotBlank() })
+                p[4].split(' ').filter { it.isNotBlank() }, p.getOrNull(5).orEmpty().split(' ').filter { it.isNotBlank() })
         }
     }
 }

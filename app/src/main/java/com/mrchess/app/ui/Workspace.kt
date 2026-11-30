@@ -31,6 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
@@ -169,8 +171,10 @@ data class WorkspaceHooks(
     val openNewGame: Boolean = false,
     val onNewGameOpened: () -> Unit = {},
     val onShare: (String) -> Unit = {},
-    /** Optional control floated at the top of the space above the board (Play: Bot | Online). */
+    /** Optional control floated at the top of the space above the board (Play hub: Play Bot | Two Player | Play Online). */
     val topSlot: (@Composable () -> Unit)? = null,
+    /** Replaces the default buttons of the bar under the board (Learn → Practice). */
+    val actionsOverride: List<BarAction>? = null,
 )
 
 /**
@@ -207,7 +211,7 @@ fun UnifiedChessWorkspace(
         Unit
     }
     val hasMoves = st.timeline.nodes.isNotEmpty()
-    val actions = when (st.mode) {
+    val actions = hooks.actionsOverride ?: when (st.mode) {
         SessionMode.PLAY_AI, SessionMode.TWO_PLAYER -> listOf(
             BarAction(Icons.Filled.Add, "New Game") { newGame() },
             if (st.gameOver) BarAction(Icons.Filled.RestartAlt, "Restart") { c.restart() }
@@ -236,10 +240,13 @@ fun UnifiedChessWorkspace(
             MoveStrip(st, c)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val hint = st.currentHint
-                hooks.topSlot?.let { slot -> Box(Modifier.align(Alignment.TopCenter).padding(top = 4.dp)) { slot() } }
+                hooks.topSlot?.let { slot -> Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = 4.dp, start = 8.dp, end = 8.dp)) { slot() } }
+                // Below the hub tabs when they are shown.
+                val below = if (hooks.topSlot != null) 44.dp else 6.dp
                 ThrottledEvalBar(c, st.flipped, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(6.dp))
                 StatusBadge(st, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 10.dp))
-                LiveAccuracy(st, Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 6.dp))
+                LiveAccuracy(st, Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = below))
+                ThinkTimer(st, c, Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = below))
                 if (st.tabletop) TabletopTurn(st, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp))
                 val hasCard = hint != null || st.inspecting
                 if (!st.cardOpen && hasCard) {
@@ -390,13 +397,80 @@ private fun LiveAccuracy(st: WorkspaceState, modifier: Modifier) {
     }
 }
 
+/**
+ * Mandatory think time: "Think 12s" with a draining ring while the side to move must wait, then
+ * "Move 4 · Ready". Reads its own flows, so the per-second tick redraws only this badge. In a
+ * tabletop Two Player game it turns to face the player at the top edge on their turn.
+ */
+@Composable
+private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Modifier) {
+    val clock by c.think.collectAsState()
+    val nudge by c.thinkNudge.collectAsState()
+    val k = clock ?: return
+    var pulse by remember { mutableStateOf(false) }
+    LaunchedEffect(nudge) {
+        if (nudge > 0) { pulse = true; kotlinx.coroutines.delay(350); pulse = false }
+    }
+    val scale by animateFloatAsState(if (pulse) 1.18f else 1f, tween(150), label = "thinkPulse")
+    val waiting = !k.ready
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (waiting) Color(0xFFF7C631) else Color(0xFF81B64C),
+        contentColor = if (waiting) Color(0xFF202020) else Color.White,
+        modifier = modifier.graphicsLayer {
+            scaleX = scale; scaleY = scale
+            rotationZ = if (st.tabletop && st.topPlayerToMove) 180f else 0f
+        },
+    ) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (waiting) {
+                CircularProgressIndicator(
+                    progress = { k.left / k.total.toFloat() }, modifier = Modifier.size(12.dp), strokeWidth = 2.dp,
+                    color = Color(0xFF202020), trackColor = Color(0x33202020),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text("Think ${k.left}s", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+            } else {
+                Icon(Icons.Filled.Check, null, Modifier.size(14.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("Move ${k.moveNumber} · Ready", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------- header & strip
 
+/**
+ * Header: the opening of the line on the board (named by [WorkspaceController.opening] in the
+ * background) above the session title, then the board controls.
+ */
 @Composable
 private fun Header(st: WorkspaceState, c: WorkspaceController, menu: List<HeaderAction>) {
     var menuOpen by remember { mutableStateOf(false) }
+    val opening by c.opening.collectAsState()
     Row(Modifier.fillMaxWidth().height(HeaderH).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(st.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            val o = opening
+            val openingText = when {
+                o != null -> o.name
+                st.timeline.currentPly == 0 && com.mrchess.core.review.OpeningBook.isStart(st.position) -> "Starting position"
+                else -> null
+            }
+            if (openingText != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        (o?.let { "${it.eco} " } ?: "") + openingText, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(st.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(st.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
         if (st.mode == SessionMode.TWO_PLAYER) {
             // Mode selector pill: shows the current seating mode, opens the list of all three.
             var pick by remember { mutableStateOf(false) }
@@ -633,7 +707,7 @@ private fun CoachCard(st: WorkspaceState, c: WorkspaceController, narrator: Ches
                 when {
                     node != null -> InsightBody(node.annotation, node.san)
                     hint != null -> HintBody(hint, st.position, onPlay = { c.playUci(it.uci) }, canPlay = st.canMovePieces)
-                    st.hintLoading -> Text("Stockfish is analysing at full strength…", color = CardMuted)
+                    st.hintLoading -> Text("The engine is analysing at full strength…", color = CardMuted)
                     else -> Text("Tap “Best move + why” for the engine’s move and the reasons behind it.", color = CardMuted)
                 }
             }
@@ -691,36 +765,56 @@ private fun TagChip(text: String) {
 
 // ---------------------------------------------------------------------------- summary
 
+/**
+ * Engine Review: the game's header (players, result, opening), then the move classifications
+ * from Brilliant to Blunder, then the overall Game Rating and accuracy, then accuracy per phase.
+ */
 @Composable
 private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: () -> Unit, onNewGame: () -> Unit, onStartReview: () -> Unit) {
     val sum = st.summary
     val maxH = (LocalConfiguration.current.screenHeightDp * 0.9f).dp
+    val moves = st.timeline.nodes
+    val opening = remember(moves.size, moves.lastOrNull()?.uci) { com.mrchess.core.review.OpeningTracker.ofGame(st.timeline) }
     Dialog(onDismissRequest = c::closeSummary, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             color = CardBg, contentColor = CardText, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, CardBorder), shadowElevation = 8.dp,
             modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = maxH),
         ) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                // ---- summary header
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Game Review", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Icon(Icons.Filled.QueryStats, null, Modifier.size(20.dp), tint = Color(0xFF81B64C))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Engine Review", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     IconButton(onClick = c::closeSummary) { Icon(Icons.Filled.Close, "Close", tint = CardText) }
                 }
-                if (sum.total == 0) { Text("Play some moves first.", color = CardMuted); return@Column }
-                if (sum.annotated < sum.total) Text("Analysed ${sum.annotated} of ${sum.total} moves…", color = CardMuted, style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(8.dp))
+                val w = st.timeline.tags["White"] ?: "White"
+                val b = st.timeline.tags["Black"] ?: "Black"
+                Text("$w vs $b · ${st.timeline.toGame().result.pgn} · ${(moves.size + 1) / 2} moves", color = CardMuted, style = MaterialTheme.typography.bodySmall)
+                Surface(color = Color(0xFF2E2A42), shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, CardBorder), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(16.dp), tint = Color(0xFFA88865))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            opening?.let { "Opening: ${it.eco} ${it.name}" } ?: "Opening: not in the book",
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                if (sum.total == 0) { Spacer(Modifier.height(8.dp)); Text("Play some moves first.", color = CardMuted); return@Column }
+                if (sum.annotated < sum.total) Text("Analysed ${sum.annotated} of ${sum.total} moves…", color = CardMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+
+                // ---- move classifications (primary)
+                SectionTitle("Move classifications")
                 Row {
                     Spacer(Modifier.weight(1.4f))
                     for (side in Side.entries) Text(st.timeline.tags[side.label] ?: side.label, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Accuracy", Modifier.weight(1.4f), color = CardMuted)
-                    for (side in Side.entries) RatingPill(sum.accuracy(side)?.let { "%.1f".format(it) } ?: "–", side, Modifier.weight(1f))
-                }
                 for (q in MoveQuality.SUMMARY) {
                     Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1.4f), verticalAlignment = Alignment.CenterVertically) {
-                            QualityDot(q, 18.dp)
-                            Text("  ${q.label}")
+                            QualityDot(q, 20.dp)
+                            Text("  ${q.label}", fontWeight = FontWeight.SemiBold)
                         }
                         for (side in Side.entries) {
                             val n = sum.count(side, q)
@@ -730,15 +824,28 @@ private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: (
                                 Modifier.weight(1f).then(if (n > 0 && idx != null) Modifier.clickable { c.inspect(idx) } else Modifier),
                                 color = if (n > 0) Color(q.color) else CardMuted,
                                 fontWeight = if (n > 0) FontWeight.Bold else FontWeight.Normal,
+                                style = MaterialTheme.typography.titleMedium,
                             )
                         }
                     }
                 }
+                Text("Tap a count to jump to that move.", style = MaterialTheme.typography.bodySmall, color = CardMuted)
+
+                // ---- game rating
                 HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
+                SectionTitle("Game Rating", top = 0.dp)
                 Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Game Rating", Modifier.weight(1.4f), fontWeight = FontWeight.SemiBold)
                     for (side in Side.entries) RatingPill(sum.gameRating(side, ratingBase(st.timeline, side))?.toString() ?: "–", side, Modifier.weight(1f))
                 }
+                Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Accuracy", Modifier.weight(1.4f), color = CardMuted)
+                    for (side in Side.entries) RatingPill(sum.accuracy(side)?.let { "%.1f%%".format(it) } ?: "–", side, Modifier.weight(1f))
+                }
+
+                // ---- phase accuracy
+                HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
+                SectionTitle("Phase Accuracy", top = 0.dp)
                 for (p in GamePhase.entries) {
                     Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(p.label, Modifier.weight(1.4f), color = CardMuted)
@@ -746,7 +853,7 @@ private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: (
                             val ph = sum.phase(side, p)
                             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                 if (ph == null) Text("—", color = CardMuted)
-                                else { Text("%.1f%% ".format(ph.accuracy)); QualityDot(ph.badge, 16.dp) }
+                                else { Text("%.1f%% ".format(ph.accuracy), fontWeight = FontWeight.SemiBold); QualityDot(ph.badge, 16.dp) }
                             }
                         }
                     }
@@ -762,8 +869,6 @@ private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: (
                         }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text("Tap a count to jump to that move.", style = MaterialTheme.typography.bodySmall, color = CardMuted)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onShare, modifier = Modifier.weight(1f), border = BorderStroke(1.dp, CardBorder)) {
@@ -781,6 +886,12 @@ private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: (
             }
         }
     }
+}
+
+@Composable
+private fun SectionTitle(text: String, top: androidx.compose.ui.unit.Dp = 10.dp) {
+    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = CardMuted,
+        modifier = Modifier.padding(top = top, bottom = 4.dp))
 }
 
 @Composable
@@ -802,11 +913,11 @@ private fun RatingPill(text: String, side: Side, modifier: Modifier) {
     }
 }
 
-/** A side's known rating: an Elo tag, or the engine strength in a "Stockfish 2400" player name. */
+/** A side's known rating: an Elo tag, or the engine strength in an "Engine 2400" (before 1.9: "Stockfish 2400") player name. */
 private fun knownElo(t: com.mrchess.core.rules.GameTimeline, side: Side): Int? {
     t.tags["${side.label}Elo"]?.toIntOrNull()?.let { return it }
     val name = t.tags[side.label] ?: return null
-    if (!name.startsWith("Stockfish")) return null
+    if (!name.startsWith("Engine") && !name.startsWith("Stockfish")) return null
     return Regex("\\d{3,4}").find(name)?.value?.toIntOrNull() ?: 3200
 }
 
@@ -820,8 +931,9 @@ private fun shareText(st: WorkspaceState): String {
     val w = t.tags["White"] ?: "White"
     val b = t.tags["Black"] ?: "Black"
     return buildString {
-        appendLine("Mr. Chess Trainer game review")
+        appendLine("Mr. Chess Trainer · Engine Review")
         appendLine("$w vs $b · ${t.toGame().result.pgn}")
+        com.mrchess.core.review.OpeningTracker.ofGame(t)?.let { appendLine("Opening: ${it.eco} ${it.name}") }
         appendLine("Accuracy: $w ${sum.accuracyWhite?.let { "%.1f%%".format(it) } ?: "–"} · $b ${sum.accuracyBlack?.let { "%.1f%%".format(it) } ?: "–"}")
         appendLine("Game rating: $w ${sum.gameRating(Side.WHITE, ratingBase(t, Side.WHITE)) ?: "–"} · $b ${sum.gameRating(Side.BLACK, ratingBase(t, Side.BLACK)) ?: "–"}")
         for (q in MoveQuality.SUMMARY) {
@@ -847,7 +959,7 @@ fun NewGameDialog(initialElo: Int, initialColor: SideChoice, onDismiss: () -> Un
             Column {
                 Text("Opponent: ${WorkspaceController.eloLabel(elo)}")
                 Slider(value = elo.toFloat(), onValueChange = { elo = (it / 50).roundToInt() * 50 }, valueRange = 800f..3200f, steps = (3200 - 800) / 50 - 1)
-                Text("Slide fully right for unlimited Stockfish (3200+).", style = MaterialTheme.typography.bodySmall)
+                Text("Slide fully right for the full-strength engine (3200+).", style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.fillMaxWidth().clickable { saveDefault = !saveDefault }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = saveDefault, onCheckedChange = { saveDefault = it })
                     Text("Set as default Elo level and colour", style = MaterialTheme.typography.bodyMedium)

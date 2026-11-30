@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Replay
@@ -46,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mrchess.core.puzzle.PuzzleContext
 import com.mrchess.core.puzzle.PuzzleRating
 import com.mrchess.core.puzzle.PuzzleSession
 import com.mrchess.core.puzzle.PuzzleSet
@@ -126,7 +128,18 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
         ) {
             Text(status, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp))
         }
-        Spacer(Modifier.height(6.dp))
+        // ---- setting: the opening and phase the tactic comes from
+        val context = remember(ses.puzzle.id) { PuzzleContext.of(ses.puzzle) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                context.opening?.let { "From the $it" } ?: "Opening not recorded for this game",
+                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                maxLines = 2, modifier = Modifier.weight(1f),
+            )
+            Text("${context.phase} · move ${context.moveNumber}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
 
         // ---- board
         ChessBoard(
@@ -157,11 +170,22 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
             FilledTonalButton(onClick = c::next, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 Text("Next puzzle"); Spacer(Modifier.width(6.dp)); Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp))
             }
-            Text(
-                "Themes: " + ses.puzzle.themes.joinToString(", ") { theme -> theme.replace(Regex("([a-z])([A-Z0-9])"), "$1 $2").lowercase() },
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            )
+            // The tactical idea, now that the puzzle is over (shown earlier it would give the answer away).
+            val context = remember(ses.puzzle.id) { PuzzleContext.of(ses.puzzle) }
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                Text("The setup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    (context.opening?.let { "This position arose from the $it, " } ?: "This position arose ") +
+                        "in the ${context.phase.lowercase()} around move ${context.moveNumber}.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                context.themes.forEach { t ->
+                    Text(
+                        "• ${t.name.replaceFirstChar { it.uppercase() }}" + (t.explanation?.let { ": $it" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         } else {
             TextButton(onClick = c::next, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Skip to another puzzle") }
         }

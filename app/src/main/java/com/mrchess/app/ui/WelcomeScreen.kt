@@ -100,8 +100,8 @@ fun WelcomeScreen(
             Text("Play. Analyze. Master Chess.", color = Muted, fontSize = 17.sp)
             Spacer(Modifier.height(20.dp))
             listOf(
-                "Stockfish up to 3200, fully offline",
-                "Best move + why, live coach and game review",
+                "A chess engine up to 3200 Elo, fully offline",
+                "Best move + why, live coach and Engine Review",
                 "Grandmaster puzzles with your Elo estimate",
             ).forEach { Text("•  $it", color = Color(0xFFE6E1F2), fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) }
             Spacer(Modifier.height(40.dp))

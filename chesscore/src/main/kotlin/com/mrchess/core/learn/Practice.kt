@@ -1,0 +1,26 @@
+package com.mrchess.core.learn
+
+import com.mrchess.core.rules.Side
+
+/** A position to play out against the bot, with a clear goal. */
+data class PracticePosition(val id: String, val title: String, val goal: String, val fen: String, val side: Side, val tip: String)
+
+/** Practice: classic endings and conversions to play out against the engine. */
+object PracticeSet {
+    val positions: List<PracticePosition> = listOf(
+        PracticePosition("kq-k", "Queen mate", "Checkmate the lone king with king and queen.", "8/8/8/4k3/8/8/8/3QK3 w - - 0 1", Side.WHITE,
+            "Use the queen to shrink the king's box a knight's move away, then bring your own king up. Watch out for stalemate."),
+        PracticePosition("kr-k", "Rook mate", "Checkmate the lone king with king and rook.", "8/8/8/4k3/8/8/8/R3K3 w - - 0 1", Side.WHITE,
+            "Cut the king off along a rank or file, then use opposition with your king to push it to the edge."),
+        PracticePosition("krr-k", "Two-rook ladder", "Checkmate with two rooks, without your king.", "8/8/8/4k3/8/8/8/R6R w - - 0 1", Side.WHITE,
+            "The rooks take turns checking on neighbouring ranks, walking the king to the edge like a ladder."),
+        PracticePosition("kp-k", "King and pawn", "Promote the pawn and win.", "3k4/8/3K4/3P4/8/8/8/8 w - - 0 1", Side.WHITE,
+            "With your king on the sixth rank in front of the pawn the win is guaranteed: keep the opposition."),
+        PracticePosition("lucena", "Lucena position", "Win the rook endgame by building a bridge.", "1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 1", Side.WHITE,
+            "Cut the black king off, bring your rook to the 4th rank, then walk your king out and block checks with the rook."),
+        PracticePosition("extra-piece", "Convert an extra piece", "You are a knight up. Win the game.", "r1bqk2r/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 1", Side.WHITE,
+            "Develop, castle and trade pieces. Every trade makes your extra knight count for more."),
+    )
+
+    fun byId(id: String): PracticePosition? = positions.firstOrNull { it.id == id }
+}

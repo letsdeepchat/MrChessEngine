@@ -18,7 +18,7 @@ import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +30,13 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.QueryStats
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,7 +51,10 @@ import com.mrchess.app.ui.LiveTvScreen
 import com.mrchess.app.ui.BoardThemeSheet
 import com.mrchess.app.ui.CloudUi
 import com.mrchess.app.ui.OnlineScreen
-import com.mrchess.app.ui.PlayModeToggle
+import com.mrchess.app.ui.PlayHubTabs
+import com.mrchess.app.ui.PlayMode
+import com.mrchess.app.ui.LearnScreen
+import com.mrchess.app.ui.BarAction
 import com.mrchess.app.ui.ProfileCard
 import com.mrchess.app.ui.ProfileDialog
 import com.mrchess.app.ui.HeaderAction
@@ -89,11 +99,13 @@ class MainActivity : ComponentActivity() {
                 val authBusy by vm.authBusy.collectAsStateWithLifecycle()
                 val botDefaults by vm.botDefaults.collectAsStateWithLifecycle()
                 val pendingNewGame by vm.pendingNewGame.collectAsStateWithLifecycle()
-                val playOnline by vm.playOnline.collectAsStateWithLifecycle()
+                val playMode by vm.playMode.collectAsStateWithLifecycle()
                 val username by vm.username.collectAsStateWithLifecycle()
                 val profileStats by vm.profileStats.collectAsStateWithLifecycle()
                 val photo by vm.cloudPhoto.collectAsStateWithLifecycle()
                 val showProfile by vm.showProfile.collectAsStateWithLifecycle()
+                var showAbout by remember { mutableStateOf(false) }
+                val learnBoardOpen = screen == Screen.LEARN && vm.learn.state.collectAsStateWithLifecycle().value.boardOpen
                 val cloudUi = CloudUi(vm.cloudAvailable, account, vm::openAuth, vm::signOut, vm::syncNow, accountName)
                 val profileCard: @Composable () -> Unit = {
                     ProfileCard(username, accountName, account, photo, profileStats, cloudUi, vm::setUsername)
@@ -104,9 +116,10 @@ class MainActivity : ComponentActivity() {
                     add(HeaderAction("Board sounds: ${soundPack.label}…") { vm.openSoundSheet() })
                     if (!naturalVoice) add(HeaderAction("Download natural voice") { vm.downloadNaturalVoice() })
                     add(HeaderAction("Profile / Account…") { vm.openProfile() })
+                    add(HeaderAction("About & licenses…") { showAbout = true })
                     if (vm.cloudAvailable && account == null) add(HeaderAction("Sign in / Sign up to back up games…") { vm.openAuth() })
                 }
-                fun hooks(c: WorkspaceController) = WorkspaceHooks(
+                fun hooks(c: WorkspaceController, actions: List<BarAction>? = null) = WorkspaceHooks(
                     onReview = { fromMove1 -> vm.reviewFrom(c, fromMove1) },
                     onClose = { if (c === vm.importWorkspace.value) vm.closeImported() else vm.closeReview() },
                     onNewGameElsewhere = vm::newGameFromElsewhere,
@@ -115,7 +128,12 @@ class MainActivity : ComponentActivity() {
                     openNewGame = pendingNewGame && c === vm.play,
                     onNewGameOpened = vm::newGameOpened,
                     onShare = ::shareText,
-                    topSlot = if (c === vm.play) ({ PlayModeToggle(online = false, onChange = vm::setPlayOnline) }) else null,
+                    topSlot = when {
+                        c === vm.play -> ({ PlayHubTabs(PlayMode.BOT, onChange = vm::setPlayMode) })
+                        c === vm.twoPlayer -> ({ PlayHubTabs(PlayMode.TWO_PLAYER, onChange = vm::setPlayMode) })
+                        else -> null
+                    },
+                    actionsOverride = actions,
                 )
                 if (showWelcome == null) return@CompositionLocalProvider // settings still loading: avoid a flash of the wrong screen
                 if (showWelcome == true || showAuth) {
@@ -137,7 +155,7 @@ class MainActivity : ComponentActivity() {
                     bottomBar = {
                         NavigationBar(Modifier.height(64.dp)) {
                             NavigationBarItem(screen == Screen.PLAY, { vm.go(Screen.PLAY) }, { Icon(Icons.Filled.SportsEsports, null) }, label = { NavLabel("Play") })
-                            NavigationBarItem(screen == Screen.TWO_PLAYER, { vm.go(Screen.TWO_PLAYER) }, { Icon(Icons.Filled.People, null) }, label = { NavLabel("2 Player") })
+                            NavigationBarItem(screen == Screen.LEARN, { vm.go(Screen.LEARN) }, { Icon(Icons.Filled.School, null) }, label = { NavLabel("Learn") })
                             NavigationBarItem(screen == Screen.IMPORT, { vm.go(Screen.IMPORT) }, { Icon(Icons.Filled.FileOpen, null) }, label = { NavLabel("Import") })
                             NavigationBarItem(screen == Screen.REVIEW, { vm.go(Screen.REVIEW) }, { Icon(Icons.Filled.Analytics, null) }, label = { NavLabel("Review") })
                             NavigationBarItem(screen == Screen.PUZZLES, { vm.go(Screen.PUZZLES) }, { Icon(Icons.Filled.Extension, null) }, label = { NavLabel("Puzzles") })
@@ -150,21 +168,37 @@ class MainActivity : ComponentActivity() {
                     KeepScreenOn(
                         when (screen) {
                             Screen.IMPORT -> importWs != null
+                            Screen.LEARN -> learnBoardOpen
                             Screen.REVIEW -> reviewWs != null
                             else -> true
                         },
                     )
                     Box(Modifier.fillMaxSize().padding(pad)) {
                         when (screen) {
-                            Screen.PLAY -> if (playOnline) {
-                                val os by vm.onlineController.state.collectAsStateWithLifecycle()
-                                OnlineScreen(
-                                    os, vm.onlineController, username,
-                                    onPlayBot = { vm.setPlayOnline(false) },
-                                    onSignIn = if (vm.cloudAvailable && account == null) vm::openAuth else null,
-                                )
-                            } else Workspace(vm.play, common, hooks(vm.play))
-                            Screen.TWO_PLAYER -> Workspace(vm.twoPlayer, common, hooks(vm.twoPlayer))
+                            Screen.PLAY -> when (playMode) {
+                                PlayMode.ONLINE -> {
+                                    val os by vm.onlineController.state.collectAsStateWithLifecycle()
+                                    OnlineScreen(
+                                        os, vm.onlineController, username,
+                                        onPlayMode = vm::setPlayMode,
+                                        onSignIn = if (vm.cloudAvailable && account == null) vm::openAuth else null,
+                                    )
+                                }
+                                PlayMode.TWO_PLAYER -> Workspace(vm.twoPlayer, common, hooks(vm.twoPlayer))
+                                PlayMode.BOT -> Workspace(vm.play, common, hooks(vm.play))
+                            }
+                            Screen.LEARN -> {
+                                val ls by vm.learn.state.collectAsStateWithLifecycle()
+                                val learn = vm.learn
+                                LearnScreen(ls, learn) {
+                                    Workspace(learn.practice, common, hooks(learn.practice, listOf(
+                                        BarAction(Icons.AutoMirrored.Filled.ArrowBack, "Practice", onClick = learn::back),
+                                        BarAction(Icons.Filled.RestartAlt, "Restart", onClick = learn::restartPractice),
+                                        BarAction(Icons.AutoMirrored.Filled.Undo, "Undo") { learn.practice.undo() },
+                                        BarAction(Icons.Filled.QueryStats, "Review") { vm.reviewFrom(learn.practice) },
+                                    )))
+                                }
+                            }
                             Screen.IMPORT -> importWs?.let { c ->
                                 Workspace(c, common, hooks(c))
                             } ?: ImportScreen(vm, importState)
@@ -187,6 +221,18 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (showProfile) ProfileDialog(profileCard, vm::closeProfile)
+                if (showAbout) AlertDialog(
+                    onDismissRequest = { showAbout = false },
+                    confirmButton = { TextButton(onClick = { showAbout = false }) { Text("OK") } },
+                    title = { Text("About Mr. Chess Trainer") },
+                    text = {
+                        Text(
+                            "Version ${BuildConfig.VERSION_NAME}.\n\nEngine Review, the bot and the coach run on the Stockfish chess engine " +
+                                "(GPL v3, stockfishchess.org). Opening names: lichess-org/chess-openings (CC0). " +
+                                "Puzzles: the Lichess puzzle database (CC0).",
+                        )
+                    },
+                )
                 if (themeSheet) BoardThemeSheet(theme, vm::setBoardTheme, vm::closeThemeSheet)
                 if (soundSheet) SoundPackSheet(soundPack, vm::setSoundPack, vm::closeSoundSheet)
                 message?.let { m ->
@@ -226,10 +272,10 @@ class MainActivity : ComponentActivity() {
     private fun shareText(text: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Mr. Chess Trainer game review")
+            putExtra(Intent.EXTRA_SUBJECT, "Mr. Chess Trainer engine review")
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        startActivity(Intent.createChooser(send, "Share game review"))
+        startActivity(Intent.createChooser(send, "Share engine review"))
     }
 
     override fun onStop() {
