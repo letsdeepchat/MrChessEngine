@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import com.mrchess.core.online.Elo
 import com.mrchess.core.puzzle.PuzzleHistory
+import com.mrchess.core.puzzle.PuzzleTier
 import kotlin.math.roundToInt
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
@@ -98,6 +99,19 @@ class SettingsRepository(private val context: Context) {
 
     fun resetPuzzleHistory() = savePuzzleHistory(PuzzleHistory())
 
+    private val _puzzleTier = MutableStateFlow(PuzzleTier.byId(prefs.getString(KEY_PUZZLE_TIER, null)))
+    /** Skill tier chosen at the top of the Puzzles tab; null = "For you" (near the player's Elo, any tier). */
+    val puzzleTier: StateFlow<PuzzleTier?> = _puzzleTier
+    fun setPuzzleTier(t: PuzzleTier?) {
+        prefs.edit().putString(KEY_PUZZLE_TIER, t?.id).commit()
+        _puzzleTier.value = t
+    }
+
+    /** Last Live TV time-control channel (key of [com.mrchess.core.tv.TvChannel]). */
+    var tvChannel: String?
+        get() = prefs.getString(KEY_TV_CHANNEL, null)
+        set(v) { prefs.edit().putString(KEY_TV_CHANNEL, v).apply() }
+
     // ------------------------------------------------------------------ profile & online
 
     private val _username = MutableStateFlow(prefs.getString(KEY_USERNAME, null))
@@ -150,6 +164,8 @@ class SettingsRepository(private val context: Context) {
         private const val KEY_PUZZLE_SOLVED_COUNT = "puzzle_solved_count"
         private const val KEY_SOLVED = "solved_puzzle_ids"
         private const val KEY_FAILED = "failed_puzzle_history"
+        private const val KEY_PUZZLE_TIER = "puzzle_tier"
+        private const val KEY_TV_CHANNEL = "tv_channel"
         private const val KEY_USERNAME = "username"
         private const val KEY_ONLINE_ELO = "online_elo"
         private const val KEY_ONLINE_GAMES = "online_games_played"

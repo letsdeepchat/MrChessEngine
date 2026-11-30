@@ -2,6 +2,7 @@ package com.mrchess.app.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -45,6 +46,7 @@ import com.mrchess.core.rules.Side
 import com.mrchess.core.rules.Sq
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.PI
 import kotlin.math.floor
 import kotlin.math.sin
 
@@ -58,6 +60,12 @@ private val WhiteOutline = Color(0xFF202020)
 private val BlackFill = Color(0xFF202020)
 private val BlackOutline = Color(0xFF9E9E9E)
 private const val SLIDE_MS = 160
+/** Soft drop shadow under every piece, offset down-right, for depth. */
+private val PieceShadow = Color(0x59000000)
+/** The landing "settle": a short, damped side-to-side shake of the piece that just moved. */
+private const val SHAKE_MS = 260
+private const val SHAKE_CYCLES = 2f
+private const val SHAKE_AMPLITUDE = 0.045f
 
 /** A piece sliding from one square to another (the move just played), plus what it captured. */
 private class Slide(
@@ -130,16 +138,27 @@ fun ChessBoard(
     val density = LocalDensity.current
     val memory = remember { BoardMemory() }
 
-    // Slide the move just played (computed during composition so the very first frame is right).
-    val slide = remember(position) {
+    // Slide the move just played (computed during composition so the very first frame is right),
+    // then give the landed piece a small shake. Jumps (navigation, a new game) neither slide nor shake.
+    val landing = remember(position) {
         val before = memory.shown
         memory.shown = position
         val dropped = memory.dropped
         memory.dropped = Sq.NONE
-        if (before == null || lastMove == null || dropped == lastMove.to) null else slideFor(before, position, lastMove)
+        when {
+            before == null || lastMove == null -> null to Sq.NONE
+            dropped == lastMove.to -> null to (if (position[lastMove.to] != null) lastMove.to else Sq.NONE)
+            else -> slideFor(before, position, lastMove).let { sl -> sl to (sl?.to ?: Sq.NONE) }
+        }
     }
+    val slide = landing.first
+    val landedSq = landing.second
     val progress = remember(position) { Animatable(if (slide != null) 0f else 1f) }
-    LaunchedEffect(progress) { if (progress.value < 1f) progress.animateTo(1f, tween(SLIDE_MS, easing = FastOutSlowInEasing)) }
+    val shake = remember(position) { Animatable(if (landedSq != Sq.NONE) 0f else 1f) }
+    LaunchedEffect(progress, shake) {
+        if (progress.value < 1f) progress.animateTo(1f, tween(SLIDE_MS, easing = FastOutSlowInEasing))
+        if (shake.value < 1f) shake.animateTo(1f, tween(SHAKE_MS, easing = LinearEasing))
+    }
 
     var drag by remember { mutableStateOf<Drag?>(null) }
     val input = rememberUpdatedState(BoardInput(position, flipped, selected, onTap))
@@ -244,23 +263,31 @@ fun ChessBoard(
                 )
             }
 
-            fun drawPiece(piece: Piece, center: Offset, alpha: Float = 1f) {
+            fun drawPiece(piece: Piece, center: Offset, alpha: Float = 1f, lift: Float = 1f) {
                 val layout = glyphs[piece.type] ?: return
                 val tl = center - Offset(layout.size.width / 2f, layout.size.height / 2f)
                 val rot = if (piece.side == Side.WHITE) whiteRot.value else blackRot.value
                 val (fill, outline) = if (piece.side == Side.WHITE) WhiteFill to WhiteOutline else BlackFill to BlackOutline
+                // Shadow in screen space (always down-right), shaped like the turned glyph.
+                val sh = Offset(cell * 0.035f, cell * 0.05f) * lift
+                rotate(rot, center + sh) {
+                    drawText(layout, PieceShadow, tl + sh, alpha = alpha, drawStyle = Fill)
+                }
                 rotate(rot, center) {
                     drawText(layout, outline, tl, alpha = alpha, drawStyle = outlineStroke)
                     drawText(layout, fill, tl, alpha = alpha, drawStyle = Fill)
                 }
             }
 
+            // Landing shake: a damped sine, a few percent of a square wide.
+            val sk = shake.value
+            val shakeDx = if (!sliding && sk < 1f) (kotlin.math.sin(sk * SHAKE_CYCLES * 2f * PI.toFloat()) * (1f - sk) * cell * SHAKE_AMPLITUDE) else 0f
             // Pieces (the sliding and the dragged ones are drawn on top afterwards).
             for (sq in 0 until 64) {
                 val piece = position[sq] ?: continue
                 if (sliding && (sq == slide!!.to || sq == slide.rookTo)) continue
                 if (dragging != null && sq == dragging.from) continue
-                drawPiece(piece, centerOf(sq))
+                drawPiece(piece, if (sq == landedSq) centerOf(sq) + Offset(shakeDx, 0f) else centerOf(sq))
             }
             // Move targets: small dot on empty squares, a shaded disc on captures.
             for (sq in targets) {
@@ -287,7 +314,7 @@ fun ChessBoard(
                 val row = floor(dragging.at.y / cell).toInt()
                 if (col in 0..7 && row in 0..7) drawRect(HoverRing, Offset(col * cell, row * cell), cellSize, style = Stroke(width = cell * 0.06f))
                 // Lift the piece above the finger so it stays visible.
-                drawPiece(dragging.piece, dragging.at - Offset(0f, cell * 0.35f))
+                drawPiece(dragging.piece, dragging.at - Offset(0f, cell * 0.35f), lift = 2.2f)
             }
         }
     }

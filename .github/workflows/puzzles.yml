@@ -1,0 +1,27 @@
+name: puzzle-data
+# Regenerates the bundled skill-tier puzzle set from the Lichess puzzle database (CC0) and commits it.
+on:
+  push:
+    paths: [scripts/extract_puzzles.py]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and filter the Lichess puzzle database (CC0)
+        run: |
+          OUT=chesscore/src/main/resources/com/mrchess/core/puzzle/puzzles_tiers.csv
+          curl -sSfL https://database.lichess.org/lichess_db_puzzle.csv.zst | zstd -dc \
+            | python3 scripts/extract_puzzles.py "$OUT"
+          wc -lc "$OUT"
+      - name: Commit the resource
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add chesscore/src/main/resources/com/mrchess/core/puzzle/puzzles_tiers.csv
+          git diff --cached --quiet && exit 0
+          git commit -m "Add skill-tier puzzle set (Lichess puzzle database, CC0)"
+          git push origin HEAD:${GITHUB_REF_NAME}

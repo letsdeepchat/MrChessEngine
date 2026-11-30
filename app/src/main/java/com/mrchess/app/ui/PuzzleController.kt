@@ -7,6 +7,7 @@ import com.mrchess.core.puzzle.PuzzleHistory
 import com.mrchess.core.puzzle.PuzzleRating
 import com.mrchess.core.puzzle.PuzzleSession
 import com.mrchess.core.puzzle.PuzzleSet
+import com.mrchess.core.puzzle.PuzzleTier
 import com.mrchess.core.rules.Move
 import com.mrchess.core.rules.PieceType
 import com.mrchess.core.rules.Position
@@ -37,13 +38,16 @@ data class PuzzleUiState(
     val message: String? = null,
     val good: Boolean? = null,
     val loading: Boolean = true,
+    /** Skill tier filter; null = "For you" (near the player's Elo across all tiers). */
+    val tier: PuzzleTier? = null,
 ) {
     val stats: PuzzleStats get() = PuzzleStats(history.elo.toDouble(), history.attempts, history.solvedCount)
 }
 
 /**
- * Grandmaster-level puzzles (Lichess puzzle database, CC0, rated 2500+). Each new puzzle is a
- * random unsolved one near the player's puzzle Elo ([com.mrchess.core.puzzle.PuzzleSelector]);
+ * Puzzles from the Lichess puzzle database (CC0), from Beginner (< 1000) to Grandmaster (2400+).
+ * Each new puzzle is a random unsolved one near the player's puzzle Elo, inside the chosen skill
+ * tier if any ([com.mrchess.core.puzzle.PuzzleSelector]);
  * missed puzzles come back after five others. The first attempt at each puzzle updates the Elo
  * (K = 32 for the first 10, then 16). History is saved synchronously, so a force-close never
  * replays the same puzzles. Fully offline; [onHistoryChanged] lets a signed-in account back it up.
@@ -54,7 +58,7 @@ class PuzzleController(
     private val sounds: BoardSoundManager,
     private val onHistoryChanged: (PuzzleHistory) -> Unit = {},
 ) {
-    private val _state = MutableStateFlow(PuzzleUiState())
+    private val _state = MutableStateFlow(PuzzleUiState(tier = settings.puzzleTier.value))
     val state: StateFlow<PuzzleUiState> = _state
     private val s get() = _state.value
     private var job: Job? = null
@@ -70,8 +74,20 @@ class PuzzleController(
     }
 
     fun next() {
-        val p = PuzzleSet.next(settings.puzzleHistory.value, exclude = s.session?.puzzle?.id) ?: return
+        val h = settings.puzzleHistory.value
+        val exclude = s.session?.puzzle?.id
+        val p = PuzzleSet.next(h, exclude = exclude, tier = s.tier)
+            ?: PuzzleSet.next(h, exclude = exclude)?.also { _state.update { st -> st.copy(tier = null) }; settings.setPuzzleTier(null) }
+            ?: return
         start(p, rated = false)
+    }
+
+    /** A skill tier chip was tapped: remember it and move on to a random puzzle from that tier. */
+    fun setTier(t: PuzzleTier?) {
+        if (t == s.tier) return
+        settings.setPuzzleTier(t)
+        _state.update { it.copy(tier = t) }
+        next()
     }
 
     /**

@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { PLAY, TWO_PLAYER, IMPORT, REVIEW, PUZZLES }
+enum class Screen { PLAY, TWO_PLAYER, IMPORT, REVIEW, PUZZLES, TV }
 
 data class ImportState(
     val text: String = "",
@@ -93,6 +93,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         WorkspaceController(ctx, viewModelScope, mode, sounds, history)
 
     val puzzles by lazy { PuzzleController(viewModelScope, mrApp.settings, sounds, onHistoryChanged = { pushProfileSoon() }) }
+
+    /** Lichess Live TV (streams only while the TV tab is visible). */
+    val tv by lazy { LiveTvController(ctx, viewModelScope, mrApp.settings, sounds) }
 
     // ------------------------------------------------------------------ profile & online
 

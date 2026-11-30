@@ -6,9 +6,9 @@ import android.net.Network
 import android.net.NetworkCapabilities
 
 /**
- * Network checks for the optional cloud features. Everything else in the app works offline and
- * never asks. The permission comes with the cloud module; without it the calls fail quietly and
- * are treated as "online" so the cloud code reports its own error instead.
+ * Network checks for Live TV and the optional cloud features. Everything else in the app works
+ * offline and never asks. If the check itself fails it reports "online", so the caller's own
+ * request reports the real error instead.
  */
 object Connectivity {
     fun isOnline(context: Context): Boolean = runCatching {
