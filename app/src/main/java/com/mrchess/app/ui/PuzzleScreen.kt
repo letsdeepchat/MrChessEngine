@@ -134,7 +134,7 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
             Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(6.dp))
             Text(
-                context.opening?.let { "From the $it" } ?: "Opening not recorded for this game",
+                context.opening?.let { "From the $it" } ?: "${context.phase} position (opening not recorded)",
                 style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
                 maxLines = 2, modifier = Modifier.weight(1f),
             )

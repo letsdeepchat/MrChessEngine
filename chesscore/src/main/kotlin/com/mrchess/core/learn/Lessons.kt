@@ -107,8 +107,8 @@ object ClassicBasics {
             listOf(
                 LessonTask("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "Deliver a back-rank checkmate.", LessonGoal.Checkmate,
                     "Checkmate! The king is boxed in by its own pawns.", "The black king has no escape squares on the 7th rank."),
-                LessonTask("k7/8/1K6/8/8/8/8/7Q w - - 0 1", "Checkmate with the queen (careful not to stalemate).", LessonGoal.Checkmate,
-                    "Checkmate! Your king guards the escape squares and the queen gives the check.", "Use the long rank or the h-file to reach the 8th rank."),
+                LessonTask("k7/8/1K6/8/8/8/7Q/8 w - - 0 1", "Checkmate with the queen (careful not to stalemate).", LessonGoal.Checkmate,
+                    "Checkmate! Your king guards the escape squares and the queen gives the check.", "Use the h-file to reach the 8th rank."),
             ),
         ),
         Lesson(

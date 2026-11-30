@@ -89,7 +89,7 @@ class LearnTest {
     }
 
     @Test fun openingTrackerFollowsTheGame() {
-        val t = timeline("e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 h2h3 h7h6 a2a3 a7a6 b2b3 b7b6 c2c3 c7c6 d2d3 d7d6 g2g3 g7g6".split(' '))
+        val t = timeline("e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 h2h3 h7h6 a2a3 a7a6 b2b3 b7b6 g2g3 g7g6 d2d3 d7d6 c2c3 h8h7".split(' '))
         assertNull(OpeningTracker.at(t, 0))
         assertEquals("Italian Game", OpeningTracker.at(t, 6)!!.name.substringBefore(':'))
         // Out of book later on: the last named opening stays.

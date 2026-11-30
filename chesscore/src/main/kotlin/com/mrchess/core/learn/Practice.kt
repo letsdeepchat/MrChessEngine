@@ -12,7 +12,7 @@ object PracticeSet {
             "Use the queen to shrink the king's box a knight's move away, then bring your own king up. Watch out for stalemate."),
         PracticePosition("kr-k", "Rook mate", "Checkmate the lone king with king and rook.", "8/8/8/4k3/8/8/8/R3K3 w - - 0 1", Side.WHITE,
             "Cut the king off along a rank or file, then use opposition with your king to push it to the edge."),
-        PracticePosition("krr-k", "Two-rook ladder", "Checkmate with two rooks, without your king.", "8/8/8/4k3/8/8/8/R6R w - - 0 1", Side.WHITE,
+        PracticePosition("krr-k", "Two-rook ladder", "Checkmate with two rooks; your king can stay at home.", "8/8/8/4k3/8/8/8/R3K2R w - - 0 1", Side.WHITE,
             "The rooks take turns checking on neighbouring ranks, walking the king to the edge like a ladder."),
         PracticePosition("kp-k", "King and pawn", "Promote the pawn and win.", "3k4/8/3K4/3P4/8/8/8/8 w - - 0 1", Side.WHITE,
             "With your king on the sixth rank in front of the pawn the win is guaranteed: keep the opposition."),
