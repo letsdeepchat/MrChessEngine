@@ -121,8 +121,11 @@ fun ChessBoard(
     targets: Set<Int> = emptySet(),
     arrow: Move? = null,
     altArrow: Move? = null,
-    /** Move-quality badge drawn at the top-right corner of a square (usually the last move's destination). */
-    badge: Pair<Int, MoveQuality>? = null,
+    /**
+     * Move-quality badges drawn at the top-right corner of squares (the newest move of each side),
+     * oldest first so the newest is drawn on top.
+     */
+    badges: List<Pair<Int, MoveQuality>> = emptyList(),
     onTap: ((Int) -> Unit)? = null,
     /**
      * Two Player across a table: rotation of White's / Black's piece icons in degrees (the board
@@ -174,10 +177,9 @@ fun ChessBoard(
             val style = TextStyle(fontSize = 9.sp)
             (0..7).map { measurer.measure("${'1' + it}", style) } + (0..7).map { measurer.measure("${'a' + it}", style) }
         }
-        val badgeText: TextLayoutResult? = remember(badge?.second, cellPx, measurer) {
-            badge?.let { b ->
-                measurer.measure(b.second.symbol, TextStyle(color = Color.White, fontWeight = FontWeight.Bold, fontSize = with(density) { (cellPx * 0.2f).toSp() }))
-            }
+        val badgeTexts: List<TextLayoutResult> = remember(badges.map { it.second }, cellPx, measurer) {
+            val style = TextStyle(color = Color.White, fontWeight = FontWeight.Bold, fontSize = with(density) { (cellPx * 0.2f).toSp() })
+            badges.map { b -> measurer.measure(b.second.symbol, style) }
         }
         val outlineStroke = remember { Stroke(width = 4f) }
 
@@ -300,7 +302,8 @@ fun ChessBoard(
                 if (s.rook != null) drawPiece(s.rook, lerp(centerOf(s.rookFrom), centerOf(s.rookTo), p))
                 drawPiece(s.piece, lerp(centerOf(s.from), centerOf(s.to), p))
             }
-            if (badge != null && badgeText != null) {
+            badges.forEachIndexed { i, badge ->
+                val badgeText = badgeTexts.getOrNull(i) ?: return@forEachIndexed
                 val tl = topLeftOf(badge.first)
                 val r = cell * 0.18f
                 val c = Offset(tl.x + cell - r - 1f, tl.y + r + 1f)

@@ -98,6 +98,8 @@ class MainActivity : ComponentActivity() {
                 val showAuth by vm.showAuth.collectAsStateWithLifecycle()
                 val authBusy by vm.authBusy.collectAsStateWithLifecycle()
                 val botDefaults by vm.botDefaults.collectAsStateWithLifecycle()
+                val moveTimer by vm.moveTimer.collectAsStateWithLifecycle()
+                val showAccuracy by vm.showMoveAccuracy.collectAsStateWithLifecycle()
                 val pendingNewGame by vm.pendingNewGame.collectAsStateWithLifecycle()
                 val playMode by vm.playMode.collectAsStateWithLifecycle()
                 val username by vm.username.collectAsStateWithLifecycle()
@@ -119,6 +121,13 @@ class MainActivity : ComponentActivity() {
                     add(HeaderAction("About & licenses…") { showAbout = true })
                     if (vm.cloudAvailable && account == null) add(HeaderAction("Sign in / Sign up to back up games…") { vm.openAuth() })
                 }
+                // Board toggles sit at the top of ⋮ on the board screens (switches; the menu stays open).
+                val accuracyToggle = HeaderAction("Show Move Accuracy", checked = showAccuracy) { vm.setShowMoveAccuracy(!showAccuracy) }
+                val playMenu = listOf(
+                    HeaderAction("Move timer", checked = moveTimer) { vm.setMoveTimer(!moveTimer) },
+                    accuracyToggle,
+                ) + common
+                val analysisMenu = listOf(accuracyToggle) + common
                 fun hooks(c: WorkspaceController, actions: List<BarAction>? = null) = WorkspaceHooks(
                     onReview = { fromMove1 -> vm.reviewFrom(c, fromMove1) },
                     onClose = { if (c === vm.importWorkspace.value) vm.closeImported() else vm.closeReview() },
@@ -134,6 +143,7 @@ class MainActivity : ComponentActivity() {
                         else -> null
                     },
                     actionsOverride = actions,
+                    showAccuracy = showAccuracy,
                 )
                 if (showWelcome == null) return@CompositionLocalProvider // settings still loading: avoid a flash of the wrong screen
                 if (showWelcome == true || showAuth) {
@@ -184,14 +194,14 @@ class MainActivity : ComponentActivity() {
                                         onSignIn = if (vm.cloudAvailable && account == null) vm::openAuth else null,
                                     )
                                 }
-                                PlayMode.TWO_PLAYER -> Workspace(vm.twoPlayer, common, hooks(vm.twoPlayer))
-                                PlayMode.BOT -> Workspace(vm.play, common, hooks(vm.play))
+                                PlayMode.TWO_PLAYER -> Workspace(vm.twoPlayer, playMenu, hooks(vm.twoPlayer))
+                                PlayMode.BOT -> Workspace(vm.play, playMenu, hooks(vm.play))
                             }
                             Screen.LEARN -> {
                                 val ls by vm.learn.state.collectAsStateWithLifecycle()
                                 val learn = vm.learn
                                 LearnScreen(ls, learn) {
-                                    Workspace(learn.practice, common, hooks(learn.practice, listOf(
+                                    Workspace(learn.practice, analysisMenu, hooks(learn.practice, listOf(
                                         BarAction(Icons.AutoMirrored.Filled.ArrowBack, "Practice", onClick = learn::back),
                                         BarAction(Icons.Filled.RestartAlt, "Restart", onClick = learn::restartPractice),
                                         BarAction(Icons.AutoMirrored.Filled.Undo, "Undo") { learn.practice.undo() },
@@ -200,7 +210,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             Screen.IMPORT -> importWs?.let { c ->
-                                Workspace(c, common, hooks(c))
+                                Workspace(c, analysisMenu, hooks(c))
                             } ?: ImportScreen(vm, importState)
                             Screen.PUZZLES -> {
                                 val ps by vm.puzzles.state.collectAsStateWithLifecycle()
@@ -211,7 +221,7 @@ class MainActivity : ComponentActivity() {
                                 LiveTvScreen(ts, vm.tv, common)
                             }
                             Screen.REVIEW -> reviewWs?.let { c ->
-                                Workspace(c, common, hooks(c))
+                                Workspace(c, analysisMenu, hooks(c))
                             } ?: ReviewList(
                                 saved, cloudUi,
                                 vm::reviewSaved, vm::deleteSaved, vm::clearHistory,

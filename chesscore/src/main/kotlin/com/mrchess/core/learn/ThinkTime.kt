@@ -1,19 +1,23 @@
 package com.mrchess.core.learn
 
 /**
- * Mandatory think time for local games (Play Bot and Two Player): before a player may submit
- * their n-th move they must look at the position for at least [secondsFor] (n) seconds.
+ * Move timer for local games (Play Bot and Two Player): before a player may submit their n-th
+ * move they must look at the position for [secondsFor] (n) seconds. "Move" is the player's own
+ * full-move number (White's and Black's first moves are both move 1), see [moveNumberAtPly].
  *
- *   move 1 → 5 s, move 2 → 10 s, moves 3–15 → 15 s, move 16 onwards → 30 s.
+ *   moves 1–5 → 3 s, moves 6–10 → 5 s, moves 11–20 → 10 s, move 21 onwards → 15 s (the ceiling).
  *
- * Moves 11–15 are not named in the specification; they keep the 15 s of moves 3–10.
+ * The timer can be switched off from the ⋮ menu ("Move timer"); then no move ever waits.
  */
 object ThinkTime {
+    /** The longest any single move ever has to wait. */
+    const val MAX_SECONDS = 15
+
     fun secondsFor(moveNumber: Int): Int = when {
-        moveNumber <= 1 -> 5
-        moveNumber == 2 -> 10
-        moveNumber <= 15 -> 15
-        else -> 30
+        moveNumber <= 5 -> 3
+        moveNumber <= 10 -> 5
+        moveNumber <= 20 -> 10
+        else -> MAX_SECONDS
     }
 
     /**

@@ -28,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -141,6 +142,8 @@ class WorkspaceController(
     private val onSaved: () -> Unit = {},
     /** Enforce [ThinkTime] before each move of a local game (Play Bot and Two Player; not Learn practice). */
     private val thinkTime: Boolean = mode == SessionMode.PLAY_AI || mode == SessionMode.TWO_PLAYER,
+    /** The ⋮ "Move timer" switch; off means no move ever waits. */
+    private val timerEnabled: StateFlow<Boolean> = MutableStateFlow(true),
 ) {
     private val _state = MutableStateFlow(WorkspaceState(mode, title = defaultTitle(mode, 1500)))
     val state: StateFlow<WorkspaceState> = _state
@@ -181,7 +184,7 @@ class WorkspaceController(
     private data class ThinkKey(val id: String, val moveNumber: Int)
 
     private fun thinkKey(st: WorkspaceState): ThinkKey? {
-        if (!thinkTime || st.analysisMode || st.gameOver || st.engineToMove) return null
+        if (!thinkTime || !timerEnabled.value || st.analysisMode || st.gameOver || st.engineToMove) return null
         if (st.mode != SessionMode.PLAY_AI && st.mode != SessionMode.TWO_PLAYER) return null
         val ply = st.timeline.currentPly
         return ThinkKey("$ply|${st.fen}", ThinkTime.moveNumberAtPly(ply))
@@ -217,7 +220,7 @@ class WorkspaceController(
             }
         }
         scope.launch {
-            _state.map { thinkKey(it) }.distinctUntilChanged().collectLatest { k ->
+            combine(_state, timerEnabled) { st, _ -> thinkKey(st) }.distinctUntilChanged().collectLatest { k ->
                 if (k == null) { _think.value = null; return@collectLatest }
                 val total = ThinkTime.secondsFor(k.moveNumber)
                 val end = deadline(k)
@@ -475,14 +478,11 @@ class WorkspaceController(
     private suspend fun runWork() {
         val coach = EngineProvider.coach(context)
         val ann = annotator ?: TimelineAnnotator(coach, SearchLimit.Depth(annotationDepth)).also { annotator = it }
-        // 0. Play: badge the move the player just made before the engine answers, so both sides'
-        //    moves get their badge and accuracy straight away (the position before it is usually
-        //    cached from the engine's previous move, so this costs one search).
-        val st0 = s
-        if (st0.engineToMove && st0.timeline.atEnd && !st0.gameOver) {
-            val last = st0.timeline.nodes.lastIndex
-            if (last >= 0 && st0.timeline.nodes[last].annotation == null) annotateOne(ann, last)
-        }
+        // 0. Badge the newest moves of both sides first, before the engine answers and before any
+        //    coach hint, so each side's latest badge and the live accuracy are filled in every turn
+        //    (a fast player or Live coach used to keep this step waiting until the chips went
+        //    stale). Consecutive moves share a position, so this is usually one or two searches.
+        annotateLatest(ann)
         // 1. Opponent move (Play mode, at the end of the line, engine's turn).
         val st = s
         if (st.engineToMove && st.timeline.atEnd && !st.gameOver) {
@@ -497,6 +497,7 @@ class WorkspaceController(
                 if (s.timeline !== st.timeline) return
                 applyTimeline(next, playSound = true)
                 if (s.gameOver) onGameOver()
+                annotateLatest(ann) // the engine's move gets its badge before the hint search
             }
         }
         // 2. Coach hint for the current position.
@@ -536,6 +537,21 @@ class WorkspaceController(
         if (summaryWhenDone && allDone) {
             summaryWhenDone = false
             _state.update { it.copy(showSummary = true) }
+        }
+    }
+
+    /** Annotates the move on the board and the newest move of each side, if they have no badge yet. */
+    private suspend fun annotateLatest(ann: TimelineAnnotator) {
+        val t = s.timeline
+        if (t.nodes.isEmpty()) return
+        val idx = listOf(t.currentPly - 1, t.nodes.lastIndex - 1, t.nodes.lastIndex)
+            .filter { it >= 0 }.distinct().sorted().filter { t.nodes[it].annotation == null }
+        if (idx.isEmpty()) return
+        _state.update { it.copy(annotating = true) }
+        try {
+            for (i in idx) annotateOne(ann, i)
+        } finally {
+            _state.update { it.copy(annotating = false) }
         }
     }
 

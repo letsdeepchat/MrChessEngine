@@ -24,13 +24,11 @@ class LearnTest {
     private fun timeline(ucis: List<String>) = ucis.fold(GameTimeline()) { t, u -> t.play(Move.fromUci(u)) }
 
     @Test fun thinkTimeSchedule() {
-        assertEquals(5, ThinkTime.secondsFor(1))
-        assertEquals(10, ThinkTime.secondsFor(2))
-        assertEquals(15, ThinkTime.secondsFor(3))
-        for (n in 4..10) assertEquals(15, ThinkTime.secondsFor(n))
-        for (n in 11..15) assertEquals(15, ThinkTime.secondsFor(n))
-        assertEquals(30, ThinkTime.secondsFor(16))
-        assertEquals(30, ThinkTime.secondsFor(60))
+        for (n in 1..5) assertEquals(3, ThinkTime.secondsFor(n))
+        for (n in 6..10) assertEquals(5, ThinkTime.secondsFor(n))
+        for (n in 11..20) assertEquals(10, ThinkTime.secondsFor(n))
+        for (n in 21..120) assertEquals(15, ThinkTime.secondsFor(n))
+        assertTrue((1..200).all { ThinkTime.secondsFor(it) <= ThinkTime.MAX_SECONDS })
         // Both sides count their own moves: plies 0/1 are move 1, plies 2/3 move 2.
         assertEquals(listOf(1, 1, 2, 2, 3), (0..4).map(ThinkTime::moveNumberAtPly))
     }

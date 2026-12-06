@@ -91,6 +91,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -128,7 +129,24 @@ private val GameBarH = 52.dp
 
 /** ⋮ menu entries (customisation only: themes, sounds, voice). */
 @Immutable
-data class HeaderAction(val label: String, val onClick: () -> Unit)
+data class HeaderAction(
+    val label: String,
+    /** Non-null: an On/Off setting drawn with a switch; tapping it toggles without closing the menu. */
+    val checked: Boolean? = null,
+    val onClick: () -> Unit,
+)
+
+/** One ⋮ menu row: a plain action closes the menu, a toggle shows its switch and keeps it open. */
+@Composable
+fun HeaderMenuItem(a: HeaderAction, close: () -> Unit) {
+    val checked = a.checked
+    if (checked == null) DropdownMenuItem(text = { Text(a.label) }, onClick = { close(); a.onClick() })
+    else DropdownMenuItem(
+        text = { Text(a.label) },
+        trailingIcon = { Switch(checked = checked, onCheckedChange = { a.onClick() }, modifier = Modifier.scale(0.8f)) },
+        onClick = a.onClick,
+    )
+}
 
 /** A one-tap icon + label button in the bar under the board. */
 @Immutable
@@ -175,6 +193,8 @@ data class WorkspaceHooks(
     val topSlot: (@Composable () -> Unit)? = null,
     /** Replaces the default buttons of the bar under the board (Learn → Practice). */
     val actionsOverride: List<BarAction>? = null,
+    /** ⋮ "Show Move Accuracy": live accuracy chips, board badges and the move strip's badges/scores. */
+    val showAccuracy: Boolean = true,
 )
 
 /**
@@ -237,7 +257,7 @@ fun UnifiedChessWorkspace(
         val slack = maxHeight - HeaderH - StripH - boardSize - ActionH - GameBarH - ModeH
         Column(Modifier.fillMaxSize()) {
             Header(st, c, menu)
-            MoveStrip(st, c)
+            MoveStrip(st, c, hooks.showAccuracy)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val hint = st.currentHint
                 hooks.topSlot?.let { slot -> Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = 4.dp, start = 8.dp, end = 8.dp)) { slot() } }
@@ -245,7 +265,7 @@ fun UnifiedChessWorkspace(
                 val below = if (hooks.topSlot != null) 44.dp else 6.dp
                 ThrottledEvalBar(c, st.flipped, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(6.dp))
                 StatusBadge(st, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 10.dp))
-                LiveAccuracy(st, Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = below))
+                if (hooks.showAccuracy) LiveAccuracy(st, Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = below))
                 ThinkTimer(st, c, Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = below))
                 if (st.tabletop) TabletopTurn(st, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp))
                 val hasCard = hint != null || st.inspecting
@@ -257,6 +277,7 @@ fun UnifiedChessWorkspace(
                 }
             }
             val badgeNode = st.timeline.currentNode
+            val badges = if (hooks.showAccuracy) boardBadges(st.timeline) else emptyList()
             val inspectNode = if (st.inspecting) st.timeline.nodes[st.insightIndex!!] else null
             ChessBoard(
                 position = st.position,
@@ -268,7 +289,7 @@ fun UnifiedChessWorkspace(
                 arrow = inspectNode?.annotation?.bestMoveUci?.let { runCatching { Move.fromUci(it) }.getOrNull() }
                     ?: st.currentHint?.takeIf { st.cardOpen || st.liveCoach }?.move,
                 altArrow = inspectNode?.move,
-                badge = badgeNode?.let { n -> n.moveQualityBadge?.let { q -> n.move.to to q } },
+                badges = badges,
                 onTap = c::onSquareTap,
                 whiteRotation = st.whitePieceRotation,
                 blackRotation = st.blackPieceRotation,
@@ -373,13 +394,31 @@ private fun ThrottledEvalBar(c: WorkspaceController, flipped: Boolean, modifier:
     EvalBar(shown.toDouble(), flipped, modifier)
 }
 
+/**
+ * Board badges for the newest move of each side up to the move on the board, so White's and
+ * Black's latest classifications both stay visible (the opponent's reply no longer wipes the
+ * player's badge). The older one is left out when the newer move landed on the same square.
+ */
+internal fun boardBadges(t: com.mrchess.core.rules.GameTimeline): List<Pair<Int, MoveQuality>> {
+    val newest = t.currentPly - 1
+    if (newest < 0) return emptyList()
+    val last = t.nodes[newest]
+    val prev = t.nodes.getOrNull(newest - 1)
+    return buildList {
+        if (prev != null && prev.move.to != last.move.to) prev.moveQualityBadge?.let { add(prev.move.to to it) }
+        last.moveQualityBadge?.let { add(last.move.to to it) }
+    }
+}
+
 /** Live accuracy of both sides, from the moves classified so far. */
 @Composable
 private fun LiveAccuracy(st: WorkspaceState, modifier: Modifier) {
     val sum = st.summary
     val w = sum.accuracy(Side.WHITE)
     val b = sum.accuracy(Side.BLACK)
-    if (w == null && b == null) return
+    // Both chips stay on screen for the whole game ("–" until a side's first move is classified),
+    // so neither side's accuracy ever blinks out while the next move is being analysed.
+    if (w == null && b == null && st.timeline.nodes.isEmpty() && st.mode != SessionMode.PLAY_AI && st.mode != SessionMode.TWO_PLAYER) return
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         for ((side, acc) in listOf(Side.WHITE to w, Side.BLACK to b)) {
             Surface(
@@ -504,7 +543,7 @@ private fun Header(st: WorkspaceState, c: WorkspaceController, menu: List<Header
             Box {
                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More") }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    menu.forEach { a -> DropdownMenuItem(text = { Text(a.label) }, onClick = { menuOpen = false; a.onClick() }) }
+                    menu.forEach { a -> HeaderMenuItem(a) { menuOpen = false } }
                 }
             }
         } else Spacer(Modifier.width(8.dp))
@@ -531,7 +570,7 @@ private fun SummaryButton(annotating: Boolean, sum: com.mrchess.core.review.Game
 }
 
 @Composable
-private fun MoveStrip(st: WorkspaceState, c: WorkspaceController) {
+private fun MoveStrip(st: WorkspaceState, c: WorkspaceController, showAccuracy: Boolean) {
     val t = st.timeline
     val list = rememberLazyListState()
     LaunchedEffect(t.currentPly, t.nodes.size) {
@@ -546,7 +585,7 @@ private fun MoveStrip(st: WorkspaceState, c: WorkspaceController) {
     ) {
         if (t.nodes.isEmpty()) item { Text("No moves yet", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         itemsIndexed(t.nodes, key = { i, n -> "$i:${n.uci}" }) { i, node ->
-            MovePill(t.moveLabel(i), node.annotation, active = i == t.currentPly - 1) { c.goTo(i + 1) }
+            MovePill(t.moveLabel(i), node.annotation, active = i == t.currentPly - 1, showAccuracy) { c.goTo(i + 1) }
         }
     }
 }
@@ -557,7 +596,7 @@ private fun MoveStrip(st: WorkspaceState, c: WorkspaceController) {
  * classified, so pills don't change width when the badge arrives.
  */
 @Composable
-private fun MovePill(label: String, a: com.mrchess.core.review.MoveAnnotation?, active: Boolean, onClick: () -> Unit) {
+private fun MovePill(label: String, a: com.mrchess.core.review.MoveAnnotation?, active: Boolean, showAccuracy: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
@@ -566,6 +605,7 @@ private fun MovePill(label: String, a: com.mrchess.core.review.MoveAnnotation?, 
     ) {
         Row(Modifier.padding(start = 8.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+            if (!showAccuracy) return@Row
             Spacer(Modifier.width(4.dp))
             Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
                 if (a != null) QualityDot(a.quality, 18.dp)

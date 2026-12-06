@@ -94,7 +94,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val authBusy: StateFlow<Boolean> = _authBusy
 
     private fun controller(mode: SessionMode) =
-        WorkspaceController(ctx, viewModelScope, mode, sounds, history)
+        WorkspaceController(ctx, viewModelScope, mode, sounds, history, timerEnabled = mrApp.settings.moveTimer)
+
+    /** ⋮ "Move timer" (Play Bot and Two Player think time); persisted. */
+    val moveTimer: StateFlow<Boolean> get() = mrApp.settings.moveTimer
+    fun setMoveTimer(on: Boolean) = mrApp.settings.setMoveTimer(on)
+
+    /** ⋮ "Show Move Accuracy" (live accuracy chips, move badges, per-move accuracy); persisted. */
+    val showMoveAccuracy: StateFlow<Boolean> get() = mrApp.settings.showMoveAccuracy
+    fun setShowMoveAccuracy(on: Boolean) = mrApp.settings.setShowMoveAccuracy(on)
 
     val puzzles by lazy { PuzzleController(viewModelScope, mrApp.settings, sounds, onHistoryChanged = { pushProfileSoon() }) }
 
