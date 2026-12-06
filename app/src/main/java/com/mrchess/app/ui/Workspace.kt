@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Flag
@@ -62,7 +61,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -133,14 +131,28 @@ data class HeaderAction(
     val label: String,
     /** Non-null: an On/Off setting drawn with a switch; tapping it toggles without closing the menu. */
     val checked: Boolean? = null,
-    val onClick: () -> Unit,
+    /** Non-null: one choice of a group (e.g. board orientation), the chosen one ticked and bold. */
+    val selected: Boolean? = null,
+    /** A non-clickable group caption (e.g. "Board orientation"). */
+    val caption: Boolean = false,
+    val onClick: () -> Unit = {},
 )
 
 /** One ⋮ menu row: a plain action closes the menu, a toggle shows its switch and keeps it open. */
 @Composable
 fun HeaderMenuItem(a: HeaderAction, close: () -> Unit) {
     val checked = a.checked
-    if (checked == null) DropdownMenuItem(text = { Text(a.label) }, onClick = { close(); a.onClick() })
+    val selected = a.selected
+    if (a.caption) DropdownMenuItem(
+        text = { Text(a.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) },
+        onClick = {}, enabled = false,
+    )
+    else if (selected != null) DropdownMenuItem(
+        text = { Text(a.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+        leadingIcon = { Box(Modifier.size(24.dp)) { if (selected) Icon(Icons.Filled.Check, null) } },
+        onClick = { close(); a.onClick() },
+    )
+    else if (checked == null) DropdownMenuItem(text = { Text(a.label) }, onClick = { close(); a.onClick() })
     else DropdownMenuItem(
         text = { Text(a.label) },
         trailingIcon = { Switch(checked = checked, onCheckedChange = { a.onClick() }, modifier = Modifier.scale(0.8f)) },
@@ -437,8 +449,8 @@ private fun LiveAccuracy(st: WorkspaceState, modifier: Modifier) {
 }
 
 /**
- * Move countdown: "Move 4 · 7s" with a draining ring; red in the last seconds. When it reaches 0
- * a random legal move is played. Reads its own flow, so the per-second tick redraws only this
+ * Move countdown: "Move 4 · 7s" with a draining ring; red in the last seconds, "Time's up" at 0.
+ * Visual only: the player still makes their own move whenever they like. Reads its own flow, so the per-second tick redraws only this
  * badge. In a tabletop Two Player game it turns to face the player at the top edge on their turn.
  */
 @Composable
@@ -446,7 +458,7 @@ private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Mod
     val clock by c.think.collectAsState()
     val k = clock ?: return
     val urgent = k.urgent
-    val scale by animateFloatAsState(if (urgent && k.left % 2 == 1) 1.12f else 1f, tween(150), label = "timerPulse")
+    val scale by animateFloatAsState(if (urgent && !k.timeUp && k.left % 2 == 1) 1.12f else 1f, tween(150), label = "timerPulse")
     val fg = if (urgent) Color.White else Color(0xFF202020)
     Surface(
         shape = RoundedCornerShape(50),
@@ -463,7 +475,7 @@ private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Mod
                 color = fg, trackColor = fg.copy(alpha = 0.2f),
             )
             Spacer(Modifier.width(5.dp))
-            Text("Move ${k.moveNumber} · ${k.left}s", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(if (k.timeUp) "Move ${k.moveNumber} · Time's up" else "Move ${k.moveNumber} · ${k.left}s", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
@@ -487,75 +499,46 @@ private fun Header(st: WorkspaceState, c: WorkspaceController, menu: List<Header
                 else -> null
             }
             if (openingText != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                // Full "ECO Name: Variation", wrapping at word boundaries onto a second line when
+                // needed; the session title only shows underneath while the name fits on one line.
+                var lines by remember { mutableStateOf(1) }
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.padding(top = 2.dp).size(14.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        (o?.let { "${it.eco} " } ?: "") + openingText, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        (o?.let { "${it.eco} " } ?: "") + openingText,
+                        style = MaterialTheme.typography.labelLarge.copy(lineHeight = 17.sp), fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { lines = it.lineCount },
                     )
                 }
-                Text(st.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (lines <= 1) Text(st.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             } else {
                 Text(st.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (st.mode == SessionMode.TWO_PLAYER) {
-            // Mode selector pill: shows the current seating mode, opens the list of all three.
-            var pick by remember { mutableStateOf(false) }
-            Box {
-                Surface(
-                    onClick = { pick = true }, shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.padding(end = 6.dp).height(32.dp),
-                ) {
-                    Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.ScreenRotation, null, Modifier.size(16.dp))
-                        Text(" " + st.twoPlayerView.short, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                        Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp))
-                    }
-                }
-                DropdownMenu(expanded = pick, onDismissRequest = { pick = false }) {
-                    TwoPlayerView.entries.forEach { v ->
-                        DropdownMenuItem(
-                            text = { Text(v.label, fontWeight = if (v == st.twoPlayerView) FontWeight.Bold else FontWeight.Normal) },
-                            leadingIcon = { if (v == st.twoPlayerView) Icon(Icons.Filled.Check, null) },
-                            onClick = { pick = false; c.setTwoPlayerView(v) },
-                        )
-                    }
-                }
-            }
-        } else {
+        if (st.mode != SessionMode.TWO_PLAYER) {
             IconButton(onClick = c::rotateButton) { Icon(Icons.Filled.ScreenRotation, "Rotate board") }
         }
-        SummaryButton(st.annotating, st.summary, c::openSummary)
-        if (menu.isNotEmpty()) {
-            Box {
-                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    menu.forEach { a -> HeaderMenuItem(a) { menuOpen = false } }
+        // ⋮ holds the Game Summary and (Two Player) the board orientation, then the app settings.
+        val sum = st.summary
+        val errors = Side.entries.sumOf { s -> listOf(MoveQuality.MISTAKE, MoveQuality.BLUNDER).sumOf { sum.count(s, it) } }
+        val items = buildList {
+            add(HeaderAction(if (errors > 0) "Game Summary · $errors mistakes" else "Game Summary", onClick = c::openSummary))
+            if (st.mode == SessionMode.TWO_PLAYER) {
+                add(HeaderAction("Board orientation", caption = true))
+                TwoPlayerView.entries.forEach { v -> add(HeaderAction(v.label, selected = v == st.twoPlayerView) { c.setTwoPlayerView(v) }) }
+            }
+        } + menu
+        Box {
+            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More") }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                items.forEachIndexed { i, a ->
+                    if (i > 0 && (a.caption || (i == items.size - menu.size && menu.isNotEmpty()))) HorizontalDivider()
+                    HeaderMenuItem(a) { menuOpen = false }
                 }
             }
-        } else Spacer(Modifier.width(8.dp))
-    }
-}
-
-/**
- * Always mounted, fixed size: the spinner slot is reserved and only fades in while moves are
- * being classified, so the header never re-measures or shifts while the engine works.
- */
-@Composable
-private fun SummaryButton(annotating: Boolean, sum: com.mrchess.core.review.GameSummary, onClick: () -> Unit) {
-    val errors = Side.entries.sumOf { s -> listOf(MoveQuality.MISTAKE, MoveQuality.BLUNDER).sumOf { sum.count(s, it) } }
-    FilledTonalButton(
-        onClick = onClick, contentPadding = PaddingValues(horizontal = 8.dp),
-        modifier = Modifier.height(32.dp).width(118.dp),
-    ) {
-        Box(Modifier.size(12.dp).alpha(if (annotating) 1f else 0f)) {
-            if (annotating) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
         }
-        Spacer(Modifier.width(6.dp))
-        Text(if (errors > 0) "Summary · $errors" else "Summary", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Clip)
     }
 }
 

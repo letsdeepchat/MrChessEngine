@@ -40,12 +40,13 @@ enum class SessionMode { PLAY_AI, TWO_PLAYER, IMPORT_ANALYSIS, POST_GAME_REVIEW 
 
 /**
  * Move countdown for the side to move: [total] seconds for their [moveNumber]-th move, [left] of
- * them remaining. At 0 a random legal move is played for them.
+ * them remaining. Purely visual: reaching 0 never plays, blocks or forfeits a move.
  */
 @Immutable
 data class ThinkClock(val moveNumber: Int, val total: Int, val left: Int) {
-    /** The last seconds of the move: the badge turns red. */
+    /** The last seconds of the move (or time is up): the badge turns red. */
     val urgent: Boolean get() = left <= minOf(3, total / 2)
+    val timeUp: Boolean get() = left <= 0
 }
 
 /** How the 2 Player board faces the players. The board grid only turns in [SOLO_FLIP]. */
@@ -196,18 +197,6 @@ class WorkspaceController(
 
     private fun deadline(k: ThinkKey): Long = thinkDeadlines.getOrPut(k.id) { now() + ThinkTime.secondsFor(k.moveNumber) * 1000L }
 
-    /** Time ran out: play a random legal move for the side to move (promotions become a queen). */
-    private fun timeOut(k: ThinkKey) {
-        val st = s
-        if (thinkKey(st, onScreen.value) != k || !st.canMovePieces) return
-        val moves = st.position.legalMoves().filter { it.promotion == null || it.promotion == PieceType.QUEEN }
-        val m = moves.randomOrNull() ?: return
-        val side = st.position.sideToMove
-        _state.update { it.copy(pendingPromotion = null, selected = null, targets = emptySet()) }
-        play(m)
-        if (!s.gameOver) _state.update { it.copy(status = "${side.label} ran out of time: random move ${s.timeline.currentNode?.san ?: ""}".trim()) }
-    }
-
     init {
         scope.launch {
             _state.map { st -> evalOf(st) }.distinctUntilChanged().conflate().collect { v ->
@@ -233,7 +222,6 @@ class WorkspaceController(
                     if (left <= 0) break
                     delay(minOf(left, 1000L - (left % 1000L)).coerceAtLeast(16L))
                 }
-                timeOut(k)
             }
         }
     }
