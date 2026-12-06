@@ -51,10 +51,12 @@ jobs:
           VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           TAG="v$VERSION"
           cp app/build/outputs/apk/release/app-release.apk MrChessTrainer.apk
-          NOTES="Offline chess trainer for Android (64-bit phones, Android 8+). Tap MrChessTrainer.apk below to download, open it on your phone and allow installing from this source. Built from ${GITHUB_SHA::7}."
+          # Same APK under a versioned name, e.g. MrChessTrainer-v1.10.1.apk
+          cp MrChessTrainer.apk "MrChessTrainer-$TAG.apk"
+          NOTES="Offline chess trainer for Android (64-bit phones, Android 8+). Tap MrChessTrainer-${TAG}.apk (or MrChessTrainer.apk, the same file) below to download, open it on your phone and allow installing from this source. Built from ${GITHUB_SHA::7}."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" MrChessTrainer.apk --clobber
+            gh release upload "$TAG" MrChessTrainer.apk "MrChessTrainer-$TAG.apk" --clobber
             gh release edit "$TAG" --notes "$NOTES"
           else
-            gh release create "$TAG" MrChessTrainer.apk --target "$GITHUB_SHA" --title "MrChess Trainer $TAG" --notes "$NOTES" --latest
+            gh release create "$TAG" MrChessTrainer.apk "MrChessTrainer-$TAG.apk" --target "$GITHUB_SHA" --title "MrChess Trainer $TAG" --notes "$NOTES" --latest
           fi
