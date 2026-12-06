@@ -80,7 +80,7 @@ fun LiveTvScreen(st: TvUiState, c: LiveTvController, menu: List<HeaderAction>) {
             Column {
                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More") }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    menu.forEach { a -> DropdownMenuItem(text = { Text(a.label) }, onClick = { menuOpen = false; a.onClick() }) }
+                    menu.forEach { a -> HeaderMenuItem(a) { menuOpen = false } }
                 }
             }
         }

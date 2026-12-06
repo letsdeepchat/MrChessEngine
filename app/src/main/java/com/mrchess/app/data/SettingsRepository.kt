@@ -107,6 +107,18 @@ class SettingsRepository(private val context: Context) {
         _puzzleTier.value = t
     }
 
+    // ------------------------------------------------------------------ board session toggles
+
+    private val _moveTimer = MutableStateFlow(prefs.getBoolean(KEY_MOVE_TIMER, true))
+    /** ⋮ "Move timer": per-move think time in Play Bot and Two Player (on by default). */
+    val moveTimer: StateFlow<Boolean> = _moveTimer
+    fun setMoveTimer(on: Boolean) { prefs.edit().putBoolean(KEY_MOVE_TIMER, on).commit(); _moveTimer.value = on }
+
+    private val _showMoveAccuracy = MutableStateFlow(prefs.getBoolean(KEY_SHOW_ACCURACY, true))
+    /** ⋮ "Show Move Accuracy": live accuracy chips, move badges and per-move accuracy (on by default). */
+    val showMoveAccuracy: StateFlow<Boolean> = _showMoveAccuracy
+    fun setShowMoveAccuracy(on: Boolean) { prefs.edit().putBoolean(KEY_SHOW_ACCURACY, on).commit(); _showMoveAccuracy.value = on }
+
     /** Last Live TV time-control channel (key of [com.mrchess.core.tv.TvChannel]). */
     var tvChannel: String?
         get() = prefs.getString(KEY_TV_CHANNEL, null)
@@ -166,6 +178,8 @@ class SettingsRepository(private val context: Context) {
         private const val KEY_FAILED = "failed_puzzle_history"
         private const val KEY_PUZZLE_TIER = "puzzle_tier"
         private const val KEY_TV_CHANNEL = "tv_channel"
+        private const val KEY_MOVE_TIMER = "move_timer_enabled"
+        private const val KEY_SHOW_ACCURACY = "show_move_accuracy"
         private const val KEY_USERNAME = "username"
         private const val KEY_ONLINE_ELO = "online_elo"
         private const val KEY_ONLINE_GAMES = "online_games_played"

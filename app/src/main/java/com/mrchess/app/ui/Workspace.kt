@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Flag
@@ -62,7 +61,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -91,6 +89,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -128,7 +127,38 @@ private val GameBarH = 52.dp
 
 /** ⋮ menu entries (customisation only: themes, sounds, voice). */
 @Immutable
-data class HeaderAction(val label: String, val onClick: () -> Unit)
+data class HeaderAction(
+    val label: String,
+    /** Non-null: an On/Off setting drawn with a switch; tapping it toggles without closing the menu. */
+    val checked: Boolean? = null,
+    /** Non-null: one choice of a group (e.g. board orientation), the chosen one ticked and bold. */
+    val selected: Boolean? = null,
+    /** A non-clickable group caption (e.g. "Board orientation"). */
+    val caption: Boolean = false,
+    val onClick: () -> Unit = {},
+)
+
+/** One ⋮ menu row: a plain action closes the menu, a toggle shows its switch and keeps it open. */
+@Composable
+fun HeaderMenuItem(a: HeaderAction, close: () -> Unit) {
+    val checked = a.checked
+    val selected = a.selected
+    if (a.caption) DropdownMenuItem(
+        text = { Text(a.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) },
+        onClick = {}, enabled = false,
+    )
+    else if (selected != null) DropdownMenuItem(
+        text = { Text(a.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+        leadingIcon = { Box(Modifier.size(24.dp)) { if (selected) Icon(Icons.Filled.Check, null) } },
+        onClick = { close(); a.onClick() },
+    )
+    else if (checked == null) DropdownMenuItem(text = { Text(a.label) }, onClick = { close(); a.onClick() })
+    else DropdownMenuItem(
+        text = { Text(a.label) },
+        trailingIcon = { Switch(checked = checked, onCheckedChange = { a.onClick() }, modifier = Modifier.scale(0.8f)) },
+        onClick = a.onClick,
+    )
+}
 
 /** A one-tap icon + label button in the bar under the board. */
 @Immutable
@@ -175,6 +205,8 @@ data class WorkspaceHooks(
     val topSlot: (@Composable () -> Unit)? = null,
     /** Replaces the default buttons of the bar under the board (Learn → Practice). */
     val actionsOverride: List<BarAction>? = null,
+    /** ⋮ "Show Move Accuracy": live accuracy chips, board badges and the move strip's badges/scores. */
+    val showAccuracy: Boolean = true,
 )
 
 /**
@@ -237,7 +269,7 @@ fun UnifiedChessWorkspace(
         val slack = maxHeight - HeaderH - StripH - boardSize - ActionH - GameBarH - ModeH
         Column(Modifier.fillMaxSize()) {
             Header(st, c, menu)
-            MoveStrip(st, c)
+            MoveStrip(st, c, hooks.showAccuracy)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val hint = st.currentHint
                 hooks.topSlot?.let { slot -> Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = 4.dp, start = 8.dp, end = 8.dp)) { slot() } }
@@ -245,7 +277,7 @@ fun UnifiedChessWorkspace(
                 val below = if (hooks.topSlot != null) 44.dp else 6.dp
                 ThrottledEvalBar(c, st.flipped, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(6.dp))
                 StatusBadge(st, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 10.dp))
-                LiveAccuracy(st, Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = below))
+                if (hooks.showAccuracy) LiveAccuracy(st, Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = below))
                 ThinkTimer(st, c, Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = below))
                 if (st.tabletop) TabletopTurn(st, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp))
                 val hasCard = hint != null || st.inspecting
@@ -257,6 +289,7 @@ fun UnifiedChessWorkspace(
                 }
             }
             val badgeNode = st.timeline.currentNode
+            val badges = if (hooks.showAccuracy) boardBadges(st.timeline) else emptyList()
             val inspectNode = if (st.inspecting) st.timeline.nodes[st.insightIndex!!] else null
             ChessBoard(
                 position = st.position,
@@ -268,7 +301,7 @@ fun UnifiedChessWorkspace(
                 arrow = inspectNode?.annotation?.bestMoveUci?.let { runCatching { Move.fromUci(it) }.getOrNull() }
                     ?: st.currentHint?.takeIf { st.cardOpen || st.liveCoach }?.move,
                 altArrow = inspectNode?.move,
-                badge = badgeNode?.let { n -> n.moveQualityBadge?.let { q -> n.move.to to q } },
+                badges = badges,
                 onTap = c::onSquareTap,
                 whiteRotation = st.whitePieceRotation,
                 blackRotation = st.blackPieceRotation,
@@ -373,13 +406,31 @@ private fun ThrottledEvalBar(c: WorkspaceController, flipped: Boolean, modifier:
     EvalBar(shown.toDouble(), flipped, modifier)
 }
 
+/**
+ * Board badges for the newest move of each side up to the move on the board, so White's and
+ * Black's latest classifications both stay visible (the opponent's reply no longer wipes the
+ * player's badge). The older one is left out when the newer move landed on the same square.
+ */
+internal fun boardBadges(t: com.mrchess.core.rules.GameTimeline): List<Pair<Int, MoveQuality>> {
+    val newest = t.currentPly - 1
+    if (newest < 0) return emptyList()
+    val last = t.nodes[newest]
+    val prev = t.nodes.getOrNull(newest - 1)
+    return buildList {
+        if (prev != null && prev.move.to != last.move.to) prev.moveQualityBadge?.let { add(prev.move.to to it) }
+        last.moveQualityBadge?.let { add(last.move.to to it) }
+    }
+}
+
 /** Live accuracy of both sides, from the moves classified so far. */
 @Composable
 private fun LiveAccuracy(st: WorkspaceState, modifier: Modifier) {
     val sum = st.summary
     val w = sum.accuracy(Side.WHITE)
     val b = sum.accuracy(Side.BLACK)
-    if (w == null && b == null) return
+    // Both chips stay on screen for the whole game ("–" until a side's first move is classified),
+    // so neither side's accuracy ever blinks out while the next move is being analysed.
+    if (w == null && b == null && st.timeline.nodes.isEmpty() && st.mode != SessionMode.PLAY_AI && st.mode != SessionMode.TWO_PLAYER) return
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         for ((side, acc) in listOf(Side.WHITE to w, Side.BLACK to b)) {
             Surface(
@@ -398,43 +449,33 @@ private fun LiveAccuracy(st: WorkspaceState, modifier: Modifier) {
 }
 
 /**
- * Mandatory think time: "Think 12s" with a draining ring while the side to move must wait, then
- * "Move 4 · Ready". Reads its own flows, so the per-second tick redraws only this badge. In a
- * tabletop Two Player game it turns to face the player at the top edge on their turn.
+ * Move countdown: "Move 4 · 7s" with a draining ring; red in the last seconds, "Time's up" at 0.
+ * Visual only: the player still makes their own move whenever they like. Reads its own flow, so the per-second tick redraws only this
+ * badge. In a tabletop Two Player game it turns to face the player at the top edge on their turn.
  */
 @Composable
 private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Modifier) {
     val clock by c.think.collectAsState()
-    val nudge by c.thinkNudge.collectAsState()
     val k = clock ?: return
-    var pulse by remember { mutableStateOf(false) }
-    LaunchedEffect(nudge) {
-        if (nudge > 0) { pulse = true; kotlinx.coroutines.delay(350); pulse = false }
-    }
-    val scale by animateFloatAsState(if (pulse) 1.18f else 1f, tween(150), label = "thinkPulse")
-    val waiting = !k.ready
+    val urgent = k.urgent
+    val scale by animateFloatAsState(if (urgent && !k.timeUp && k.left % 2 == 1) 1.12f else 1f, tween(150), label = "timerPulse")
+    val fg = if (urgent) Color.White else Color(0xFF202020)
     Surface(
         shape = RoundedCornerShape(50),
-        color = if (waiting) Color(0xFFF7C631) else Color(0xFF81B64C),
-        contentColor = if (waiting) Color(0xFF202020) else Color.White,
+        color = if (urgent) Color(0xFFE53935) else Color(0xFFF7C631),
+        contentColor = fg,
         modifier = modifier.graphicsLayer {
             scaleX = scale; scaleY = scale
             rotationZ = if (st.tabletop && st.topPlayerToMove) 180f else 0f
         },
     ) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (waiting) {
-                CircularProgressIndicator(
-                    progress = { k.left / k.total.toFloat() }, modifier = Modifier.size(12.dp), strokeWidth = 2.dp,
-                    color = Color(0xFF202020), trackColor = Color(0x33202020),
-                )
-                Spacer(Modifier.width(5.dp))
-                Text("Think ${k.left}s", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-            } else {
-                Icon(Icons.Filled.Check, null, Modifier.size(14.dp))
-                Spacer(Modifier.width(3.dp))
-                Text("Move ${k.moveNumber} · Ready", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
+            CircularProgressIndicator(
+                progress = { k.left / k.total.toFloat() }, modifier = Modifier.size(12.dp), strokeWidth = 2.dp,
+                color = fg, trackColor = fg.copy(alpha = 0.2f),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(if (k.timeUp) "Move ${k.moveNumber} · Time's up" else "Move ${k.moveNumber} · ${k.left}s", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
@@ -458,80 +499,51 @@ private fun Header(st: WorkspaceState, c: WorkspaceController, menu: List<Header
                 else -> null
             }
             if (openingText != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                // Full "ECO Name: Variation", wrapping at word boundaries onto a second line when
+                // needed; the session title only shows underneath while the name fits on one line.
+                var lines by remember { mutableStateOf(1) }
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.padding(top = 2.dp).size(14.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        (o?.let { "${it.eco} " } ?: "") + openingText, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        (o?.let { "${it.eco} " } ?: "") + openingText,
+                        style = MaterialTheme.typography.labelLarge.copy(lineHeight = 17.sp), fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { lines = it.lineCount },
                     )
                 }
-                Text(st.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (lines <= 1) Text(st.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             } else {
                 Text(st.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (st.mode == SessionMode.TWO_PLAYER) {
-            // Mode selector pill: shows the current seating mode, opens the list of all three.
-            var pick by remember { mutableStateOf(false) }
-            Box {
-                Surface(
-                    onClick = { pick = true }, shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.padding(end = 6.dp).height(32.dp),
-                ) {
-                    Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.ScreenRotation, null, Modifier.size(16.dp))
-                        Text(" " + st.twoPlayerView.short, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                        Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp))
-                    }
-                }
-                DropdownMenu(expanded = pick, onDismissRequest = { pick = false }) {
-                    TwoPlayerView.entries.forEach { v ->
-                        DropdownMenuItem(
-                            text = { Text(v.label, fontWeight = if (v == st.twoPlayerView) FontWeight.Bold else FontWeight.Normal) },
-                            leadingIcon = { if (v == st.twoPlayerView) Icon(Icons.Filled.Check, null) },
-                            onClick = { pick = false; c.setTwoPlayerView(v) },
-                        )
-                    }
-                }
-            }
-        } else {
+        if (st.mode != SessionMode.TWO_PLAYER) {
             IconButton(onClick = c::rotateButton) { Icon(Icons.Filled.ScreenRotation, "Rotate board") }
         }
-        SummaryButton(st.annotating, st.summary, c::openSummary)
-        if (menu.isNotEmpty()) {
-            Box {
-                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    menu.forEach { a -> DropdownMenuItem(text = { Text(a.label) }, onClick = { menuOpen = false; a.onClick() }) }
+        // ⋮ holds the Game Summary and (Two Player) the board orientation, then the app settings.
+        val sum = st.summary
+        val errors = Side.entries.sumOf { s -> listOf(MoveQuality.MISTAKE, MoveQuality.BLUNDER).sumOf { sum.count(s, it) } }
+        val items = buildList {
+            add(HeaderAction(if (errors > 0) "Game Summary · $errors mistakes" else "Game Summary", onClick = c::openSummary))
+            if (st.mode == SessionMode.TWO_PLAYER) {
+                add(HeaderAction("Board orientation", caption = true))
+                TwoPlayerView.entries.forEach { v -> add(HeaderAction(v.label, selected = v == st.twoPlayerView) { c.setTwoPlayerView(v) }) }
+            }
+        } + menu
+        Box {
+            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More") }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                items.forEachIndexed { i, a ->
+                    if (i > 0 && (a.caption || (i == items.size - menu.size && menu.isNotEmpty()))) HorizontalDivider()
+                    HeaderMenuItem(a) { menuOpen = false }
                 }
             }
-        } else Spacer(Modifier.width(8.dp))
-    }
-}
-
-/**
- * Always mounted, fixed size: the spinner slot is reserved and only fades in while moves are
- * being classified, so the header never re-measures or shifts while the engine works.
- */
-@Composable
-private fun SummaryButton(annotating: Boolean, sum: com.mrchess.core.review.GameSummary, onClick: () -> Unit) {
-    val errors = Side.entries.sumOf { s -> listOf(MoveQuality.MISTAKE, MoveQuality.BLUNDER).sumOf { sum.count(s, it) } }
-    FilledTonalButton(
-        onClick = onClick, contentPadding = PaddingValues(horizontal = 8.dp),
-        modifier = Modifier.height(32.dp).width(118.dp),
-    ) {
-        Box(Modifier.size(12.dp).alpha(if (annotating) 1f else 0f)) {
-            if (annotating) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
         }
-        Spacer(Modifier.width(6.dp))
-        Text(if (errors > 0) "Summary · $errors" else "Summary", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Clip)
     }
 }
 
 @Composable
-private fun MoveStrip(st: WorkspaceState, c: WorkspaceController) {
+private fun MoveStrip(st: WorkspaceState, c: WorkspaceController, showAccuracy: Boolean) {
     val t = st.timeline
     val list = rememberLazyListState()
     LaunchedEffect(t.currentPly, t.nodes.size) {
@@ -546,7 +558,7 @@ private fun MoveStrip(st: WorkspaceState, c: WorkspaceController) {
     ) {
         if (t.nodes.isEmpty()) item { Text("No moves yet", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         itemsIndexed(t.nodes, key = { i, n -> "$i:${n.uci}" }) { i, node ->
-            MovePill(t.moveLabel(i), node.annotation, active = i == t.currentPly - 1) { c.goTo(i + 1) }
+            MovePill(t.moveLabel(i), node.annotation, active = i == t.currentPly - 1, showAccuracy) { c.goTo(i + 1) }
         }
     }
 }
@@ -557,7 +569,7 @@ private fun MoveStrip(st: WorkspaceState, c: WorkspaceController) {
  * classified, so pills don't change width when the badge arrives.
  */
 @Composable
-private fun MovePill(label: String, a: com.mrchess.core.review.MoveAnnotation?, active: Boolean, onClick: () -> Unit) {
+private fun MovePill(label: String, a: com.mrchess.core.review.MoveAnnotation?, active: Boolean, showAccuracy: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
@@ -566,6 +578,7 @@ private fun MovePill(label: String, a: com.mrchess.core.review.MoveAnnotation?, 
     ) {
         Row(Modifier.padding(start = 8.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+            if (!showAccuracy) return@Row
             Spacer(Modifier.width(4.dp))
             Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
                 if (a != null) QualityDot(a.quality, 18.dp)

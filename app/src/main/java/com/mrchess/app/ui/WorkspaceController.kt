@@ -28,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -38,12 +39,14 @@ import kotlinx.coroutines.withContext
 enum class SessionMode { PLAY_AI, TWO_PLAYER, IMPORT_ANALYSIS, POST_GAME_REVIEW }
 
 /**
- * Mandatory think time for the side to move: [total] seconds for their [moveNumber]-th move,
- * [left] of them still to wait (0 = they may move).
+ * Move countdown for the side to move: [total] seconds for their [moveNumber]-th move, [left] of
+ * them remaining. Purely visual: reaching 0 never plays, blocks or forfeits a move.
  */
 @Immutable
 data class ThinkClock(val moveNumber: Int, val total: Int, val left: Int) {
-    val ready: Boolean get() = left <= 0
+    /** The last seconds of the move (or time is up): the badge turns red. */
+    val urgent: Boolean get() = left <= minOf(3, total / 2)
+    val timeUp: Boolean get() = left <= 0
 }
 
 /** How the 2 Player board faces the players. The board grid only turns in [SOLO_FLIP]. */
@@ -139,8 +142,10 @@ class WorkspaceController(
     private val sounds: BoardSoundManager,
     private val history: ReviewRepository,
     private val onSaved: () -> Unit = {},
-    /** Enforce [ThinkTime] before each move of a local game (Play Bot and Two Player; not Learn practice). */
+    /** Run the [ThinkTime] move countdown in a local game (Play Bot and Two Player; not Learn practice). */
     private val thinkTime: Boolean = mode == SessionMode.PLAY_AI || mode == SessionMode.TWO_PLAYER,
+    /** The ⋮ "Move timer" switch; off means no move ever waits. */
+    private val timerEnabled: StateFlow<Boolean> = MutableStateFlow(true),
 ) {
     private val _state = MutableStateFlow(WorkspaceState(mode, title = defaultTitle(mode, 1500)))
     val state: StateFlow<WorkspaceState> = _state
@@ -148,6 +153,8 @@ class WorkspaceController(
 
     private var worker: Job? = null
     private var active = false
+    /** The board is on screen; the move countdown only runs then. */
+    private val onScreen = MutableStateFlow(false)
     private var hintRequested = false
     private var summaryWhenDone = false
     /** Room id of this game's history record, once it has been saved. */
@@ -170,19 +177,18 @@ class WorkspaceController(
     val opening: StateFlow<OpeningBook.Opening?> = _opening
 
     private val _think = MutableStateFlow<ThinkClock?>(null)
-    /** Mandatory think-time countdown for the side to move; null when no move is due from a player. */
+    /** Move countdown for the side to move; null when no move is due from a player. */
     val think: StateFlow<ThinkClock?> = _think
-    private val _thinkNudge = MutableStateFlow(0)
-    /** Bumped when a move was tried before the think time ran out (the timer badge pulses). */
-    val thinkNudge: StateFlow<Int> = _thinkNudge
     /** Deadline (elapsed-realtime ms) per position of this game, so browsing back and forth never resets a clock. */
     private val thinkDeadlines = HashMap<String, Long>()
 
     private data class ThinkKey(val id: String, val moveNumber: Int)
 
-    private fun thinkKey(st: WorkspaceState): ThinkKey? {
-        if (!thinkTime || st.analysisMode || st.gameOver || st.engineToMove) return null
+    /** The clock runs only for a player's move at the end of the line, while the board is on screen. */
+    private fun thinkKey(st: WorkspaceState, shown: Boolean): ThinkKey? {
+        if (!thinkTime || !shown || !timerEnabled.value || st.analysisMode || st.gameOver || st.engineToMove) return null
         if (st.mode != SessionMode.PLAY_AI && st.mode != SessionMode.TWO_PLAYER) return null
+        if (!st.timeline.atEnd || st.insightIndex != null) return null
         val ply = st.timeline.currentPly
         return ThinkKey("$ply|${st.fen}", ThinkTime.moveNumberAtPly(ply))
     }
@@ -190,17 +196,6 @@ class WorkspaceController(
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
     private fun deadline(k: ThinkKey): Long = thinkDeadlines.getOrPut(k.id) { now() + ThinkTime.secondsFor(k.moveNumber) * 1000L }
-
-    /** Milliseconds the side to move must still think before a move is accepted. */
-    private fun thinkLeftMs(): Long = thinkKey(s)?.let { (deadline(it) - now()).coerceAtLeast(0) } ?: 0
-
-    /** True (and the timer pulses) when the side to move may not submit a move yet. */
-    private fun thinkBlocked(): Boolean {
-        if (thinkLeftMs() <= 0) return false
-        _thinkNudge.update { it + 1 }
-        sounds.play(BoardSoundManager.Sfx.CHECK)
-        return true
-    }
 
     init {
         scope.launch {
@@ -217,7 +212,7 @@ class WorkspaceController(
             }
         }
         scope.launch {
-            _state.map { thinkKey(it) }.distinctUntilChanged().collectLatest { k ->
+            combine(_state, timerEnabled, onScreen) { st, _, shown -> thinkKey(st, shown) }.distinctUntilChanged().collectLatest { k ->
                 if (k == null) { _think.value = null; return@collectLatest }
                 val total = ThinkTime.secondsFor(k.moveNumber)
                 val end = deadline(k)
@@ -241,8 +236,18 @@ class WorkspaceController(
 
     fun setActive(a: Boolean) {
         active = a
+        // The move clock pauses while the board is off screen and resumes with the time it had left.
+        thinkKey(s, shown = true)?.let { k ->
+            thinkDeadlines[k.id]?.let { d ->
+                if (a) pausedLeft?.let { thinkDeadlines[k.id] = now() + it }
+                else pausedLeft = (d - now()).coerceAtLeast(1000L)
+            }
+        }
+        if (a) pausedLeft = null
+        onScreen.value = a
         if (a) reschedule() else worker?.cancel()
     }
+    private var pausedLeft: Long? = null
 
     fun load(timeline: GameTimeline, title: String? = null, recordId: String? = null) {
         _state.update {
@@ -295,7 +300,6 @@ class WorkspaceController(
         val pos = st.position
         val sel = st.selected
         if (sel != null && sq in st.targets) {
-            if (thinkBlocked()) return // selection stays: the move can be played once the clock runs out
             val piece = pos[sel]!!
             val promoRank = if (piece.side == Side.WHITE) 7 else 0
             if (piece.type == PieceType.PAWN && sq / 8 == promoRank) _state.update { it.copy(pendingPromotion = sel to sq) }
@@ -316,7 +320,7 @@ class WorkspaceController(
 
     fun playUci(uci: String) {
         val m = runCatching { Move.fromUci(uci) }.getOrNull() ?: return
-        if (s.canMovePieces && s.position.isLegal(m) && !thinkBlocked()) play(m)
+        if (s.canMovePieces && s.position.isLegal(m)) play(m)
     }
 
     /** Plays a move at the current ply; earlier plies branch (later moves are dropped). */
@@ -392,7 +396,7 @@ class WorkspaceController(
             while (target > 0 && t0.positionAt(target).sideToMove != s.userSide) target--
         }
         val t = t0.copy(nodes = t0.nodes.take(target), currentPly = target)
-        thinkDeadlines.clear() // a take-back does not skip the think time
+        thinkDeadlines.clear() // after a take-back the move gets its full time again
         _state.update {
             it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null,
                 flipped = if (it.autoFlip) t.position.sideToMove == Side.BLACK else it.flipped)
@@ -475,14 +479,11 @@ class WorkspaceController(
     private suspend fun runWork() {
         val coach = EngineProvider.coach(context)
         val ann = annotator ?: TimelineAnnotator(coach, SearchLimit.Depth(annotationDepth)).also { annotator = it }
-        // 0. Play: badge the move the player just made before the engine answers, so both sides'
-        //    moves get their badge and accuracy straight away (the position before it is usually
-        //    cached from the engine's previous move, so this costs one search).
-        val st0 = s
-        if (st0.engineToMove && st0.timeline.atEnd && !st0.gameOver) {
-            val last = st0.timeline.nodes.lastIndex
-            if (last >= 0 && st0.timeline.nodes[last].annotation == null) annotateOne(ann, last)
-        }
+        // 0. Badge the newest moves of both sides first, before the engine answers and before any
+        //    coach hint, so each side's latest badge and the live accuracy are filled in every turn
+        //    (a fast player or Live coach used to keep this step waiting until the chips went
+        //    stale). Consecutive moves share a position, so this is usually one or two searches.
+        annotateLatest(ann)
         // 1. Opponent move (Play mode, at the end of the line, engine's turn).
         val st = s
         if (st.engineToMove && st.timeline.atEnd && !st.gameOver) {
@@ -497,6 +498,7 @@ class WorkspaceController(
                 if (s.timeline !== st.timeline) return
                 applyTimeline(next, playSound = true)
                 if (s.gameOver) onGameOver()
+                annotateLatest(ann) // the engine's move gets its badge before the hint search
             }
         }
         // 2. Coach hint for the current position.
@@ -536,6 +538,21 @@ class WorkspaceController(
         if (summaryWhenDone && allDone) {
             summaryWhenDone = false
             _state.update { it.copy(showSummary = true) }
+        }
+    }
+
+    /** Annotates the move on the board and the newest move of each side, if they have no badge yet. */
+    private suspend fun annotateLatest(ann: TimelineAnnotator) {
+        val t = s.timeline
+        if (t.nodes.isEmpty()) return
+        val idx = listOf(t.currentPly - 1, t.nodes.lastIndex - 1, t.nodes.lastIndex)
+            .filter { it >= 0 }.distinct().sorted().filter { t.nodes[it].annotation == null }
+        if (idx.isEmpty()) return
+        _state.update { it.copy(annotating = true) }
+        try {
+            for (i in idx) annotateOne(ann, i)
+        } finally {
+            _state.update { it.copy(annotating = false) }
         }
     }
 

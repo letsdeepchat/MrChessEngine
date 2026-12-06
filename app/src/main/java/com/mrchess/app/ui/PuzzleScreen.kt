@@ -74,7 +74,7 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More") }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     (menu + HeaderAction("Reset puzzle rating") { confirmReset = true }).forEach { a ->
-                        DropdownMenuItem(text = { Text(a.label) }, onClick = { menuOpen = false; a.onClick() })
+                        HeaderMenuItem(a) { menuOpen = false }
                     }
                 }
             }
