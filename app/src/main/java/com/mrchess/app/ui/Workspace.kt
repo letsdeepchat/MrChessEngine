@@ -437,43 +437,33 @@ private fun LiveAccuracy(st: WorkspaceState, modifier: Modifier) {
 }
 
 /**
- * Mandatory think time: "Think 12s" with a draining ring while the side to move must wait, then
- * "Move 4 · Ready". Reads its own flows, so the per-second tick redraws only this badge. In a
- * tabletop Two Player game it turns to face the player at the top edge on their turn.
+ * Move countdown: "Move 4 · 7s" with a draining ring; red in the last seconds. When it reaches 0
+ * a random legal move is played. Reads its own flow, so the per-second tick redraws only this
+ * badge. In a tabletop Two Player game it turns to face the player at the top edge on their turn.
  */
 @Composable
 private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Modifier) {
     val clock by c.think.collectAsState()
-    val nudge by c.thinkNudge.collectAsState()
     val k = clock ?: return
-    var pulse by remember { mutableStateOf(false) }
-    LaunchedEffect(nudge) {
-        if (nudge > 0) { pulse = true; kotlinx.coroutines.delay(350); pulse = false }
-    }
-    val scale by animateFloatAsState(if (pulse) 1.18f else 1f, tween(150), label = "thinkPulse")
-    val waiting = !k.ready
+    val urgent = k.urgent
+    val scale by animateFloatAsState(if (urgent && k.left % 2 == 1) 1.12f else 1f, tween(150), label = "timerPulse")
+    val fg = if (urgent) Color.White else Color(0xFF202020)
     Surface(
         shape = RoundedCornerShape(50),
-        color = if (waiting) Color(0xFFF7C631) else Color(0xFF81B64C),
-        contentColor = if (waiting) Color(0xFF202020) else Color.White,
+        color = if (urgent) Color(0xFFE53935) else Color(0xFFF7C631),
+        contentColor = fg,
         modifier = modifier.graphicsLayer {
             scaleX = scale; scaleY = scale
             rotationZ = if (st.tabletop && st.topPlayerToMove) 180f else 0f
         },
     ) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (waiting) {
-                CircularProgressIndicator(
-                    progress = { k.left / k.total.toFloat() }, modifier = Modifier.size(12.dp), strokeWidth = 2.dp,
-                    color = Color(0xFF202020), trackColor = Color(0x33202020),
-                )
-                Spacer(Modifier.width(5.dp))
-                Text("Think ${k.left}s", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-            } else {
-                Icon(Icons.Filled.Check, null, Modifier.size(14.dp))
-                Spacer(Modifier.width(3.dp))
-                Text("Move ${k.moveNumber} · Ready", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
+            CircularProgressIndicator(
+                progress = { k.left / k.total.toFloat() }, modifier = Modifier.size(12.dp), strokeWidth = 2.dp,
+                color = fg, trackColor = fg.copy(alpha = 0.2f),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text("Move ${k.moveNumber} · ${k.left}s", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }

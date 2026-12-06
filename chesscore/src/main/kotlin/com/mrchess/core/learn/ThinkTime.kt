@@ -1,8 +1,8 @@
 package com.mrchess.core.learn
 
 /**
- * Move timer for local games (Play Bot and Two Player): before a player may submit their n-th
- * move they must look at the position for [secondsFor] (n) seconds. "Move" is the player's own
+ * Move timer for local games (Play Bot and Two Player): a player has [secondsFor] (n) seconds for
+ * their n-th move; when the time runs out a random legal move is played for them. "Move" is the player's own
  * full-move number (White's and Black's first moves are both move 1), see [moveNumberAtPly].
  *
  *   moves 1–5 → 3 s, moves 6–10 → 5 s, moves 11–20 → 10 s, move 21 onwards → 15 s (the ceiling).
