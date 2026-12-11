@@ -49,7 +49,6 @@ import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.LastPage
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AlertDialog
@@ -105,6 +104,7 @@ import com.mrchess.app.audio.ChessVoiceNarrator
 import com.mrchess.core.engine.EngineStrength
 import com.mrchess.core.explain.Explanation
 import com.mrchess.core.review.GamePhase
+import com.mrchess.core.review.MovePoints
 import com.mrchess.core.review.MoveQuality
 import com.mrchess.core.rules.Move
 import com.mrchess.core.rules.Piece
@@ -207,6 +207,8 @@ data class WorkspaceHooks(
     val actionsOverride: List<BarAction>? = null,
     /** ⋮ "Show Move Accuracy": live accuracy chips, board badges and the move strip's badges/scores. */
     val showAccuracy: Boolean = true,
+    /** ⋮ "Move predictions": the pre-move quality tag bar (Play Bot and Two Player only). */
+    val predictions: Boolean = false,
 )
 
 /**
@@ -277,7 +279,7 @@ fun UnifiedChessWorkspace(
                 val below = if (hooks.topSlot != null) 44.dp else 6.dp
                 ThrottledEvalBar(c, st.flipped, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(6.dp))
                 StatusBadge(st, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 10.dp))
-                if (hooks.showAccuracy) LiveAccuracy(st, Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = below))
+                LiveScore(st, hooks.showAccuracy, Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = below))
                 ThinkTimer(st, c, Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = below))
                 if (st.tabletop) TabletopTurn(st, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp))
                 val hasCard = hint != null || st.inspecting
@@ -308,7 +310,8 @@ fun UnifiedChessWorkspace(
             )
             ActionBar(st, c)
             GameActionBar(actions)
-            ModeBar(st, c)
+            if (hooks.predictions && st.canPredict && (st.selected != null || st.prediction != null)) PredictionBar(st, c)
+            else ModeBar(st, c)
         }
 
         // ---- overlay layer (never affects layout) ----
@@ -422,27 +425,83 @@ internal fun boardBadges(t: com.mrchess.core.rules.GameTimeline): List<Pair<Int,
     }
 }
 
-/** Live accuracy of both sides, from the moves classified so far. */
+/**
+ * Live status of both sides, from the moves classified so far: accuracy ("W 85.2%", with the
+ * Show Move Accuracy setting) and cumulative move points incl. prediction bonuses ("+14 pts").
+ */
 @Composable
-private fun LiveAccuracy(st: WorkspaceState, modifier: Modifier) {
+private fun LiveScore(st: WorkspaceState, showAccuracy: Boolean, modifier: Modifier) {
     val sum = st.summary
+    val pts = st.timeline.points
     val w = sum.accuracy(Side.WHITE)
     val b = sum.accuracy(Side.BLACK)
     // Both chips stay on screen for the whole game ("–" until a side's first move is classified),
-    // so neither side's accuracy ever blinks out while the next move is being analysed.
+    // so neither side's numbers ever blink out while the next move is being analysed.
     if (w == null && b == null && st.timeline.nodes.isEmpty() && st.mode != SessionMode.PLAY_AI && st.mode != SessionMode.TWO_PLAYER) return
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.End) {
         for ((side, acc) in listOf(Side.WHITE to w, Side.BLACK to b)) {
+            val p = pts[side]
+            val scored = p.byQuality.isNotEmpty()
             Surface(
                 color = if (side == Side.WHITE) Color(0xFFF2F2F2) else Color(0xFF2B2B2B),
                 contentColor = if (side == Side.WHITE) Color(0xFF202020) else Color.White,
                 shape = RoundedCornerShape(6.dp),
             ) {
-                Text(
-                    (if (side == Side.WHITE) "W " else "B ") + (acc?.let { "%.1f%%".format(it) } ?: "–"),
-                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.width(62.dp).padding(horizontal = 6.dp, vertical = 2.dp), maxLines = 1,
-                )
+                Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (side == Side.WHITE) "W" else "B", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    if (showAccuracy) Text(
+                        " " + (acc?.let { "%.1f%%".format(it) } ?: "–"),
+                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.width(44.dp), maxLines = 1,
+                    )
+                    Text(
+                        (if (showAccuracy) "· " else " ") + (if (scored) MovePoints.signed(p.total) else "–") + " pts",
+                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1,
+                        color = when {
+                            !scored -> Color.Unspecified
+                            p.total > 0 -> if (side == Side.WHITE) Color(0xFF2E7D32) else Color(0xFF9CCC65)
+                            p.total < 0 -> if (side == Side.WHITE) Color(0xFFC62828) else Color(0xFFEF9A9A)
+                            else -> Color.Unspecified
+                        },
+                        modifier = Modifier.width(52.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Pre-move prediction bar, in place of the mode bar while a player is choosing a move: tap the
+ * quality you expect this move to get. A match with the engine's verdict earns bonus points.
+ */
+@Composable
+private fun PredictionBar(st: WorkspaceState, c: WorkspaceController) {
+    Row(
+        Modifier.fillMaxWidth().height(ModeH).padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Predict", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("+${MovePoints.PREDICTION_BONUS} bonus", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        for (q in MovePoints.PREDICTABLE) {
+            val on = st.prediction == q
+            Surface(
+                onClick = { c.setPrediction(q) },
+                shape = RoundedCornerShape(50),
+                color = if (on) Color(q.color) else MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = if (on) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                border = BorderStroke(1.dp, Color(q.color)),
+                modifier = Modifier.weight(1f).height(38.dp),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Text(q.symbol, fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(
+                        q.label, fontSize = 10.sp, lineHeight = 11.sp,
+                        fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                    )
+                }
             }
         }
     }
@@ -499,17 +558,23 @@ private fun Header(st: WorkspaceState, c: WorkspaceController, menu: List<Header
                 else -> null
             }
             if (openingText != null) {
-                // Full "ECO Name: Variation", wrapping at word boundaries onto a second line when
-                // needed; the session title only shows underneath while the name fits on one line.
+                // Full "ECO Name: Variation" across the whole bar, wrapping at word boundaries onto
+                // a second line when needed and stepping the font down rather than truncating; the
+                // session title only shows underneath while the name fits on one line.
+                val full = (o?.let { "${it.eco} " } ?: "") + openingText
                 var lines by remember { mutableStateOf(1) }
+                var fontSp by remember(full) { mutableFloatStateOf(14f) }
                 Row(verticalAlignment = Alignment.Top) {
                     Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.padding(top = 2.dp).size(14.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        (o?.let { "${it.eco} " } ?: "") + openingText,
-                        style = MaterialTheme.typography.labelLarge.copy(lineHeight = 17.sp), fontWeight = FontWeight.Bold,
+                        full,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = fontSp.sp, lineHeight = (fontSp + 3f).sp), fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { lines = it.lineCount },
+                        onTextLayout = {
+                            lines = it.lineCount
+                            if (it.hasVisualOverflow && fontSp > 10f) fontSp -= 1f
+                        },
                     )
                 }
                 if (lines <= 1) Text(st.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -517,10 +582,8 @@ private fun Header(st: WorkspaceState, c: WorkspaceController, menu: List<Header
                 Text(st.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (st.mode != SessionMode.TWO_PLAYER) {
-            IconButton(onClick = c::rotateButton) { Icon(Icons.Filled.ScreenRotation, "Rotate board") }
-        }
-        // ⋮ holds the Game Summary and (Two Player) the board orientation, then the app settings.
+        // ⋮ holds the Game Summary and (Two Player) the board orientation, then the app settings;
+        // the top bar itself is left to the opening name.
         val sum = st.summary
         val errors = Side.entries.sumOf { s -> listOf(MoveQuality.MISTAKE, MoveQuality.BLUNDER).sumOf { sum.count(s, it) } }
         val items = buildList {
@@ -558,7 +621,7 @@ private fun MoveStrip(st: WorkspaceState, c: WorkspaceController, showAccuracy: 
     ) {
         if (t.nodes.isEmpty()) item { Text("No moves yet", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         itemsIndexed(t.nodes, key = { i, n -> "$i:${n.uci}" }) { i, node ->
-            MovePill(t.moveLabel(i), node.annotation, active = i == t.currentPly - 1, showAccuracy) { c.goTo(i + 1) }
+            MovePill(t.moveLabel(i), node.annotation, active = i == t.currentPly - 1, showAccuracy, node.prediction) { c.goTo(i + 1) }
         }
     }
 }
@@ -569,7 +632,10 @@ private fun MoveStrip(st: WorkspaceState, c: WorkspaceController, showAccuracy: 
  * classified, so pills don't change width when the badge arrives.
  */
 @Composable
-private fun MovePill(label: String, a: com.mrchess.core.review.MoveAnnotation?, active: Boolean, showAccuracy: Boolean, onClick: () -> Unit) {
+private fun MovePill(
+    label: String, a: com.mrchess.core.review.MoveAnnotation?, active: Boolean, showAccuracy: Boolean,
+    prediction: MoveQuality? = null, onClick: () -> Unit,
+) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
@@ -590,6 +656,16 @@ private fun MovePill(label: String, a: com.mrchess.core.review.MoveAnnotation?, 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            // Prediction result: 🎯 +bonus on a match, ✗ on a miss, the pending tag while classifying.
+            if (prediction != null) Text(
+                when {
+                    a == null -> " ${prediction.symbol}?"
+                    a.quality == prediction -> " 🎯+${MovePoints.PREDICTION_BONUS}"
+                    else -> " ✗"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (a != null && a.quality != prediction) Color(0xFFE57373) else MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }
@@ -816,11 +892,34 @@ private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: (
                 }
                 if (sum.total == 0) { Spacer(Modifier.height(8.dp)); Text("Play some moves first.", color = CardMuted); return@Column }
                 if (sum.annotated < sum.total) Text("Analysed ${sum.annotated} of ${sum.total} moves…", color = CardMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                val pts = st.timeline.points
+
+                // ---- total points captured, White vs Black
+                SectionTitle("Total points")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (side in Side.entries) {
+                        val p = pts[side]
+                        val lead = p.total > pts[side.opposite].total
+                        Surface(
+                            color = if (side == Side.WHITE) Color(0xFFF2F2F2) else Color(0xFF2B2B2B),
+                            contentColor = if (side == Side.WHITE) Color(0xFF202020) else Color.White,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(if (lead) 2.dp else 1.dp, if (lead) Color(0xFF81B64C) else CardBorder),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                Text(st.timeline.tags[side.label] ?: side.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${MovePoints.signed(p.total)} pts", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Text("${MovePoints.signed(p.movePoints)} moves · +${p.bonus} bonus", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
 
                 // ---- move classifications (primary)
                 SectionTitle("Move classifications")
                 Row {
-                    Spacer(Modifier.weight(1.4f))
+                    Text("count (points)", Modifier.weight(1.4f), color = CardMuted, style = MaterialTheme.typography.labelSmall)
                     for (side in Side.entries) Text(st.timeline.tags[side.label] ?: side.label, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 for (q in MoveQuality.SUMMARY) {
@@ -828,21 +927,46 @@ private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: (
                         Row(Modifier.weight(1.4f), verticalAlignment = Alignment.CenterVertically) {
                             QualityDot(q, 20.dp)
                             Text("  ${q.label}", fontWeight = FontWeight.SemiBold)
+                            Text(" ${MovePoints.signed(MovePoints.of(q))}", color = CardMuted, style = MaterialTheme.typography.labelSmall)
                         }
                         for (side in Side.entries) {
                             val n = sum.count(side, q)
                             val idx = sum.firstIndex[side]?.get(q)
-                            Text(
-                                n.toString(),
+                            Row(
                                 Modifier.weight(1f).then(if (n > 0 && idx != null) Modifier.clickable { c.inspect(idx) } else Modifier),
-                                color = if (n > 0) Color(q.color) else CardMuted,
-                                fontWeight = if (n > 0) FontWeight.Bold else FontWeight.Normal,
-                                style = MaterialTheme.typography.titleMedium,
-                            )
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    n.toString(),
+                                    color = if (n > 0) Color(q.color) else CardMuted,
+                                    fontWeight = if (n > 0) FontWeight.Bold else FontWeight.Normal,
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                if (n > 0 && MovePoints.of(q) != 0) Text(" (${MovePoints.signed(n * MovePoints.of(q))})", color = CardMuted, style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                 }
                 Text("Tap a count to jump to that move.", style = MaterialTheme.typography.bodySmall, color = CardMuted)
+
+                // ---- points and predictions
+                HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
+                SectionTitle("Points & predictions", top = 0.dp)
+                val rows = listOf<Pair<String, (MovePoints.SideScore) -> String>>(
+                    "Move points" to { MovePoints.signed(it.movePoints) },
+                    "Predictions correct" to { if (it.guesses == 0) "–" else "${it.correct} / ${it.judged}" + if (it.judged < it.guesses) " (${it.guesses - it.judged}…)" else "" },
+                    "Prediction accuracy" to { p -> p.predictionAccuracy?.let { "%.0f%%".format(it) } ?: "–" },
+                    "Bonus points" to { "+${it.bonus}" },
+                    "Total points" to { MovePoints.signed(it.total) },
+                )
+                for ((i, row) in rows.withIndex()) {
+                    val last = i == rows.lastIndex
+                    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(row.first, Modifier.weight(1.4f), color = if (last) CardText else CardMuted, fontWeight = if (last) FontWeight.Bold else FontWeight.Normal)
+                        for (side in Side.entries) Text(row.second(pts[side]), Modifier.weight(1f), fontWeight = if (last) FontWeight.Bold else FontWeight.SemiBold)
+                    }
+                }
+                Text("Correct prediction: +${MovePoints.PREDICTION_BONUS} bonus on top of the move's points.", style = MaterialTheme.typography.bodySmall, color = CardMuted)
 
                 // ---- game rating
                 HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
@@ -949,6 +1073,8 @@ private fun shareText(st: WorkspaceState): String {
         com.mrchess.core.review.OpeningTracker.ofGame(t)?.let { appendLine("Opening: ${it.eco} ${it.name}") }
         appendLine("Accuracy: $w ${sum.accuracyWhite?.let { "%.1f%%".format(it) } ?: "–"} · $b ${sum.accuracyBlack?.let { "%.1f%%".format(it) } ?: "–"}")
         appendLine("Game rating: $w ${sum.gameRating(Side.WHITE, ratingBase(t, Side.WHITE)) ?: "–"} · $b ${sum.gameRating(Side.BLACK, ratingBase(t, Side.BLACK)) ?: "–"}")
+        val pw = t.points.white; val pb = t.points.black
+        appendLine("Total points: $w ${MovePoints.signed(pw.total)} · $b ${MovePoints.signed(pb.total)} (prediction bonus +${pw.bonus} / +${pb.bonus})")
         for (q in MoveQuality.SUMMARY) {
             val nw = sum.count(Side.WHITE, q); val nb = sum.count(Side.BLACK, q)
             if (nw + nb > 0) appendLine("${q.symbol} ${q.label}: $nw / $nb")

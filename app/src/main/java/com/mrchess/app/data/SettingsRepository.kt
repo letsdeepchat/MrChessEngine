@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import com.mrchess.core.online.Elo
 import com.mrchess.core.puzzle.PuzzleHistory
 import com.mrchess.core.puzzle.PuzzleTier
+import com.mrchess.core.learn.TimerPreset
 import kotlin.math.roundToInt
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
@@ -114,6 +115,16 @@ class SettingsRepository(private val context: Context) {
     val moveTimer: StateFlow<Boolean> = _moveTimer
     fun setMoveTimer(on: Boolean) { prefs.edit().putBoolean(KEY_MOVE_TIMER, on).commit(); _moveTimer.value = on }
 
+    private val _timerPreset = MutableStateFlow(TimerPreset.byId(prefs.getString(KEY_TIMER_PRESET, null)))
+    /** ⋮ "Timer Preset" under the Move timer switch: Blitz, Standard or Deep Thinking. */
+    val timerPreset: StateFlow<TimerPreset> = _timerPreset
+    fun setTimerPreset(p: TimerPreset) { prefs.edit().putString(KEY_TIMER_PRESET, p.id).commit(); _timerPreset.value = p }
+
+    private val _movePredictions = MutableStateFlow(prefs.getBoolean(KEY_PREDICTIONS, true))
+    /** ⋮ "Move predictions": the pre-move quality tag bar in Play Bot and Two Player (on by default). */
+    val movePredictions: StateFlow<Boolean> = _movePredictions
+    fun setMovePredictions(on: Boolean) { prefs.edit().putBoolean(KEY_PREDICTIONS, on).commit(); _movePredictions.value = on }
+
     private val _showMoveAccuracy = MutableStateFlow(prefs.getBoolean(KEY_SHOW_ACCURACY, true))
     /** ⋮ "Show Move Accuracy": live accuracy chips, move badges and per-move accuracy (on by default). */
     val showMoveAccuracy: StateFlow<Boolean> = _showMoveAccuracy
@@ -180,6 +191,8 @@ class SettingsRepository(private val context: Context) {
         private const val KEY_TV_CHANNEL = "tv_channel"
         private const val KEY_MOVE_TIMER = "move_timer_enabled"
         private const val KEY_SHOW_ACCURACY = "show_move_accuracy"
+        private const val KEY_TIMER_PRESET = "move_timer_preset"
+        private const val KEY_PREDICTIONS = "move_predictions_enabled"
         private const val KEY_USERNAME = "username"
         private const val KEY_ONLINE_ELO = "online_elo"
         private const val KEY_ONLINE_GAMES = "online_games_played"
