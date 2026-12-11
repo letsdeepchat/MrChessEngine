@@ -3,6 +3,7 @@ package com.mrchess.core.rules
 import com.mrchess.core.engine.Score
 import com.mrchess.core.review.GameSummary
 import com.mrchess.core.review.MoveAnnotation
+import com.mrchess.core.review.MovePoints
 import com.mrchess.core.review.MoveQuality
 
 /** One played move in the timeline, plus whatever the engine has found out about it. */
@@ -14,6 +15,8 @@ data class MoveNode(
     val mover: Side,
     val isCastle: Boolean,
     val annotation: MoveAnnotation? = null,
+    /** The quality the player declared before making this move (pre-move prediction), if any. */
+    val prediction: MoveQuality? = null,
 ) {
     val move: Move get() = Move.fromUci(uci)
     val evalScore: Score? get() = annotation?.evalAfterWhite
@@ -55,6 +58,8 @@ data class GameTimeline(
     val result: GameResult by lazy(LazyThreadSafetyMode.PUBLICATION) { computeResult() }
     /** Move-quality counts and accuracy of the annotated moves. */
     val summary: GameSummary by lazy(LazyThreadSafetyMode.PUBLICATION) { GameSummary.of(nodes.map { it.mover to it.annotation }) }
+    /** Move points and prediction bonuses of both sides, from the classified moves. */
+    val points: MovePoints.Sheet by lazy(LazyThreadSafetyMode.PUBLICATION) { MovePoints.sheet(nodes) }
 
     /** The move that led to the current position, if any. */
     val currentNode: MoveNode? get() = if (currentPly == 0) null else nodes[currentPly - 1]
@@ -66,7 +71,7 @@ data class GameTimeline(
     fun toEnd() = goTo(nodes.size)
 
     /** Plays [m] at the current ply (branching if it differs from the stored continuation). */
-    fun play(m: Move): GameTimeline {
+    fun play(m: Move, prediction: MoveQuality? = null): GameTimeline {
         if (canForward && nodes[currentPly].uci == m.uci) return forward()
         val pos = position
         require(pos.isLegal(m)) { "Illegal move ${m.uci}" }
@@ -77,6 +82,7 @@ data class GameTimeline(
             capturedPiece = pos.capturedPiece(m),
             mover = pos.sideToMove,
             isCastle = pos.isCastle(m),
+            prediction = prediction,
         )
         return copy(nodes = nodes.take(currentPly) + node, currentPly = currentPly + 1)
     }
@@ -87,8 +93,12 @@ data class GameTimeline(
     fun withTag(k: String, v: String) = copy(tags = tags + (k to v))
 
     /** A Game with the moves up to [upTo] (default: the whole line), for results and PGN. */
-    fun toGame(upTo: Int = nodes.size): Game =
-        Game(startFen, nodes.take(upTo).map { it.move }, LinkedHashMap(tags))
+    fun toGame(upTo: Int = nodes.size): Game {
+        val t = LinkedHashMap(tags)
+        t.remove(MovePoints.TAG)
+        MovePoints.encode(nodes.take(upTo))?.let { t[MovePoints.TAG] = it }
+        return Game(startFen, nodes.take(upTo).map { it.move }, t)
+    }
 
     /** Result at the current ply (checkmate, stalemate, repetition, …) or the stored tag at the end. */
     fun resultAtCurrent(): GameResult = result
@@ -152,8 +162,9 @@ data class GameTimeline(
 
     companion object {
         fun fromGame(game: Game, atEnd: Boolean = true): GameTimeline {
-            var t = GameTimeline(game.startFen, tags = game.tags.toMap())
-            for (m in game.moves) t = t.play(m)
+            val predictions = MovePoints.decode(game.tags[MovePoints.TAG])
+            var t = GameTimeline(game.startFen, tags = game.tags.toMap() - MovePoints.TAG)
+            for ((i, m) in game.moves.withIndex()) t = t.play(m, predictions[i])
             return if (atEnd) t else t.toStart()
         }
     }

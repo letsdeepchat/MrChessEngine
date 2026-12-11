@@ -5,6 +5,7 @@ import com.mrchess.core.learn.OpeningCatalog
 import com.mrchess.core.learn.OpeningDrill
 import com.mrchess.core.learn.PracticeSet
 import com.mrchess.core.learn.ThinkTime
+import com.mrchess.core.learn.TimerPreset
 import com.mrchess.core.puzzle.Puzzle
 import com.mrchess.core.puzzle.PuzzleContext
 import com.mrchess.core.review.OpeningBook
@@ -23,14 +24,18 @@ import org.junit.Test
 class LearnTest {
     private fun timeline(ucis: List<String>) = ucis.fold(GameTimeline()) { t, u -> t.play(Move.fromUci(u)) }
 
-    @Test fun thinkTimeSchedule() {
-        for (n in 1..5) assertEquals(3, ThinkTime.secondsFor(n))
-        for (n in 6..10) assertEquals(5, ThinkTime.secondsFor(n))
-        for (n in 11..20) assertEquals(10, ThinkTime.secondsFor(n))
-        for (n in 21..120) assertEquals(15, ThinkTime.secondsFor(n))
-        assertTrue((1..200).all { ThinkTime.secondsFor(it) <= ThinkTime.MAX_SECONDS })
-        // Both sides count their own moves: plies 0/1 are move 1, plies 2/3 move 2.
+    @Test fun timerPresetsStartAfterMoveFive() {
+        for (p in TimerPreset.entries) for (n in 1..5) assertNull(p.secondsFor(n))
+        fun row(p: TimerPreset, vararg n: Int) = n.map { p.secondsFor(it) }
+        assertEquals(listOf(3, 3, 5, 5, 10, 10, 15, 15), row(TimerPreset.BLITZ, 6, 10, 11, 15, 16, 20, 21, 120))
+        assertEquals(listOf(5, 5, 10, 10, 15, 15, 30, 30), row(TimerPreset.STANDARD, 6, 10, 11, 15, 16, 20, 21, 120))
+        assertEquals(listOf(10, 10, 20, 20, 30, 30, 50, 50, 60, 60), row(TimerPreset.DEEP, 6, 10, 11, 15, 16, 20, 21, 25, 26, 120))
+        for (p in TimerPreset.entries) assertTrue((6..200).all { p.secondsFor(it)!! <= p.maxSeconds })
+        // Both sides count their own moves: plies 0/1 are move 1, plies 2/3 move 2; move 6 starts at ply 10.
         assertEquals(listOf(1, 1, 2, 2, 3), (0..4).map(ThinkTime::moveNumberAtPly))
+        assertEquals(6, ThinkTime.moveNumberAtPly(10))
+        assertEquals(TimerPreset.DEEP, TimerPreset.byId("deep"))
+        assertEquals(TimerPreset.DEFAULT, TimerPreset.byId(null))
     }
 
     @Test fun everyLessonIsSolvableAndRejectsOtherMoves() {

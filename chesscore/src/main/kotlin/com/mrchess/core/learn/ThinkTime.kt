@@ -1,24 +1,41 @@
 package com.mrchess.core.learn
 
 /**
- * Move timer for local games (Play Bot and Two Player): a player has [secondsFor] (n) seconds for
- * their n-th move; when the time runs out a random legal move is played for them. "Move" is the player's own
- * full-move number (White's and Black's first moves are both move 1), see [moveNumberAtPly].
+ * Move timer profiles for local games (Play Bot and Two Player). "Move" is the player's own
+ * full-move number (White's and Black's first moves are both move 1), see [ThinkTime.moveNumberAtPly].
  *
- *   moves 1–5 → 3 s, moves 6–10 → 5 s, moves 11–20 → 10 s, move 21 onwards → 15 s (the ceiling).
+ * Moves 1–5 are the book phase: no countdown at all. The clock starts at move 6, i.e. once both
+ * sides have completed move 5. The countdown is visual only: reaching 0 shows a "Time's up"
+ * alert and never plays, blocks or forfeits a move.
  *
- * The timer can be switched off from the ⋮ menu ("Move timer"); then no move ever waits.
+ * [id] is persisted, so never rename it.
  */
-object ThinkTime {
-    /** The longest any single move ever has to wait. */
-    const val MAX_SECONDS = 15
+enum class TimerPreset(val id: String, val label: String, val detail: String, private val tiers: List<Pair<Int, Int>>, private val ceiling: Int) {
+    /** 6–10: 3 s, 11–15: 5 s, 16–20: 10 s, 21+: 15 s. */
+    BLITZ("blitz", "Fast / Blitz", "3s → 15s", listOf(10 to 3, 15 to 5, 20 to 10), 15),
+    /** 6–10: 5 s, 11–15: 10 s, 16–20: 15 s, 21+: 30 s. */
+    STANDARD("standard", "Standard Escalating", "5s → 30s", listOf(10 to 5, 15 to 10, 20 to 15), 30),
+    /** 6–10: 10 s, 11–15: 20 s, 16–20: 30 s, 21–25: 50 s, 26+: 60 s. */
+    DEEP("deep", "Deep Thinking", "10s → 60s", listOf(10 to 10, 15 to 20, 20 to 30, 25 to 50), 60);
 
-    fun secondsFor(moveNumber: Int): Int = when {
-        moveNumber <= 5 -> 3
-        moveNumber <= 10 -> 5
-        moveNumber <= 20 -> 10
-        else -> MAX_SECONDS
+    /** Seconds for the player's [moveNumber]-th move, or null during the book phase (moves 1–5). */
+    fun secondsFor(moveNumber: Int): Int? {
+        if (moveNumber <= ThinkTime.BOOK_MOVES) return null
+        return tiers.firstOrNull { moveNumber <= it.first }?.second ?: ceiling
     }
+
+    /** The longest any single move ever has to wait with this preset. */
+    val maxSeconds: Int get() = ceiling
+
+    companion object {
+        val DEFAULT = BLITZ
+        fun byId(id: String?) = entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
+object ThinkTime {
+    /** Moves 1..BOOK_MOVES of each side never have a countdown. */
+    const val BOOK_MOVES = 5
 
     /**
      * The side to move's own move number at [ply] plies into a game: the side that moved first

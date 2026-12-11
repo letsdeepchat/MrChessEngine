@@ -69,6 +69,8 @@ import com.mrchess.app.ui.SoundPackSheet
 import com.mrchess.app.ui.Screen
 import com.mrchess.app.ui.UnifiedChessWorkspace
 import com.mrchess.app.ui.WorkspaceController
+import com.mrchess.core.learn.TimerPreset
+import com.mrchess.core.review.MovePoints
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -99,6 +101,8 @@ class MainActivity : ComponentActivity() {
                 val authBusy by vm.authBusy.collectAsStateWithLifecycle()
                 val botDefaults by vm.botDefaults.collectAsStateWithLifecycle()
                 val moveTimer by vm.moveTimer.collectAsStateWithLifecycle()
+                val timerPreset by vm.timerPreset.collectAsStateWithLifecycle()
+                val predictions by vm.movePredictions.collectAsStateWithLifecycle()
                 val showAccuracy by vm.showMoveAccuracy.collectAsStateWithLifecycle()
                 val pendingNewGame by vm.pendingNewGame.collectAsStateWithLifecycle()
                 val playMode by vm.playMode.collectAsStateWithLifecycle()
@@ -123,10 +127,16 @@ class MainActivity : ComponentActivity() {
                 }
                 // Board toggles sit at the top of ⋮ on the board screens (switches; the menu stays open).
                 val accuracyToggle = HeaderAction("Show Move Accuracy", checked = showAccuracy) { vm.setShowMoveAccuracy(!showAccuracy) }
-                val playMenu = listOf(
-                    HeaderAction("Move timer", checked = moveTimer) { vm.setMoveTimer(!moveTimer) },
-                    accuracyToggle,
-                ) + common
+                // Move timer switch, then its three presets right below it (moves 1–5 never count down).
+                val playMenu = buildList {
+                    add(HeaderAction("Move timer", checked = moveTimer) { vm.setMoveTimer(!moveTimer) })
+                    add(HeaderAction("Timer Preset (from move 6)", caption = true))
+                    TimerPreset.entries.forEachIndexed { i, p ->
+                        add(HeaderAction("Preset ${i + 1} — ${p.label} (${p.detail})", selected = p == timerPreset) { vm.setTimerPreset(p) })
+                    }
+                    add(HeaderAction("Move predictions (+${MovePoints.PREDICTION_BONUS} bonus)", checked = predictions) { vm.setMovePredictions(!predictions) })
+                    add(accuracyToggle)
+                } + common
                 val analysisMenu = listOf(accuracyToggle) + common
                 fun hooks(c: WorkspaceController, actions: List<BarAction>? = null) = WorkspaceHooks(
                     onReview = { fromMove1 -> vm.reviewFrom(c, fromMove1) },
@@ -144,6 +154,7 @@ class MainActivity : ComponentActivity() {
                     },
                     actionsOverride = actions,
                     showAccuracy = showAccuracy,
+                    predictions = predictions && (c === vm.play || c === vm.twoPlayer),
                 )
                 if (showWelcome == null) return@CompositionLocalProvider // settings still loading: avoid a flash of the wrong screen
                 if (showWelcome == true || showAuth) {

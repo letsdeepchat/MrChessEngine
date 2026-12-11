@@ -10,6 +10,7 @@ import com.mrchess.core.engine.EngineStrength
 import com.mrchess.core.engine.SearchLimit
 import com.mrchess.core.explain.Explanation
 import com.mrchess.core.learn.ThinkTime
+import com.mrchess.core.learn.TimerPreset
 import com.mrchess.core.review.GameSummary
 import com.mrchess.core.review.OpeningBook
 import com.mrchess.core.review.OpeningTracker
@@ -40,7 +41,8 @@ enum class SessionMode { PLAY_AI, TWO_PLAYER, IMPORT_ANALYSIS, POST_GAME_REVIEW 
 
 /**
  * Move countdown for the side to move: [total] seconds for their [moveNumber]-th move, [left] of
- * them remaining. Purely visual: reaching 0 never plays, blocks or forfeits a move.
+ * them remaining. Purely visual: reaching 0 only shows "Time's up" and plays an alert sound; it
+ * never plays, blocks or forfeits a move. Moves 1–5 have no countdown at all.
  */
 @Immutable
 data class ThinkClock(val moveNumber: Int, val total: Int, val left: Int) {
@@ -80,6 +82,8 @@ data class WorkspaceState(
     val liveCoach: Boolean = false,
     val selected: Int? = null,
     val targets: Set<Int> = emptySet(),
+    /** Quality the player declared for the move they are about to make (pre-move prediction). */
+    val prediction: MoveQuality? = null,
     val pendingPromotion: Pair<Int, Int>? = null,
     val engineThinking: Boolean = false,
     val hint: Explanation? = null,
@@ -128,6 +132,8 @@ data class WorkspaceState(
     val engineToMove: Boolean
         get() = mode == SessionMode.PLAY_AI && !analysisMode && position.sideToMove != userSide
     val canMovePieces: Boolean get() = !engineThinking && !gameOver && !engineToMove
+    /** A human player is choosing a move in Play Bot / Two Player: the prediction tags can be offered. */
+    val canPredict: Boolean get() = (mode == SessionMode.PLAY_AI || mode == SessionMode.TWO_PLAYER) && canMovePieces && insightIndex == null
 }
 
 /**
@@ -146,6 +152,8 @@ class WorkspaceController(
     private val thinkTime: Boolean = mode == SessionMode.PLAY_AI || mode == SessionMode.TWO_PLAYER,
     /** The ⋮ "Move timer" switch; off means no move ever waits. */
     private val timerEnabled: StateFlow<Boolean> = MutableStateFlow(true),
+    /** The ⋮ "Timer Preset": seconds per move from move 6 on. */
+    private val timerPreset: StateFlow<TimerPreset> = MutableStateFlow(TimerPreset.DEFAULT),
 ) {
     private val _state = MutableStateFlow(WorkspaceState(mode, title = defaultTitle(mode, 1500)))
     val state: StateFlow<WorkspaceState> = _state
@@ -182,20 +190,25 @@ class WorkspaceController(
     /** Deadline (elapsed-realtime ms) per position of this game, so browsing back and forth never resets a clock. */
     private val thinkDeadlines = HashMap<String, Long>()
 
-    private data class ThinkKey(val id: String, val moveNumber: Int)
+    private data class ThinkKey(val id: String, val moveNumber: Int, val total: Int)
 
-    /** The clock runs only for a player's move at the end of the line, while the board is on screen. */
-    private fun thinkKey(st: WorkspaceState, shown: Boolean): ThinkKey? {
+    /**
+     * The clock runs only for a player's move at the end of the line, while the board is on
+     * screen, and only from the player's 6th move on (moves 1–5 are the book phase).
+     */
+    private fun thinkKey(st: WorkspaceState, shown: Boolean, preset: TimerPreset = timerPreset.value): ThinkKey? {
         if (!thinkTime || !shown || !timerEnabled.value || st.analysisMode || st.gameOver || st.engineToMove) return null
         if (st.mode != SessionMode.PLAY_AI && st.mode != SessionMode.TWO_PLAYER) return null
         if (!st.timeline.atEnd || st.insightIndex != null) return null
         val ply = st.timeline.currentPly
-        return ThinkKey("$ply|${st.fen}", ThinkTime.moveNumberAtPly(ply))
+        val n = ThinkTime.moveNumberAtPly(ply)
+        val total = preset.secondsFor(n) ?: return null
+        return ThinkKey("$ply|${st.fen}|$total", n, total)
     }
 
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
-    private fun deadline(k: ThinkKey): Long = thinkDeadlines.getOrPut(k.id) { now() + ThinkTime.secondsFor(k.moveNumber) * 1000L }
+    private fun deadline(k: ThinkKey): Long = thinkDeadlines.getOrPut(k.id) { now() + k.total * 1000L }
 
     init {
         scope.launch {
@@ -212,14 +225,21 @@ class WorkspaceController(
             }
         }
         scope.launch {
-            combine(_state, timerEnabled, onScreen) { st, _, shown -> thinkKey(st, shown) }.distinctUntilChanged().collectLatest { k ->
+            // The countdown only ever updates this badge. It is never connected to the engine
+            // worker or to play(): running out of time cannot make a move for anyone.
+            combine(_state, timerEnabled, timerPreset, onScreen) { st, _, preset, shown -> thinkKey(st, shown, preset) }.distinctUntilChanged().collectLatest { k ->
                 if (k == null) { _think.value = null; return@collectLatest }
-                val total = ThinkTime.secondsFor(k.moveNumber)
                 val end = deadline(k)
+                var wasRunning = false
                 while (true) {
                     val left = end - now()
-                    _think.value = ThinkClock(k.moveNumber, total, ((left + 999) / 1000).toInt().coerceAtLeast(0))
-                    if (left <= 0) break
+                    _think.value = ThinkClock(k.moveNumber, k.total, ((left + 999) / 1000).toInt().coerceAtLeast(0))
+                    if (left <= 0) {
+                        // Time's up alert, once, only when the countdown ran out while on screen.
+                        if (wasRunning) sounds.play(BoardSoundManager.Sfx.CHECK)
+                        break
+                    }
+                    wasRunning = true
                     delay(minOf(left, 1000L - (left % 1000L)).coerceAtLeast(16L))
                 }
             }
@@ -323,9 +343,15 @@ class WorkspaceController(
         if (s.canMovePieces && s.position.isLegal(m)) play(m)
     }
 
+    /** Pre-move prediction: tap a tag to declare it, tap it again to clear it. */
+    fun setPrediction(q: MoveQuality?) {
+        if (!s.canPredict) return
+        _state.update { it.copy(prediction = if (it.prediction == q) null else q) }
+    }
+
     /** Plays a move at the current ply; earlier plies branch (later moves are dropped). */
     private fun play(m: Move) {
-        val t = s.timeline.play(m)
+        val t = s.timeline.play(m, prediction = s.prediction?.takeIf { s.canPredict })
         applyTimeline(t, playSound = true)
         if (s.mode == SessionMode.TWO_PLAYER && s.autoFlip) {
             // Let the move land visually, then turn the board to the player whose turn it is.
@@ -340,7 +366,7 @@ class WorkspaceController(
 
     private fun applyTimeline(t: GameTimeline, playSound: Boolean) {
         _state.update {
-            it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null)
+            it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null, prediction = null)
         }
         if (playSound) t.currentNode?.let { sounds.playFor(it, s.gameOver) }
     }
@@ -371,8 +397,6 @@ class WorkspaceController(
     // ------------------------------------------------------------------ toggles & actions
 
     fun flip() = _state.update { it.copy(flipped = !it.flipped) }
-    /** Top-bar rotate button outside Two Player. */
-    fun rotateButton() = _state.update { it.copy(flipped = !it.flipped) }
 
     /** Two Player orientation. Only Solo Pass & Play turns the board grid. */
     fun setTwoPlayerView(v: TwoPlayerView) = _state.update { it.copy(twoPlayerView = v).let { n -> n.copy(flipped = n.twoPlayerFlipped()) } }
@@ -398,7 +422,7 @@ class WorkspaceController(
         val t = t0.copy(nodes = t0.nodes.take(target), currentPly = target)
         thinkDeadlines.clear() // after a take-back the move gets its full time again
         _state.update {
-            it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null,
+            it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null, prediction = null,
                 flipped = if (it.autoFlip) t.position.sideToMove == Side.BLACK else it.flipped)
         }
         reschedule()

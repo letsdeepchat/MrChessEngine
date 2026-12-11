@@ -94,10 +94,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val authBusy: StateFlow<Boolean> = _authBusy
 
     private fun controller(mode: SessionMode) =
-        WorkspaceController(ctx, viewModelScope, mode, sounds, history, timerEnabled = mrApp.settings.moveTimer)
+        WorkspaceController(
+            ctx, viewModelScope, mode, sounds, history,
+            timerEnabled = mrApp.settings.moveTimer, timerPreset = mrApp.settings.timerPreset,
+        )
 
     /** ⋮ "Move timer" (Play Bot and Two Player think time); persisted. */
     val moveTimer: StateFlow<Boolean> get() = mrApp.settings.moveTimer
+    /** ⋮ "Timer Preset" (Blitz / Standard / Deep Thinking); persisted. */
+    val timerPreset: StateFlow<com.mrchess.core.learn.TimerPreset> get() = mrApp.settings.timerPreset
+    fun setTimerPreset(p: com.mrchess.core.learn.TimerPreset) = mrApp.settings.setTimerPreset(p)
+    /** ⋮ "Move predictions" (pre-move quality tags); persisted. */
+    val movePredictions: StateFlow<Boolean> get() = mrApp.settings.movePredictions
+    fun setMovePredictions(on: Boolean) = mrApp.settings.setMovePredictions(on)
     fun setMoveTimer(on: Boolean) = mrApp.settings.setMoveTimer(on)
 
     /** ⋮ "Show Move Accuracy" (live accuracy chips, move badges, per-move accuracy); persisted. */
