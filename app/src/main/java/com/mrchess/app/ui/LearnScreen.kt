@@ -360,10 +360,13 @@ private fun OpeningEditorScreen(e: OpeningEditor, c: LearnController) {
         )
         Column(Modifier.padding(horizontal = 12.dp)) {
             Text(e.sanText.ifBlank { "No moves yet" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = c::editorUndo, enabled = e.moves.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Undo, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Undo") }
-                OutlinedButton(onClick = c::editorClear, enabled = e.moves.isNotEmpty()) { Text("Clear") }
-            }
+            DrillActionBar(
+                listOf(
+                    DrillAction("Undo", Icons.AutoMirrored.Filled.Undo, enabled = e.moves.isNotEmpty(), onClick = c::editorUndo),
+                    DrillAction("Clear", Icons.Filled.Replay, enabled = e.moves.isNotEmpty(), onClick = c::editorClear),
+                ),
+                outerPadding = 0.dp,
+            )
             OutlinedTextField(
                 e.pasted, { v -> c.updateEditor { it.copy(pasted = v.take(2000)) } },
                 label = { Text("Paste SAN / PGN (e.g. 1. e4 e5 2. Nf3 Nc6)") }, modifier = Modifier.fillMaxWidth(),
@@ -374,6 +377,43 @@ private fun OpeningEditorScreen(e: OpeningEditor, c: LearnController) {
             Button(onClick = { c.saveOpening() }, modifier = Modifier.fillMaxWidth()) { Text("Save to My Openings") }
         }
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+// ---------------------------------------------------------------------------- shared drill controls
+
+/** One button of [DrillActionBar]. */
+private class DrillAction(
+    val label: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val enabled: Boolean = true,
+    val primary: Boolean = false,
+    val trailingIcon: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/**
+ * The one action bar under every Learn board (Fundamentals and Endgames lessons, built-in and
+ * custom opening drills, the opening editor): equal-width 48 dp buttons, 8 dp apart, icon and
+ * label centred 6 dp apart, labels on one line (ellipsis rather than wrapping at large font sizes).
+ */
+@Composable
+private fun DrillActionBar(actions: List<DrillAction>, outerPadding: androidx.compose.ui.unit.Dp = 12.dp) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = outerPadding, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (a in actions) {
+            val content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+                if (!a.trailingIcon) { Icon(a.icon, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
+                Text(a.label, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false, style = MaterialTheme.typography.labelLarge)
+                if (a.trailingIcon) { Spacer(Modifier.width(6.dp)); Icon(a.icon, null, Modifier.size(18.dp)) }
+            }
+            val mod = Modifier.weight(1f).heightIn(min = 48.dp)
+            val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+            if (a.primary) FilledTonalButton(onClick = a.onClick, enabled = a.enabled, modifier = mod, contentPadding = pad, content = content)
+            else OutlinedButton(onClick = a.onClick, enabled = a.enabled, modifier = mod, contentPadding = pad, content = content)
+        }
     }
 }
 
@@ -409,18 +449,13 @@ private fun LessonBoard(st: LearnUiState, c: LearnController) {
             targets = st.targets,
             onTap = c::onSquareTap,
         )
-        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = c::lessonHint, enabled = !run.done, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Filled.Lightbulb, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Hint")
-            }
-            OutlinedButton(onClick = c::retryTask, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Filled.Replay, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Reset")
-            }
-            FilledTonalButton(onClick = c::nextTask, enabled = run.done, modifier = Modifier.weight(1.3f)) {
-                Text(if (run.last) "Finish" else "Next"); Spacer(Modifier.width(4.dp))
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(16.dp))
-            }
-        }
+        DrillActionBar(
+            listOf(
+                DrillAction("Hint", Icons.Filled.Lightbulb, enabled = !run.done, onClick = c::lessonHint),
+                DrillAction("Reset", Icons.Filled.Replay, onClick = c::retryTask),
+                DrillAction(if (run.last) "Finish" else "Next", Icons.AutoMirrored.Filled.ArrowForward, enabled = run.done, primary = true, trailingIcon = true, onClick = c::nextTask),
+            ),
+        )
     }
 }
 
@@ -446,14 +481,12 @@ private fun DrillBoard(st: LearnUiState, c: LearnController) {
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
         )
-        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = c::drillHint, enabled = d.userTurn && st.hintSquare == null, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Filled.Lightbulb, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Hint")
-            }
-            OutlinedButton(onClick = c::restartDrill, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Filled.Replay, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Restart")
-            }
-        }
+        DrillActionBar(
+            listOf(
+                DrillAction("Hint", Icons.Filled.Lightbulb, enabled = d.userTurn && st.hintSquare == null, onClick = c::drillHint),
+                DrillAction("Reset", Icons.Filled.Replay, onClick = c::restartDrill),
+            ),
+        )
         Text(d.line.idea, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
         Spacer(Modifier.height(12.dp))
     }

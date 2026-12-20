@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -116,7 +117,12 @@ class MainActivity : ComponentActivity() {
                 val learnBoardOpen = screen == Screen.LEARN && vm.learn.state.collectAsStateWithLifecycle().value.boardOpen
                 val cloudUi = CloudUi(vm.cloudAvailable, account, vm::openAuth, vm::signOut, vm::syncNow, accountName)
                 val profileCard: @Composable () -> Unit = {
-                    ProfileCard(username, accountName, account, photo, profileStats, cloudUi, vm::setUsername, onOpenProfile = vm::openProfile)
+                    val social by vm.profile.social.collectAsStateWithLifecycle()
+                    val avatarPhoto by vm.profile.avatar.collectAsStateWithLifecycle()
+                    ProfileCard(
+                        username, accountName, account, photo, profileStats, cloudUi, vm::setUsername, onOpenProfile = vm::openProfile,
+                        details = social.details, photo = avatarPhoto, onEdit = vm::editProfile,
+                    )
                 }
                 // ⋮ menu: customisation and account (game actions are one tap away under the board).
                 val common = buildList {
@@ -129,10 +135,10 @@ class MainActivity : ComponentActivity() {
                 }
                 // Board toggles sit at the top of ⋮ on the board screens (switches; the menu stays open).
                 val accuracyToggle = HeaderAction("Show Move Accuracy", checked = showAccuracy) { vm.setShowMoveAccuracy(!showAccuracy) }
-                // Move timer switch, then its three presets right below it (moves 1–5 never count down).
+                // Move timer switch, then its three presets right below it (the clock runs from move 1).
                 val playMenu = buildList {
                     add(HeaderAction("Move timer", checked = moveTimer) { vm.setMoveTimer(!moveTimer) })
-                    add(HeaderAction("Timer Preset (from move 6)", caption = true))
+                    add(HeaderAction("Timer Preset (from move 1)", caption = true))
                     TimerPreset.entries.forEachIndexed { i, p ->
                         add(HeaderAction("Preset ${i + 1} — ${p.label} (${p.detail})", selected = p == timerPreset) { vm.setTimerPreset(p) })
                     }
@@ -174,6 +180,10 @@ class MainActivity : ComponentActivity() {
                     }
                     return@CompositionLocalProvider
                 }
+                // System and predictive Back step back inside the app (sheet → sub-step → previous
+                // screen → Play) and only leave the app from the Play root. Dialogs, sheets and the
+                // profile screen register their own handlers above this one.
+                BackHandler(enabled = screen != Screen.PLAY) { if (!vm.onBack()) finish() }
                 Scaffold(
                     bottomBar = {
                         NavigationBar(Modifier.height(64.dp)) {
@@ -247,8 +257,10 @@ class MainActivity : ComponentActivity() {
                     val ps by vm.profile.state.collectAsStateWithLifecycle()
                     val social by vm.profile.social.collectAsStateWithLifecycle()
                     val sync by vm.syncStatus.collectAsStateWithLifecycle()
+                    val avatarPhoto by vm.profile.avatar.collectAsStateWithLifecycle()
+                    val editingProfile by vm.profile.editing.collectAsStateWithLifecycle()
                     ProfileScreen(
-                        ps, social, vm.profile, username, accountName, account, photo, profileStats, sync, cloudUi, vm::setUsername,
+                        ps, social, vm.profile, username, accountName, account, photo, profileStats, sync, cloudUi, avatarPhoto, editingProfile,
                         ProfileActions(
                             share = ::shareInvite,
                             shareToContact = ::shareToContact,

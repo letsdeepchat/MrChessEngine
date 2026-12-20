@@ -206,6 +206,8 @@ interface OnlinePlay {
     suspend fun claimUsername(username: String, rating: Int): Result<Unit> = Result.failure(UnsupportedOperationException())
     /** Public profiles whose @username starts with [prefix] (lower case), at most 10. */
     suspend fun searchUsers(prefix: String): Result<List<PublicProfile>> = Result.failure(UnsupportedOperationException())
+    /** True when nobody else holds @[username] (the caller's own claim counts as available). */
+    suspend fun usernameAvailable(username: String): Result<Boolean> = Result.failure(UnsupportedOperationException())
     /** Sends a challenge to a registered player; returns its id. */
     suspend fun sendChallenge(c: ChallengeOffer): Result<String> = Result.failure(UnsupportedOperationException())
     suspend fun updateChallenge(id: String, status: String): Result<Unit> = Result.failure(UnsupportedOperationException())

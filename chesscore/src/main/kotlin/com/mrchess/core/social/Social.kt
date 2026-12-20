@@ -1,5 +1,7 @@
 package com.mrchess.core.social
 
+import com.mrchess.core.profile.ProfileDetails
+
 import com.mrchess.core.online.TimeControl
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -63,11 +65,13 @@ data class SocialState(
     /** The player's referral code (stable per account). */
     val referralCode: String = "",
     val updatedAt: Long = 0,
-    /** Profile card extras. */
-    val bio: String = "",
-    val country: String = "",
+    /** Editable profile fields (display name, bio, country, date of birth, avatar). */
+    val details: ProfileDetails = ProfileDetails(),
     val joinedAt: Long = 0,
 ) {
+    val bio: String get() = details.bio
+    val country: String get() = details.country
+
     val friendList: List<Friend> get() = friends.values.sortedByDescending { maxOf(it.lastPlayedAt, it.addedAt) }
     val historyList: List<ShareRecord> get() = history.values.sortedByDescending { it.createdAt }
 
@@ -91,8 +95,13 @@ data class SocialState(
         "v" to 1,
         "referralCode" to referralCode,
         "updatedAt" to updatedAt,
-        "bio" to bio,
-        "country" to country,
+        "bio" to details.bio,
+        "country" to details.country,
+        "displayName" to details.displayName,
+        "birthDate" to details.birthDate,
+        "showAge" to details.showAge,
+        "avatar" to details.avatar,
+        "profileUpdatedAt" to details.updatedAt,
         "joinedAt" to joinedAt,
         "friends" to friends.mapValues { (_, f) ->
             mapOf("username" to f.username, "uid" to f.uid, "source" to f.source, "addedAt" to f.addedAt, "lastPlayedAt" to f.lastPlayedAt)
@@ -132,10 +141,25 @@ data class SocialState(
                 }.toMap(),
                 referralCode = m["referralCode"] as? String ?: "",
                 updatedAt = m["updatedAt"].long(),
-                bio = m["bio"] as? String ?: "",
-                country = m["country"] as? String ?: "",
+                details = ProfileDetails(
+                    displayName = m["displayName"] as? String ?: "",
+                    bio = m["bio"] as? String ?: "",
+                    country = m["country"] as? String ?: "",
+                    birthDate = m["birthDate"] as? String ?: "",
+                    showAge = m["showAge"] == true,
+                    avatar = m["avatar"] as? String ?: "",
+                    updatedAt = m["profileUpdatedAt"].long(),
+                ),
                 joinedAt = m["joinedAt"].long(),
             )
+        }
+
+        /** The newer profile edit wins as a whole; before 1.13 (no edit times) a blank field takes the other's. */
+        private fun mergeDetails(a: SocialState, b: SocialState): ProfileDetails {
+            val x = a.details; val y = b.details
+            if (x.updatedAt != y.updatedAt) return if (x.updatedAt > y.updatedAt) x else y
+            val (n, o) = if (a.updatedAt >= b.updatedAt) x to y else y to x
+            return n.copy(bio = n.bio.ifBlank { o.bio }, country = n.country.ifBlank { o.country }, displayName = n.displayName.ifBlank { o.displayName })
         }
 
         /** Union of friends and history; the newer edit of each entry wins. */
@@ -149,8 +173,7 @@ data class SocialState(
             },
             referralCode = a.referralCode.ifBlank { b.referralCode },
             updatedAt = maxOf(a.updatedAt, b.updatedAt),
-            bio = (if (a.updatedAt >= b.updatedAt) a.bio.ifBlank { b.bio } else b.bio.ifBlank { a.bio }),
-            country = (if (a.updatedAt >= b.updatedAt) a.country.ifBlank { b.country } else b.country.ifBlank { a.country }),
+            details = mergeDetails(a, b),
             joinedAt = listOf(a.joinedAt, b.joinedAt).filter { it > 0 }.minOrNull() ?: 0,
         )
     }

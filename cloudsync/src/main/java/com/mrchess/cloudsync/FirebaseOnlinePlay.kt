@@ -224,6 +224,19 @@ class FirebaseOnlinePlay(@Suppress("UNUSED_PARAMETER") context: Context) : Onlin
             t.set(ref, mapOf("uid" to uid, "username" to username, "rating" to rating, "updatedAt" to FieldValue.serverTimestamp()))
             Unit
         }.await()
+        // Release names this player held before (best effort), so they become free for others.
+        runCatching {
+            db.collection("usernames").whereEqualTo("uid", uid).get().await().documents
+                .filter { it.id != username.lowercase() }
+                .forEach { it.reference.delete().await() }
+        }
+        Unit
+    }
+
+    override suspend fun usernameAvailable(username: String): Result<Boolean> = runCatching {
+        val d = db.collection("usernames").document(username.lowercase()).get().await()
+        val owner = d.getString("uid")
+        owner == null || owner == auth.currentUser?.uid
     }
 
     override suspend fun searchUsers(prefix: String): Result<List<PublicProfile>> = runCatching {
