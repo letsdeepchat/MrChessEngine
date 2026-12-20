@@ -56,7 +56,9 @@ import com.mrchess.app.ui.PlayMode
 import com.mrchess.app.ui.LearnScreen
 import com.mrchess.app.ui.BarAction
 import com.mrchess.app.ui.ProfileCard
-import com.mrchess.app.ui.ProfileDialog
+import com.mrchess.app.ui.ProfileActions
+import com.mrchess.app.ui.ProfileScreen
+import com.mrchess.app.ui.ShareIntent
 import com.mrchess.app.ui.HeaderAction
 import com.mrchess.app.ui.LocalBoardTheme
 import com.mrchess.app.ui.ImportScreen
@@ -114,7 +116,7 @@ class MainActivity : ComponentActivity() {
                 val learnBoardOpen = screen == Screen.LEARN && vm.learn.state.collectAsStateWithLifecycle().value.boardOpen
                 val cloudUi = CloudUi(vm.cloudAvailable, account, vm::openAuth, vm::signOut, vm::syncNow, accountName)
                 val profileCard: @Composable () -> Unit = {
-                    ProfileCard(username, accountName, account, photo, profileStats, cloudUi, vm::setUsername)
+                    ProfileCard(username, accountName, account, photo, profileStats, cloudUi, vm::setUsername, onOpenProfile = vm::openProfile)
                 }
                 // ⋮ menu: customisation and account (game actions are one tap away under the board).
                 val common = buildList {
@@ -241,11 +243,24 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                if (showProfile) ProfileDialog(profileCard, vm::closeProfile)
+                if (showProfile) {
+                    val ps by vm.profile.state.collectAsStateWithLifecycle()
+                    val social by vm.profile.social.collectAsStateWithLifecycle()
+                    val sync by vm.syncStatus.collectAsStateWithLifecycle()
+                    ProfileScreen(
+                        ps, social, vm.profile, username, accountName, account, photo, profileStats, sync, cloudUi, vm::setUsername,
+                        ProfileActions(
+                            share = ::shareInvite,
+                            shareToContact = ::shareToContact,
+                            openGame = { g, ply -> vm.reviewSavedAt(g.id, ply) },
+                            onClose = vm::closeProfile,
+                        ),
+                    )
+                }
                 if (showAbout) AlertDialog(
                     onDismissRequest = { showAbout = false },
                     confirmButton = { TextButton(onClick = { showAbout = false }) { Text("OK") } },
-                    title = { Text("About Mr. Chess Trainer") },
+                    title = { Text("About MrChess") },
                     text = {
                         Text(
                             "Version ${BuildConfig.VERSION_NAME}.\n\nEngine Review, the bot and the coach run on the Stockfish chess engine " +
@@ -293,15 +308,57 @@ class MainActivity : ComponentActivity() {
     private fun shareText(text: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Mr. Chess Trainer engine review")
+            putExtra(Intent.EXTRA_SUBJECT, "MrChess engine review")
             putExtra(Intent.EXTRA_TEXT, text)
         }
         startActivity(Intent.createChooser(send, "Share engine review"))
     }
 
+    override fun onStart() {
+        super.onStart()
+        vm.setAppVisible(true)
+    }
+
     override fun onStop() {
         super.onStop()
         vm.narrator.stop()
+        // Background: pause the engine and the Play think-timers (Play Online clocks are server-side and untouched).
+        vm.setAppVisible(false)
+    }
+
+    /** Invite / challenge text to the Android share sheet (the user picks the app and the person). */
+    private fun shareInvite(i: ShareIntent) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, i.subject)
+            putExtra(Intent.EXTRA_TEXT, i.text)
+        }
+        startActivity(Intent.createChooser(send, i.subject))
+    }
+
+    private var pendingContactShare: Pair<ShareIntent, (String) -> Unit>? = null
+
+    /**
+     * System phone picker: the user picks one contact and Android grants access to that row only,
+     * so no READ_CONTACTS permission is needed. The invite then opens in the SMS app.
+     */
+    private val pickContact = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { res ->
+        val (share, onPicked) = pendingContactShare ?: return@registerForActivityResult
+        pendingContactShare = null
+        val uri = res.data?.data ?: return@registerForActivityResult
+        val cols = arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER, android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+        val (number, name) = runCatching {
+            contentResolver.query(uri, cols, null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) to (c.getString(1) ?: "contact") else null }
+        }.getOrNull() ?: return@registerForActivityResult
+        onPicked(name)
+        val sms = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).putExtra("sms_body", share.text)
+        runCatching { startActivity(sms) }.onFailure { shareInvite(share) }
+    }
+
+    private fun shareToContact(i: ShareIntent, onPicked: (String) -> Unit) {
+        pendingContactShare = i to onPicked
+        val pick = Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+        runCatching { pickContact.launch(pick) }.onFailure { pendingContactShare = null; shareInvite(i) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -311,6 +368,10 @@ class MainActivity : ComponentActivity() {
 
     /** Images or text shared to the app by the user (never captured automatically). */
     private fun handleIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) {
+            intent.data?.toString()?.let(vm::openLink)
+            return
+        }
         if (intent?.action != Intent.ACTION_SEND) return
         val type = intent.type ?: return
         if (type.startsWith("image/")) {

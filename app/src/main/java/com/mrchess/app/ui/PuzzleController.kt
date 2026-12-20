@@ -40,6 +40,12 @@ data class PuzzleUiState(
     val loading: Boolean = true,
     /** Skill tier filter; null = "For you" (near the player's Elo across all tiers). */
     val tier: PuzzleTier? = null,
+    /** Every puzzle of [tier] is solved: the completion card is shown instead of a board. */
+    val tierComplete: Boolean = false,
+    /** "Retry failed" mode: the next puzzles come from the failed list first. */
+    val retryMode: Boolean = false,
+    /** Replaying a puzzle from the history list: no rating or status change. */
+    val replay: Boolean = false,
 ) {
     val stats: PuzzleStats get() = PuzzleStats(history.elo.toDouble(), history.attempts, history.solvedCount)
 }
@@ -73,20 +79,66 @@ class PuzzleController(
         }
     }
 
+    /**
+     * A new puzzle: in Retry mode the most recent failed one, else a random unsolved puzzle of the
+     * tier. Solved puzzles never come back; when the tier has none left the completion card shows.
+     */
     fun next() {
         val h = settings.puzzleHistory.value
         val exclude = s.session?.puzzle?.id
+        if (s.retryMode) {
+            val retry = h.toRetry.firstOrNull { it != exclude }?.let(PuzzleSet::byId)
+            if (retry != null) { start(retry, rated = false); return }
+            _state.update { it.copy(retryMode = false, message = "No failed puzzles left to retry.", good = true) }
+        }
         val p = PuzzleSet.next(h, exclude = exclude, tier = s.tier)
-            ?: PuzzleSet.next(h, exclude = exclude)?.also { _state.update { st -> st.copy(tier = null) }; settings.setPuzzleTier(null) }
-            ?: return
+        if (p == null) {
+            job?.cancel()
+            _state.update { it.copy(tierComplete = true, session = null, loading = false, replay = false) }
+            return
+        }
+        _state.update { it.copy(tierComplete = false) }
         start(p, rated = false)
+    }
+
+    /** Retry failed puzzles first (on) or back to new puzzles (off). */
+    fun setRetryMode(on: Boolean) {
+        _state.update { it.copy(retryMode = on, tierComplete = false) }
+        next()
+    }
+
+    /** Opens a puzzle from the history list: failed ones count again; solved ones replay without changing anything. */
+    fun open(id: String) {
+        val p = PuzzleSet.byId(id) ?: return
+        val solved = id in settings.puzzleHistory.value.solved
+        _state.update { it.copy(tierComplete = false) }
+        start(p, rated = solved, replay = solved)
+    }
+
+    /** Explicit reset of the current tier's solved list (from the completion card). */
+    fun resetTier() {
+        val t = s.tier ?: return
+        val h = settings.puzzleHistory.value.resetTier(t, PuzzleSet.all, System.currentTimeMillis())
+        settings.savePuzzleHistory(h)
+        onHistoryChanged(h)
+        _state.update { it.copy(tierComplete = false, history = h) }
+        next()
+    }
+
+    /** From the completion card: move to the next harder tier (or "For you" after the last). */
+    fun expandTier() {
+        val t = s.tier
+        val nextTier = t?.let { PuzzleTier.entries.getOrNull(it.ordinal + 1) }
+        settings.setPuzzleTier(nextTier)
+        _state.update { it.copy(tier = nextTier, tierComplete = false) }
+        next()
     }
 
     /** A skill tier chip was tapped: remember it and move on to a random puzzle from that tier. */
     fun setTier(t: PuzzleTier?) {
         if (t == s.tier) return
         settings.setPuzzleTier(t)
-        _state.update { it.copy(tier = t) }
+        _state.update { it.copy(tier = t, tierComplete = false) }
         next()
     }
 
@@ -100,12 +152,14 @@ class PuzzleController(
         if (!inProgress) next()
     }
 
-    private fun start(p: Puzzle, rated: Boolean) {
+    private fun start(p: Puzzle, rated: Boolean, replay: Boolean = false) {
         job?.cancel()
         val session = PuzzleSession(p, failed = rated)
+        startedAt = null
         _state.update {
-            it.copy(session = session, selected = null, targets = emptySet(), hintSquare = null, rated = rated,
-                ratingChange = if (rated) it.ratingChange else null, message = null, good = null, loading = false)
+            it.copy(session = session, selected = null, targets = emptySet(), hintSquare = null, rated = rated, replay = replay,
+                ratingChange = if (rated) it.ratingChange else null, message = if (replay) "Replay of a solved puzzle: no rating change." else null,
+                good = null, loading = false)
         }
         job = scope.launch {
             delay(700)
@@ -113,15 +167,19 @@ class PuzzleController(
         }
     }
 
+    /** elapsedRealtime when the solver could first move (for time taken). */
+    private var startedAt: Long? = null
+
     private fun opponentReply() {
         val cur = s.session ?: return
         val m = cur.expected ?: return
         val before = cur.position
+        if (startedAt == null) startedAt = android.os.SystemClock.elapsedRealtime()
         _state.update { it.copy(session = cur.opponentMove()) }
         playSound(before, m)
     }
 
-    fun retry() { s.session?.let { start(it.puzzle, rated = true) } }
+    fun retry() { s.session?.let { start(it.puzzle, rated = true, replay = s.replay) } }
 
     fun onSquareTap(sq: Int) {
         val ses = s.session ?: return
@@ -216,7 +274,8 @@ class PuzzleController(
         if (s.rated) return null
         val before = settings.puzzleHistory.value
         val clean = solved && !ses.failed
-        val after = before.record(ses.puzzle, clean)
+        val took = startedAt?.let { android.os.SystemClock.elapsedRealtime() - it }
+        val after = before.record(ses.puzzle, clean, System.currentTimeMillis(), took)
         settings.savePuzzleHistory(after) // commit(): on disk before the next frame
         onHistoryChanged(after)
         val change = (after.elo - before.elo).toDouble()

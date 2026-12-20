@@ -6,10 +6,37 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function isMe(uid) { return signedIn() && request.auth.uid == uid; }
 
-    // Profile (username, onlineElo, puzzle progress) and the game backup: owner only.
+    // Profile (username, onlineElo, puzzle progress), the game backup and the 1.12 progress
+    // documents (users/{uid}/data/puzzles|learn|social): owner only.
     match /users/{uid} {
       allow read, write: if isMe(uid);
       match /games/{id} { allow read, write: if isMe(uid); }
+      match /data/{doc} { allow read, write: if isMe(uid); }
+    }
+
+    // Public @username → uid lookup for friend search. Anyone signed in can read; only the owner
+    // can claim, update or release a name, and a claimed name can't be taken over.
+    match /usernames/{name} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+        && name == request.resource.data.username.lower();
+      allow update: if signedIn() && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // In-app challenges: visible to the two players only. The challenger creates a pending one;
+    // afterwards either player may change only its status.
+    match /challenges/{id} {
+      allow read: if signedIn()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow update: if signedIn()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status in ['accepted', 'declined', 'completed', 'expired'];
     }
 
     // One ticket per waiting player, keyed by uid.

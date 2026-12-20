@@ -37,6 +37,12 @@ data class MatchTicket(
     val gameId: String? = null,
     /** Client clock (ms) of the last heartbeat; stale tickets are ignored. */
     val heartbeatMs: Long = 0,
+    /** Private room code from a challenge: such tickets only pair with the same code (any rating). */
+    val room: String? = null,
+    /** The colour this player wants in a private room ("white" / "black"); null = random. */
+    val color: String? = null,
+    /** Casual private games don't change ratings. */
+    val rated: Boolean = true,
 ) {
     companion object {
         const val STATUS_WAITING = "waiting"
@@ -49,14 +55,29 @@ object Matchmaking {
     const val STALE_MS = 45_000L
     const val HEARTBEAT_MS = 10_000L
 
-    /** Both players accept each other: same time control, and each rating inside the other's filter. */
+    /**
+     * Both players accept each other: the same private room (any time control: the waiting host's
+     * wins), or two public tickets with the same time control and each rating inside the other's filter.
+     */
     fun compatible(me: MatchTicket, other: MatchTicket, nowMs: Long): Boolean =
         other.uid != me.uid &&
             other.status == MatchTicket.STATUS_WAITING &&
-            other.timeControl == me.timeControl &&
-            other.rating in me.minRating..me.maxRating &&
-            me.rating in other.minRating..other.maxRating &&
+            other.room == me.room &&
+            (me.room != null || other.timeControl == me.timeControl) &&
+            (me.room != null || (other.rating in me.minRating..me.maxRating && me.rating in other.minRating..other.maxRating)) &&
             nowMs - other.heartbeatMs <= STALE_MS
+
+    /**
+     * Who plays White when [claimer] pairs with the waiting [host]: the host's wish first, then the
+     * claimer's, else [coin] (random).
+     */
+    fun claimerIsWhite(claimer: MatchTicket, host: MatchTicket, coin: Boolean): Boolean = when {
+        host.color == "white" -> false
+        host.color == "black" -> true
+        claimer.color == "white" -> true
+        claimer.color == "black" -> false
+        else -> coin
+    }
 
     /** The best waiting opponent: closest rating first, then whoever has waited longest. */
     fun bestOpponent(me: MatchTicket, waiting: List<MatchTicket>, nowMs: Long): MatchTicket? =
@@ -96,6 +117,8 @@ data class OnlineGame(
     val termination: String? = null,
     /** uid of the player offering a draw, if any. */
     val drawOfferBy: String? = null,
+    /** False for casual challenge games (no rating change). */
+    val rated: Boolean = true,
 ) {
     val finished: Boolean get() = status == STATUS_FINISHED
     val sideToMove: Side get() = if ((moves.size + if (startFen.split(' ').getOrNull(1) == "b") 1 else 0) % 2 == 0) Side.WHITE else Side.BLACK
@@ -118,6 +141,27 @@ sealed interface MatchEvent {
     data class Failed(val message: String) : MatchEvent
 }
 
+/** A private room to join: the challenge's code, colour wish ("white"/"black"/null) and rated flag. */
+data class RoomRequest(val code: String, val color: String? = null, val rated: Boolean = true)
+
+/** Public part of a profile, from usernames/{lower}. */
+data class PublicProfile(val uid: String, val username: String, val rating: Int)
+
+/** A challenge stored in challenges/{id}. [color] is the challenger's colour ("white", "black" or "random"). */
+data class ChallengeOffer(
+    val id: String = "",
+    val fromUid: String = "",
+    val fromName: String = "",
+    val toUid: String = "",
+    val toName: String = "",
+    val timeControl: String = TimeControl.BLITZ_3.id,
+    val color: String = "random",
+    val rated: Boolean = false,
+    val code: String = "",
+    val status: String = "pending",
+    val createdAt: Long = 0,
+)
+
 /** Who is playing online: Firebase uid plus the public profile fields. */
 data class OnlineIdentity(val uid: String, val username: String, val rating: Int)
 
@@ -132,7 +176,10 @@ interface OnlinePlay {
     suspend fun ensureSignedIn(): Result<String>
 
     /** Queue for a game; emits [MatchEvent.Matched] once paired. Cancelling the flow leaves the queue. */
-    fun findMatch(me: OnlineIdentity, tc: TimeControl, filter: RatingFilter): Flow<MatchEvent>
+    fun findMatch(me: OnlineIdentity, tc: TimeControl, filter: RatingFilter): Flow<MatchEvent> = findMatch(me, tc, filter, null)
+
+    /** Like [findMatch]; with a [room] code only the player holding the same code can be paired. */
+    fun findMatch(me: OnlineIdentity, tc: TimeControl, filter: RatingFilter, room: RoomRequest?): Flow<MatchEvent>
 
     fun observeGame(gameId: String): Flow<OnlineGame>
 
@@ -151,11 +198,25 @@ interface OnlinePlay {
     suspend fun saveProfile(fields: Map<String, Any?>): Result<Unit>
     suspend fun loadProfile(): Result<Map<String, Any?>>
 
+    /** Private per-account documents (users/{uid}/data/{name}): Learn progress, puzzle history, social. */
+    suspend fun saveUserData(name: String, fields: Map<String, Any?>): Result<Unit> = Result.failure(UnsupportedOperationException())
+    suspend fun loadUserData(name: String): Result<Map<String, Any?>?> = Result.failure(UnsupportedOperationException())
+
+    /** Reserves usernames/{lower} for this account so friends can find it; fails if someone else has it. */
+    suspend fun claimUsername(username: String, rating: Int): Result<Unit> = Result.failure(UnsupportedOperationException())
+    /** Public profiles whose @username starts with [prefix] (lower case), at most 10. */
+    suspend fun searchUsers(prefix: String): Result<List<PublicProfile>> = Result.failure(UnsupportedOperationException())
+    /** Sends a challenge to a registered player; returns its id. */
+    suspend fun sendChallenge(c: ChallengeOffer): Result<String> = Result.failure(UnsupportedOperationException())
+    suspend fun updateChallenge(id: String, status: String): Result<Unit> = Result.failure(UnsupportedOperationException())
+    /** Challenges sent to or by this account (live). */
+    fun observeChallenges(): Flow<List<ChallengeOffer>> = emptyFlow()
+
     object Disabled : OnlinePlay {
         private val off = IllegalStateException("Online play is not set up in this build.")
         override val available = false
         override suspend fun ensureSignedIn() = Result.failure<String>(off)
-        override fun findMatch(me: OnlineIdentity, tc: TimeControl, filter: RatingFilter): Flow<MatchEvent> = emptyFlow()
+        override fun findMatch(me: OnlineIdentity, tc: TimeControl, filter: RatingFilter, room: RoomRequest?): Flow<MatchEvent> = emptyFlow()
         override fun observeGame(gameId: String): Flow<OnlineGame> = emptyFlow()
         override suspend fun sendMove(gameId: String, ply: Int, uci: String, remainingMs: Long, result: String?, termination: String?) = Result.failure<Unit>(off)
         override suspend fun finish(gameId: String, ply: Int, result: String, termination: String) = Result.failure<Unit>(off)

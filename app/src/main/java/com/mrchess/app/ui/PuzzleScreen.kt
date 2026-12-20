@@ -59,6 +59,8 @@ import kotlin.math.roundToInt
 fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction>) {
     var menuOpen by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+    if (showHistory) PuzzleHistoryDialog(st.history, onOpen = { showHistory = false; c.open(it) }, onDismiss = { showHistory = false })
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // ---- header: Elo estimate
         Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -107,7 +109,13 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
             modifier = Modifier.padding(horizontal = 12.dp),
         )
         Spacer(Modifier.height(6.dp))
+        PuzzleProgress(st, c, onHistory = { showHistory = true })
+        Spacer(Modifier.height(6.dp))
 
+        if (st.tierComplete) {
+            TierComplete(st, c)
+            return@Column
+        }
         val ses = st.session
         if (ses == null) {
             Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() }
@@ -198,8 +206,98 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
     if (confirmReset) AlertDialog(
         onDismissRequest = { confirmReset = false },
         title = { Text("Reset puzzle rating?") },
-        text = { Text("Your Elo estimate goes back to 1500 and all puzzles become new again.") },
+        text = { Text("Your Elo estimate goes back to 1500, your history is cleared and all puzzles become new again (also on your other devices).") },
         confirmButton = { Button(onClick = { confirmReset = false; c.resetRating() }) { Text("Reset") } },
         dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+    )
+}
+
+
+/** Solved, to retry, streak and solve accuracy, with Retry failed and History. */
+@Composable
+private fun PuzzleProgress(st: PuzzleUiState, c: PuzzleController, onHistory: () -> Unit) {
+    val h = st.history
+    val toRetry = h.toRetry.size
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        PuzzleStat("Solved", h.solved.size.toString(), Modifier.weight(1f))
+        PuzzleStat("To retry", toRetry.toString(), Modifier.weight(1f))
+        PuzzleStat("Streak", "${h.streak} (best ${h.bestStreak})", Modifier.weight(1.3f))
+        PuzzleStat("Accuracy", h.solveAccuracy?.let { "${it.roundToInt()}%" } ?: "–", Modifier.weight(1f))
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        FilterChip(selected = st.retryMode, onClick = { c.setRetryMode(!st.retryMode) }, enabled = toRetry > 0 || st.retryMode,
+            label = { Text("Retry failed ($toRetry)") })
+        val (solvedInTier, inTier) = remember(st.tier, h.solved) { PuzzleSet.progress(st.tier, h) }
+        Text("${st.tier?.label ?: "All tiers"}: $solvedInTier / $inTier", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+        TextButton(onClick = onHistory, enabled = h.records.isNotEmpty()) { Text("History") }
+    }
+}
+
+@Composable
+private fun PuzzleStat(label: String, value: String, modifier: Modifier) {
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp), modifier = modifier) {
+        Column(Modifier.padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun TierComplete(st: PuzzleUiState, c: PuzzleController) {
+    val t = st.tier
+    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Text("🏆 ${t?.label ?: "Every"} tier complete!", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "You have solved every puzzle ${if (t != null) "in ${t.label} (${t.ratingLabel})" else "in the set"}. Solved puzzles never repeat, " +
+                    "so move on to a harder tier, retry the ones you missed, or reset this tier to play it again.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(10.dp))
+            if (t != null && t != PuzzleTier.entries.last()) Button(onClick = c::expandTier, modifier = Modifier.fillMaxWidth()) {
+                Text("Go to ${PuzzleTier.entries[t.ordinal + 1].label}")
+            }
+            if (st.history.toRetry.isNotEmpty()) OutlinedButton(onClick = { c.setRetryMode(true) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Retry failed puzzles (${st.history.toRetry.size})")
+            }
+            if (t != null) TextButton(onClick = c::resetTier, modifier = Modifier.fillMaxWidth()) { Text("Reset ${t.label}'s solved list") }
+        }
+    }
+}
+
+@Composable
+private fun PuzzleHistoryDialog(h: com.mrchess.core.puzzle.PuzzleHistory, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
+    var page by remember { mutableStateOf(1) }
+    val list = h.historyList
+    val fmt = remember { java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Puzzle history (${list.size})") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                list.take(page * 30).forEach { r ->
+                    Surface(onClick = { onOpen(r.id) }, shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                when (r.status) { com.mrchess.core.puzzle.PuzzleStatus.SOLVED -> "✅"; com.mrchess.core.puzzle.PuzzleStatus.FAILED -> "❌"; else -> "•" },
+                                modifier = Modifier.width(26.dp),
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text("Rated ${r.rating} · ${r.themes.take(2).joinToString(", ").ifBlank { "puzzle" }}", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                Text(
+                                    fmt.format(java.util.Date(r.lastAttemptedAt)) + " · ${r.attempts} attempt${if (r.attempts == 1) "" else "s"}" +
+                                        (r.timeTakenMs?.let { " · ${it / 1000}s" } ?: ""),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(if (r.status == com.mrchess.core.puzzle.PuzzleStatus.SOLVED) "Replay" else "Retry", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+                if (list.size > page * 30) TextButton(onClick = { page++ }) { Text("Show more") }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }

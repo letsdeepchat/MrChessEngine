@@ -71,34 +71,23 @@ class SettingsRepository(private val context: Context) {
 
     // ------------------------------------------------------------------ puzzles
 
-    private val _puzzleHistory = MutableStateFlow(readPuzzleHistory())
-    val puzzleHistory: StateFlow<PuzzleHistory> = _puzzleHistory
+    /** Per-account puzzle history, Learn progress and social data (see [ProgressStore]). */
+    val progress = ProgressStore(context, prefs)
 
-    private fun readPuzzleHistory(): PuzzleHistory = PuzzleHistory(
-        elo = prefs.getInt(KEY_PUZZLE_ELO, PuzzleRating.START.toInt()),
-        attempts = prefs.getInt(KEY_PUZZLE_ATTEMPTS, 0),
-        solvedCount = prefs.getInt(KEY_PUZZLE_SOLVED_COUNT, 0),
-        solved = prefs.getStringSet(KEY_SOLVED, emptySet())!!.toSet(),
-        failed = decodeFailed(prefs.getString(KEY_FAILED, null)),
-    )
+    val puzzleHistory: StateFlow<PuzzleHistory> get() = progress.puzzles
 
-    fun savePuzzleHistory(h: PuzzleHistory) {
-        prefs.edit()
-            .putInt(KEY_PUZZLE_ELO, h.elo).putInt(KEY_PUZZLE_ATTEMPTS, h.attempts).putInt(KEY_PUZZLE_SOLVED_COUNT, h.solvedCount)
-            .putStringSet(KEY_SOLVED, HashSet(h.solved)).putString(KEY_FAILED, encodeFailed(h.failed))
-            .commit()
-        _puzzleHistory.value = h
-    }
+    fun savePuzzleHistory(h: PuzzleHistory) = progress.savePuzzles(h)
 
     /** One-time copy of the 1.6 DataStore puzzle stats (ids played then count as solved). */
     suspend fun migratePuzzles() {
-        if (prefs.contains(KEY_PUZZLE_ELO)) return
+        if (prefs.contains(KEY_PUZZLE_ELO) || progress.puzzles.value.attempts > 0) return
         val d = context.settingsStore.data.first()
         val rating = d[puzzleRatingKey] ?: return
         savePuzzleHistory(PuzzleHistory(rating.roundToInt(), d[puzzlePlayedKey] ?: 0, d[puzzleSolvedKey] ?: 0, d[puzzleSeenKey] ?: emptySet()))
     }
 
-    fun resetPuzzleHistory() = savePuzzleHistory(PuzzleHistory())
+    /** "Reset puzzle rating": a fresh rating; keeps nothing but the tier resets so a sync can't bring solved puzzles back. */
+    fun resetPuzzleHistory() = savePuzzleHistory(PuzzleHistory(resets = com.mrchess.core.puzzle.PuzzleTier.entries.associate { it.id to System.currentTimeMillis() }, updatedAt = System.currentTimeMillis()))
 
     private val _puzzleTier = MutableStateFlow(PuzzleTier.byId(prefs.getString(KEY_PUZZLE_TIER, null)))
     /** Skill tier chosen at the top of the Puzzles tab; null = "For you" (near the player's Elo, any tier). */
@@ -134,6 +123,11 @@ class SettingsRepository(private val context: Context) {
     var tvChannel: String?
         get() = prefs.getString(KEY_TV_CHANNEL, null)
         set(v) { prefs.edit().putString(KEY_TV_CHANNEL, v).apply() }
+
+    /** Last Learn tab (fundamentals / openings / endgames). */
+    var learnTab: String?
+        get() = prefs.getString("learn_tab", null)
+        set(v) { prefs.edit().putString("learn_tab", v).apply() }
 
     // ------------------------------------------------------------------ profile & online
 

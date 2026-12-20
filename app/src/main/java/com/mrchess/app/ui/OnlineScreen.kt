@@ -1,5 +1,7 @@
 package com.mrchess.app.ui
 
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedTextField
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -123,6 +125,19 @@ private fun Lobby(st: OnlineUiState, c: OnlineController, username: String, onSi
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF81B64C), contentColor = Color.White),
             ) { Text("Find Match", fontWeight = FontWeight.Bold) }
             if (onSignIn != null) TextButton(onClick = onSignIn) { Text("Sign in to keep your rating across phones") }
+            Spacer(Modifier.height(12.dp))
+            // A friend's challenge code (from a shared challenge or Profile → Challenge).
+            var code by remember { mutableStateOf("") }
+            Text("Play a friend", style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = code, onValueChange = { code = it.uppercase().filter(Char::isLetterOrDigit).take(6) }, singleLine = true,
+                    label = { Text("Challenge code") }, modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                val valid = com.mrchess.core.social.ChallengeLink.normalizeCode(code)
+                FilledTonalButton(onClick = { valid?.let { c.joinRoom(it, st.timeControl, null, rated = true) } }, enabled = valid != null) { Text("Join") }
+            }
         } else {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -132,6 +147,7 @@ private fun Lobby(st: OnlineUiState, c: OnlineController, username: String, onSi
                     Text(
                         when {
                             st.phase == OnlinePhase.CONNECTING -> "Connecting…"
+                            st.room != null -> "Waiting for your friend in room ${st.room.code}…"
                             r == null || st.filter.delta == null -> "Searching for opponent (${st.timeControl.label})…"
                             else -> "Searching for opponent (${r.first}–${r.last})…"
                         },

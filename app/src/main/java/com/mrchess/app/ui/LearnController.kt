@@ -1,11 +1,18 @@
 package com.mrchess.app.ui
 
 import com.mrchess.app.audio.BoardSoundManager
-import com.mrchess.core.learn.ClassicBasics
+import com.mrchess.app.data.ProgressStore
+import com.mrchess.core.learn.Chapter
+import com.mrchess.core.learn.CustomOpening
+import com.mrchess.core.learn.Curriculum
+import com.mrchess.core.learn.LearnProgress
+import com.mrchess.core.learn.LearnTrack
 import com.mrchess.core.learn.Lesson
 import com.mrchess.core.learn.OpeningDrill
 import com.mrchess.core.learn.OpeningLine
-import com.mrchess.core.learn.PracticePosition
+import com.mrchess.core.learn.OpeningMoves
+import com.mrchess.core.learn.PracticeJudge
+import com.mrchess.core.learn.PracticeTarget
 import com.mrchess.core.review.OpeningBook
 import com.mrchess.core.rules.GameTimeline
 import com.mrchess.core.rules.Move
@@ -17,18 +24,24 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
-/** The three sections of the Learn tab. */
-enum class LearnSection(val title: String, val blurb: String) {
-    BASICS("Classic Basics", "How every piece moves, special moves, check and checkmate."),
-    PRACTICE("Practice", "Classic endings and conversions to play out against the bot."),
-    OPENINGS("Opening Practice", "Learn popular main lines move by move, as White or Black."),
+/** The three tabs of the Learn screen, styled like Play's Play Bot | Two Player | Play Online. [id] is persisted. */
+enum class LearnTab(val id: String, val label: String) {
+    FUNDAMENTALS("fundamentals", "Fundamentals"), OPENINGS("openings", "Openings"), ENDGAMES("endgames", "Endgames");
+
+    val track: LearnTrack? get() = when (this) { FUNDAMENTALS -> LearnTrack.FUNDAMENTALS; ENDGAMES -> LearnTrack.ENDGAMES; OPENINGS -> null }
+
+    companion object { fun byId(id: String?) = entries.firstOrNull { it.id == id } ?: FUNDAMENTALS }
 }
 
-/** A Classic Basics lesson in progress. */
+/** A lesson with board tasks in progress. */
 data class LessonRun(
+    val chapter: Chapter,
     val lesson: Lesson,
     val task: Int = 0,
     val position: Position = Position.fromFen(lesson.tasks[0].fen),
@@ -37,66 +50,151 @@ data class LessonRun(
 ) {
     val current get() = lesson.tasks[task]
     val last: Boolean get() = task == lesson.tasks.lastIndex
+    val key: String get() = chapter.key(lesson)
+    val number: Int get() = chapter.lessons.indexOf(lesson) + 1
+}
+
+/** The "+ Add Opening" editor: moves entered on a mini-board or pasted as SAN / PGN. */
+data class OpeningEditor(
+    val id: String? = null,
+    val side: Side = Side.WHITE,
+    val name: String = "",
+    val variation: String = "",
+    val eco: String = "",
+    val notes: String = "",
+    val moves: List<String> = emptyList(),
+    val pasted: String = "",
+    val selected: Int? = null,
+    val targets: Set<Int> = emptySet(),
+    val error: String? = null,
+) {
+    val position: Position get() = moves.fold(Position.start()) { p, u -> p.play(Move.fromUci(u), validate = false) }
+    val lastMove: Move? get() = moves.lastOrNull()?.let(Move::fromUci)
+    val sanText: String get() = runCatching { OpeningMoves.toSan(moves).chunked(2).mapIndexed { i, m -> "${i + 1}. ${m.joinToString(" ")}" }.joinToString(" ") }.getOrDefault("")
+    val opening: OpeningBook.Opening? get() = runCatching { OpeningBook.lookup(position) }.getOrNull()
 }
 
 data class LearnUiState(
-    val section: LearnSection? = null,
+    val tab: LearnTab = LearnTab.FUNDAMENTALS,
+    /** Openings tab: White or Black repertoire. */
+    val openingSide: Side = Side.WHITE,
+    /** Chapter opened from a journey (its lesson list), if any. */
+    val chapter: Chapter? = null,
     val lesson: LessonRun? = null,
     val drill: OpeningDrill? = null,
     /** Opening of the drill position, from the book (changes as the line goes deeper). */
     val drillOpening: OpeningBook.Opening? = null,
-    /** The practice position being played against the bot in [LearnController.practice]. */
-    val practice: PracticePosition? = null,
+    /** The practice lesson being played against the bot in [LearnController.practice]. */
+    val practiceLesson: Pair<Chapter, Lesson>? = null,
+    val practiceDone: Boolean = false,
+    val editor: OpeningEditor? = null,
     val selected: Int? = null,
     val targets: Set<Int> = emptySet(),
     val hintSquare: Int? = null,
     val message: String? = null,
     val good: Boolean? = null,
-    val completedLessons: Set<String> = emptySet(),
-    val completedLines: Set<String> = emptySet(),
+    val progress: LearnProgress = LearnProgress(),
 ) {
+    val practice get() = practiceLesson?.second?.practice
     /** A board is on screen (the screen stays on). */
-    val boardOpen: Boolean get() = lesson != null || drill != null || practice != null
+    val boardOpen: Boolean get() = lesson != null || drill != null || practiceLesson != null || editor != null
 }
 
 /**
- * The Learn tab. Lessons and opening drills are checked move by move without the engine; Practice
- * positions are played against the bot in their own board session ([practice], no think time).
+ * The Learn tab: Fundamentals and Endgames chapter journeys, and the White / Black opening
+ * repertoires with the player's own openings. Lessons and drills are checked move by move without
+ * the engine; practice lessons are played against the bot in [practice] (no move timer). Every
+ * completion, the last lesson of each journey, line mastery and custom openings are saved in the
+ * per-account [ProgressStore] (and synced to the cloud by ProgressSync).
  */
 class LearnController(
     private val scope: CoroutineScope,
     private val sounds: BoardSoundManager,
+    private val store: ProgressStore,
     val practice: WorkspaceController,
+    initialTab: LearnTab,
+    private val onTabChanged: (LearnTab) -> Unit,
     private val onChanged: () -> Unit,
 ) {
-    private val _state = MutableStateFlow(LearnUiState())
+    private val _state = MutableStateFlow(LearnUiState(tab = initialTab, progress = store.learn.value))
     val state: StateFlow<LearnUiState> = _state
     private val s get() = _state.value
     private var job: Job? = null
+    private fun now() = System.currentTimeMillis()
 
-    fun open(section: LearnSection) = _state.update { it.copy(section = section) }
+    init {
+        scope.launch { store.learn.collect { p -> _state.update { it.copy(progress = p) } } }
+        // Practice lessons complete when their goal is reached on the board.
+        scope.launch {
+            practice.state.map { it.timeline }.distinctUntilChanged().collect { t ->
+                val (chapter, lesson) = s.practiceLesson ?: return@collect
+                val p = lesson.practice ?: return@collect
+                if (s.practiceDone) return@collect
+                when (PracticeJudge.judge(p, t)) {
+                    PracticeJudge.Verdict.ACHIEVED -> {
+                        store.updateLearn { it.complete(chapter.key(lesson), now()) }
+                        _state.update {
+                            it.copy(practiceDone = true, good = true, message = if (p.target == PracticeTarget.WIN) "Goal reached: ${p.goal} Lesson complete!" else "Held! Lesson complete.")
+                        }
+                    }
+                    PracticeJudge.Verdict.FAILED -> _state.update { it.copy(good = false, message = "Not this time. Tap Restart and try again. Tip: ${p.tip}") }
+                    PracticeJudge.Verdict.PLAYING -> Unit
+                }
+            }
+        }
+    }
 
-    /** Back: from a board to its list, from a list to the Learn home. */
+    fun setTab(t: LearnTab) {
+        if (t == s.tab) return
+        _state.update { it.copy(tab = t, chapter = null) }
+        onTabChanged(t)
+    }
+
+    fun setOpeningSide(side: Side) = _state.update { it.copy(openingSide = side) }
+
+    fun openChapter(c: Chapter) = _state.update { it.copy(chapter = c) }
+
+    fun clearMessage() = _state.update { it.copy(message = null, good = null) }
+
+    /** Back: from a board to its list, from a chapter to its journey. */
     fun back() {
         job?.cancel()
         val st = s
         _state.update {
-            if (st.boardOpen) it.copy(lesson = null, drill = null, practice = null, selected = null, targets = emptySet(), hintSquare = null, message = null, good = null)
-            else it.copy(section = null)
+            if (st.boardOpen) it.copy(lesson = null, drill = null, practiceLesson = null, practiceDone = false, editor = null, selected = null, targets = emptySet(), hintSquare = null, message = null, good = null)
+            else it.copy(chapter = null)
         }
         onChanged()
     }
 
-    // ------------------------------------------------------------------ Classic Basics
-
-    fun startLesson(l: Lesson) = _state.update {
-        it.copy(lesson = LessonRun(l), selected = null, targets = emptySet(), hintSquare = null, message = null, good = null)
+    /** "Continue" on a journey: the exact next unfinished lesson. */
+    fun continueTrack(track: LearnTrack) {
+        val (c, l) = s.progress.nextLesson(track) ?: return
+        openLesson(c, l)
     }
+
+    fun openLesson(c: Chapter, l: Lesson) {
+        store.updateLearn { it.touch(c.track, c.key(l), now()) }
+        if (l.practice != null) startPractice(c, l)
+        else _state.update {
+            it.copy(chapter = c, lesson = LessonRun(c, l), selected = null, targets = emptySet(), hintSquare = null, message = null, good = null)
+        }
+    }
+
+    // ------------------------------------------------------------------ lessons with tasks
 
     fun nextTask() {
         val run = s.lesson ?: return
         if (run.last) {
-            _state.update { it.copy(lesson = null, message = null, good = null, completedLessons = it.completedLessons + run.lesson.id) }
+            store.updateLearn { it.complete(run.key, now()) }
+            // Straight on to the next lesson of the chapter, or back to the chapter when it is finished.
+            val next = run.chapter.lessons.getOrNull(run.number)
+            if (next != null && next.practice == null) {
+                openLesson(run.chapter, next)
+                _state.update { it.copy(message = "✓ ${run.lesson.title} complete. Next: ${next.title}.", good = true) }
+            } else {
+                _state.update { it.copy(lesson = null, message = "✓ ${run.lesson.title} complete!", good = true) }
+            }
             return
         }
         val i = run.task + 1
@@ -114,9 +212,29 @@ class LearnController(
         }
     }
 
-    // ------------------------------------------------------------------ Opening Practice
+    fun lessonHint() {
+        val run = s.lesson ?: return
+        _state.update { it.copy(message = "Hint: ${run.current.hint}", good = null) }
+    }
 
-    fun startDrill(line: OpeningLine, side: Side) {
+    // ------------------------------------------------------------------ practice lessons
+
+    private fun startPractice(c: Chapter, l: Lesson) {
+        val p = l.practice ?: return
+        val t = GameTimeline(Position.fromFen(p.fen).toFen(), tags = mapOf(
+            "White" to if (p.side == Side.WHITE) "You" else "Bot", "Black" to if (p.side == Side.BLACK) "You" else "Bot",
+        ))
+        practice.newGame(p.side, PRACTICE_ELO)
+        practice.load(t, p.title)
+        _state.update { it.copy(chapter = c, practiceLesson = c to l, practiceDone = false, message = p.goal + " " + p.tip, good = null) }
+        onChanged()
+    }
+
+    fun restartPractice() { s.practiceLesson?.let { (c, l) -> startPractice(c, l) } }
+
+    // ------------------------------------------------------------------ opening drills
+
+    fun startDrill(line: OpeningLine, side: Side = line.side) {
         job?.cancel()
         _state.update {
             it.copy(drill = OpeningDrill(line, side), drillOpening = null, selected = null, targets = emptySet(), hintSquare = null,
@@ -149,25 +267,80 @@ class LearnController(
     }
 
     private fun complete(d: OpeningDrill) {
+        store.updateLearn { it.lineCompleted(d.line.id, d.userSide, d.misses, now()) }
         _state.update {
-            it.copy(message = "Line complete" + (if (d.misses == 0) " without a mistake!" else " (${d.misses} wrong tries).") + " " + d.line.idea,
-                good = true, completedLines = it.completedLines + d.line.id)
+            it.copy(message = "Line complete" + (if (d.misses == 0) " without a mistake!" else " (${d.misses} wrong tries).") + " " + d.line.idea, good = true)
         }
     }
 
-    // ------------------------------------------------------------------ Practice
+    // ------------------------------------------------------------------ custom openings
 
-    fun startPractice(p: PracticePosition) {
-        val t = GameTimeline(Position.fromFen(p.fen).toFen(), tags = mapOf(
-            "White" to if (p.side == Side.WHITE) "You" else "Bot", "Black" to if (p.side == Side.BLACK) "You" else "Bot",
-        ))
-        practice.newGame(p.side, PRACTICE_ELO)
-        practice.load(t, p.title)
-        _state.update { it.copy(practice = p) }
-        onChanged()
+    fun newOpening(side: Side) = _state.update { it.copy(editor = OpeningEditor(side = side), message = null, good = null) }
+
+    fun editOpening(o: CustomOpening) = _state.update {
+        it.copy(editor = OpeningEditor(o.id, o.side, o.name, o.variation, o.eco, o.notes, o.moves, pasted = OpeningMoves.toSan(o.moves).joinToString(" ")))
     }
 
-    fun restartPractice() { s.practice?.let(::startPractice) }
+    fun updateEditor(f: (OpeningEditor) -> OpeningEditor) = _state.update { st -> st.editor?.let { st.copy(editor = f(it).copy(error = null)) } ?: st }
+
+    /** Replaces the moves with the pasted SAN / PGN text, after checking every move is legal. */
+    fun applyPasted() {
+        val e = s.editor ?: return
+        OpeningMoves.parse(e.pasted)
+            .onSuccess { mv -> updateEditor { it.copy(moves = mv, selected = null, targets = emptySet()) } }
+            .onFailure { ex -> _state.update { st -> st.copy(editor = e.copy(error = ex.message)) } }
+    }
+
+    fun editorUndo() = updateEditor { it.copy(moves = it.moves.dropLast(1), selected = null, targets = emptySet()) }
+    fun editorClear() = updateEditor { it.copy(moves = emptyList(), selected = null, targets = emptySet()) }
+
+    fun editorTap(sq: Int) {
+        val e = s.editor ?: return
+        val pos = e.position
+        val sel = e.selected
+        if (sel != null && sq in e.targets) {
+            val piece = pos[sel]!!
+            val lastRank = if (piece.side == Side.WHITE) 7 else 0
+            val promo = if (piece.type == PieceType.PAWN && sq / 8 == lastRank) PieceType.QUEEN else null
+            val m = Move(sel, sq, promo)
+            if (pos.isLegal(m)) {
+                playSound(pos, m)
+                updateEditor { it.copy(moves = it.moves + m.uci, selected = null, targets = emptySet(), pasted = "") }
+            }
+            return
+        }
+        val p = pos[sq]
+        updateEditor {
+            if (p != null && p.side == pos.sideToMove) it.copy(selected = sq, targets = pos.legalMoves().filter { m -> m.from == sq }.map { m -> m.to }.toSet())
+            else it.copy(selected = null, targets = emptySet())
+        }
+    }
+
+    /** Saves the editor's opening; returns false (and shows why) when something is missing. */
+    fun saveOpening(): Boolean {
+        val e = s.editor ?: return false
+        val error = when {
+            e.name.isBlank() -> "Give the opening a name."
+            e.moves.isEmpty() -> "Add at least one move: play it on the board or paste the moves."
+            e.moves.size < 2 && e.side == Side.BLACK -> "A Black opening needs White's first move and your reply."
+            else -> null
+        }
+        if (error != null) { _state.update { it.copy(editor = e.copy(error = error)) }; return false }
+        val o = CustomOpening(
+            id = e.id ?: UUID.randomUUID().toString(), side = e.side, name = e.name.trim(), variation = e.variation.trim(),
+            eco = e.eco.trim().uppercase(), notes = e.notes.trim(), moves = e.moves,
+        )
+        store.updateLearn { it.saveCustom(o, now()) }
+        _state.update { it.copy(editor = null, openingSide = o.side, message = "Saved “${o.title}” to My Openings.", good = true) }
+        return true
+    }
+
+    fun deleteOpening(id: String) {
+        store.updateLearn { it.deleteCustom(id, now()) }
+        _state.update { it.copy(message = "Opening deleted.", good = null) }
+    }
+
+    fun closeEditor() = _state.update { it.copy(editor = null) }
 
     // ------------------------------------------------------------------ board input (lessons and drills)
 
@@ -245,6 +418,6 @@ class LearnController(
     companion object {
         /** Practice bot strength: firm enough that the technique has to be right. */
         const val PRACTICE_ELO = 2000
-        val lessons get() = ClassicBasics.lessons
+        val chapters get() = Curriculum.all
     }
 }

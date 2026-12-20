@@ -16,6 +16,8 @@ data class CloudGameRecord(
     val blackAccuracy: Double?,
     val moveClassificationsJson: String,
     val timestamp: Long,
+    /** 1.12+ profile fields (category, side, points, predictions, opening, ratings, skills); empty for older records. */
+    val extras: Map<String, Any?> = emptyMap(),
 )
 
 /**

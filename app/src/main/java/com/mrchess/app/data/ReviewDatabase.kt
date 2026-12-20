@@ -1,6 +1,7 @@
 package com.mrchess.app.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -9,6 +10,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** One finished or reviewed game. Kept until the user deletes it or clears app storage. */
@@ -28,6 +31,26 @@ data class GameRecordEntity(
     val moveClassificationsJson: String,
     val timestamp: Long,
     val isSynced: Boolean = false,
+    // ---- schema 2 (1.12): profile statistics. Nullable / defaulted so old rows stay valid.
+    /** GameCategory id: bot, two_player, bullet, blitz, rapid, classical, analysis. */
+    val category: String? = null,
+    /** The player's side: "w" or "b" (Player 1 in Two Player); null for other people's games. */
+    val userSide: String? = null,
+    val whitePoints: Int? = null,
+    val blackPoints: Int? = null,
+    @ColumnInfo(defaultValue = "0") val whiteBonus: Int = 0,
+    @ColumnInfo(defaultValue = "0") val blackBonus: Int = 0,
+    @ColumnInfo(defaultValue = "0") val whiteGuesses: Int = 0,
+    @ColumnInfo(defaultValue = "0") val whiteCorrect: Int = 0,
+    @ColumnInfo(defaultValue = "0") val blackGuesses: Int = 0,
+    @ColumnInfo(defaultValue = "0") val blackCorrect: Int = 0,
+    val eco: String? = null,
+    val openingName: String? = null,
+    val opponentRating: Int? = null,
+    /** The player's rating after a rated game. */
+    val userRating: Int? = null,
+    /** JSON object of the player's Engine Review skills: opening, middlegame, endgame, tactics, strategy. */
+    val skillsJson: String? = null,
 )
 
 @Dao
@@ -57,14 +80,38 @@ interface GameRecordDao {
     suspend fun clear()
 }
 
-@Database(entities = [GameRecordEntity::class], version = 1, exportSchema = false)
+@Database(entities = [GameRecordEntity::class], version = 2, exportSchema = false)
 abstract class ReviewDatabase : RoomDatabase() {
     abstract fun games(): GameRecordDao
 
     companion object {
         @Volatile private var instance: ReviewDatabase? = null
+
+        /**
+         * 1 → 2 (1.12): profile statistics columns. Purely additive, existing games are kept and
+         * their category and side are filled in from the stored mode and title. There is no
+         * destructive fallback: a missing migration must fail loudly instead of wiping history.
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                listOf(
+                    "category TEXT", "userSide TEXT", "whitePoints INTEGER", "blackPoints INTEGER",
+                    "whiteBonus INTEGER NOT NULL DEFAULT 0", "blackBonus INTEGER NOT NULL DEFAULT 0",
+                    "whiteGuesses INTEGER NOT NULL DEFAULT 0", "whiteCorrect INTEGER NOT NULL DEFAULT 0",
+                    "blackGuesses INTEGER NOT NULL DEFAULT 0", "blackCorrect INTEGER NOT NULL DEFAULT 0",
+                    "eco TEXT", "openingName TEXT", "opponentRating INTEGER", "userRating INTEGER", "skillsJson TEXT",
+                ).forEach { db.execSQL("ALTER TABLE games ADD COLUMN $it") }
+                db.execSQL("UPDATE games SET category = 'bot' WHERE mode = 'PLAY_AI'")
+                db.execSQL("UPDATE games SET category = 'two_player' WHERE mode = 'TWO_PLAYER'")
+                db.execSQL("UPDATE games SET category = 'analysis' WHERE mode IN ('IMPORT_ANALYSIS', 'POST_GAME_REVIEW')")
+                db.execSQL("UPDATE games SET userSide = 'w' WHERE title LIKE 'You vs %' OR title LIKE 'Player 1 vs %'")
+                db.execSQL("UPDATE games SET userSide = 'b' WHERE userSide IS NULL AND (title LIKE '% vs You' OR title LIKE '% vs Player 1')")
+            }
+        }
+
         fun get(context: Context): ReviewDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, ReviewDatabase::class.java, "review_history.db")
+                .addMigrations(MIGRATION_1_2)
                 .build().also { instance = it }
         }
     }
