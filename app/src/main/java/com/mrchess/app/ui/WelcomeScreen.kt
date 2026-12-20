@@ -95,7 +95,7 @@ fun WelcomeScreen(
                 contentAlignment = Alignment.Center,
             ) { Text("♞︎", fontSize = 72.sp, color = Color.White) }
             Spacer(Modifier.height(24.dp))
-            Text("Mr. Chess Trainer", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Text("MrChess", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text("Play. Analyze. Master Chess.", color = Muted, fontSize = 17.sp)
             Spacer(Modifier.height(20.dp))

@@ -9,6 +9,8 @@ import android.app.Activity
 import com.mrchess.app.audio.SoundPack
 import com.mrchess.app.data.Connectivity
 import com.mrchess.app.data.GameRecordEntity
+import com.mrchess.app.data.ProgressSync
+import com.mrchess.app.data.SyncStatus
 import com.mrchess.app.vision.ImageToFen
 import com.mrchess.app.vision.Recognition
 import com.mrchess.core.rules.GameTimeline
@@ -113,7 +115,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val showMoveAccuracy: StateFlow<Boolean> get() = mrApp.settings.showMoveAccuracy
     fun setShowMoveAccuracy(on: Boolean) = mrApp.settings.setShowMoveAccuracy(on)
 
-    val puzzles by lazy { PuzzleController(viewModelScope, mrApp.settings, sounds, onHistoryChanged = { pushProfileSoon() }) }
+    val puzzles by lazy { PuzzleController(viewModelScope, mrApp.settings, sounds, onHistoryChanged = { }) }
 
     /** Lichess Live TV (streams only while the TV tab is visible). */
     val tv by lazy { LiveTvController(ctx, viewModelScope, mrApp.settings, sounds) }
@@ -147,7 +149,53 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return null
     }
 
-    val onlineController by lazy { OnlineController(ctx, viewModelScope, online, mrApp.settings, sounds, history, username, onReview = ::reviewOnline, onRatingChanged = ::pushProfileSoon) }
+    val onlineController: OnlineController by lazy {
+        OnlineController(ctx, viewModelScope, online, mrApp.settings, sounds, history, username, onReview = ::reviewOnline, onRatingChanged = ::pushProfileSoon,
+            onGameFinished = { opp, room -> profile.onGameFinished(opp, room) })
+    }
+
+    /** Puzzles, Learn and social state per account, synced to users/{uid}/data with an offline queue. */
+    val progressSync = ProgressSync(ctx, viewModelScope, mrApp.settings.progress, online, history.cloud.account)
+    val syncStatus: StateFlow<SyncStatus> get() = progressSync.status
+
+    /** Full profile screen: stats, history and social. */
+    val profile: ProfileController by lazy {
+        ProfileController(ctx, viewModelScope, saved, mrApp.settings.progress, online, history.cloud.account, mrApp.settings.onlineElo, username,
+            hostRoom = { code, tc, color, rated ->
+                _showProfile.value = false
+                _playMode.value = PlayMode.ONLINE
+                go(Screen.PLAY)
+                onlineController.joinRoom(code, tc, color, rated)
+            })
+    }
+
+    /** A challenge link (mrchess://challenge?…) opened the app. */
+    fun openLink(uri: String) {
+        val c = com.mrchess.core.social.ChallengeLink.parse(uri)
+        if (c != null) {
+            if (!online.available) { _message.value = "Online play isn't set up in this build."; return }
+            profile.accept(c)
+            _message.value = "Joining @${c.from}'s ${c.timeControl.label} challenge (code ${c.code})…"
+        } else if (uri.startsWith("${com.mrchess.core.social.ChallengeLink.SCHEME}://invite")) {
+            val from = Regex("from=([^&]+)").find(uri)?.groupValues?.get(1)?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+            if (from != null) {
+                val now = System.currentTimeMillis()
+                mrApp.settings.progress.updateSocial { it.addFriend(com.mrchess.core.social.Friend(from, null, "invite", now), now) }
+                _message.value = "@$from was added to your friends. Challenge them from your Profile."
+            }
+        }
+    }
+
+    /** Opens a saved game in Review, at [ply] (0-based move index) when given. */
+    fun reviewSavedAt(id: String, ply: Int?) {
+        val title = saved.value.firstOrNull { it.id == id }?.title ?: "Game review"
+        viewModelScope.launch {
+            val t = history.load(id) ?: run { _message.value = "Could not open that game"; return@launch }
+            _showProfile.value = false
+            openReview(t, title, id)
+            if (ply != null) _reviewWs.value?.goTo(ply + 1)
+        }
+    }
 
     private var profileJob: kotlinx.coroutines.Job? = null
     /** Backs up username, puzzle history and online rating to users/{uid} (signed-in accounts only). */
@@ -157,6 +205,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         profileJob = viewModelScope.launch {
             kotlinx.coroutines.delay(1_500)
             online.saveProfile(Profile.toCloud(username.value, mrApp.settings.puzzleHistory.value, mrApp.settings.onlineElo.value, mrApp.settings.onlineGames))
+            // Public @username → uid entry, so friends can find and challenge this player.
+            kotlinx.coroutines.withTimeoutOrNull(15_000) { online.claimUsername(username.value, mrApp.settings.onlineElo.value) }
         }
     }
 
@@ -166,7 +216,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val remote = online.loadProfile().getOrNull() ?: return
         val st = mrApp.settings
         (remote["username"] as? String)?.let { if (st.username.value == null) st.setUsername(it) }
-        st.savePuzzleHistory(Profile.mergePuzzles(st.puzzleHistory.value, remote))
+        // Puzzles, Learn and social state are merged by ProgressSync (users/{uid}/data).
         val games = (remote["onlineGames"] as? Number)?.toInt() ?: 0
         if (games > st.onlineGames) (remote["onlineElo"] as? Number)?.toInt()?.let { st.setOnlineElo(it, games) }
         pushProfileSoon()
@@ -186,8 +236,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Learn tab: Classic Basics, Practice (positions against the bot) and Opening Practice. */
     val learn by lazy {
-        LearnController(viewModelScope, sounds, practice = WorkspaceController(ctx, viewModelScope, SessionMode.PLAY_AI, sounds, history, thinkTime = false),
-            onChanged = { activate() })
+        LearnController(
+            viewModelScope, sounds, mrApp.settings.progress,
+            practice = WorkspaceController(ctx, viewModelScope, SessionMode.PLAY_AI, sounds, history, thinkTime = false),
+            initialTab = LearnTab.byId(mrApp.settings.learnTab),
+            onTabChanged = { mrApp.settings.learnTab = it.id },
+            onChanged = { activate() },
+        )
     }
     private val _importWs = MutableStateFlow<WorkspaceController?>(null)
     val importWorkspace: StateFlow<WorkspaceController?> = _importWs
@@ -230,11 +285,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Only the visible session may use the engine. */
     private fun activate() {
         val s = _screen.value
-        play.setActive(s == Screen.PLAY && playMode.value == PlayMode.BOT)
-        twoPlayer.setActive(s == Screen.PLAY && playMode.value == PlayMode.TWO_PLAYER)
-        if (learnStarted) learn.practice.setActive(s == Screen.LEARN && learn.state.value.practice != null)
-        _importWs.value?.setActive(s == Screen.IMPORT)
-        _reviewWs.value?.setActive(s == Screen.REVIEW)
+        val visible = appVisible
+        play.setActive(visible && s == Screen.PLAY && playMode.value == PlayMode.BOT)
+        twoPlayer.setActive(visible && s == Screen.PLAY && playMode.value == PlayMode.TWO_PLAYER)
+        if (learnStarted) learn.practice.setActive(visible && s == Screen.LEARN && learn.state.value.practiceLesson != null)
+        _importWs.value?.setActive(visible && s == Screen.IMPORT)
+        _reviewWs.value?.setActive(visible && s == Screen.REVIEW)
+    }
+
+    private var appVisible = true
+    /** MainActivity onStart / onStop: boards (engine and Play think-timers) pause while the app is in the background. */
+    fun setAppVisible(v: Boolean) {
+        if (appVisible == v) return
+        appVisible = v
+        activate()
+        if (v) progressSync.requestSync()
     }
 
     fun openSoundSheet() { _showSoundSheet.value = true }

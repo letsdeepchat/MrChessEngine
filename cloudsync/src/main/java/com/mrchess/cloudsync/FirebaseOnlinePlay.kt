@@ -6,13 +6,18 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.FieldPath
+import com.google.firebase.firestore.ListenerRegistration
+import com.mrchess.core.online.ChallengeOffer
 import com.mrchess.core.online.MatchEvent
 import com.mrchess.core.online.MatchTicket
 import com.mrchess.core.online.Matchmaking
 import com.mrchess.core.online.OnlineGame
 import com.mrchess.core.online.OnlineIdentity
 import com.mrchess.core.online.OnlinePlay
+import com.mrchess.core.online.PublicProfile
 import com.mrchess.core.online.RatingFilter
+import com.mrchess.core.online.RoomRequest
 import com.mrchess.core.online.TimeControl
 import com.mrchess.core.rules.Position
 import kotlinx.coroutines.CancellationException
@@ -31,13 +36,18 @@ import kotlin.random.Random
  *
  *  matchmaking_queue/{uid}  one ticket per waiting player (time control, rating, accepted range, heartbeat)
  *  online_games/{gameId}    players, clocks, moves (UCI list), status, result, draw offer
- *  users/{uid}              public profile: username, onlineElo, puzzle progress
+ *  users/{uid}              profile: username, onlineElo, puzzle progress (owner only)
+ *  users/{uid}/data/{name}  Learn progress, puzzle records, friends & share history (owner only)
+ *  usernames/{lower}        public lookup for @username search: uid, username, rating
+ *  challenges/{id}          in-app challenges between two accounts (only those two can read them)
  *
  * Pairing: scan waiting tickets with the same time control, keep the ones whose rating is in my
  * range and whose range holds mine, then claim the closest one in a transaction that re-reads
  * both tickets (so two players can't grab the same opponent) and creates the game. With nobody
  * to claim, my own ticket waits; a snapshot listener sees it flip to "matched", and I keep
- * re-scanning in case another player queued at the same moment. Security rules: firestore.rules.
+ * re-scanning in case another player queued at the same moment. Private rooms (challenges) use
+ * the same queue with a room code: tickets only pair with the same code, at any rating, and the
+ * host's colour wish is honoured. Security rules: firestore.rules.
  */
 class FirebaseOnlinePlay(@Suppress("UNUSED_PARAMETER") context: Context) : OnlinePlay {
     private val auth = FirebaseAuth.getInstance()
@@ -59,9 +69,12 @@ class FirebaseOnlinePlay(@Suppress("UNUSED_PARAMETER") context: Context) : Onlin
         }
     }
 
-    override fun findMatch(me: OnlineIdentity, tc: TimeControl, filter: RatingFilter): Flow<MatchEvent> = callbackFlow {
-        val range = filter.range(me.rating)
-        val mine = MatchTicket(me.uid, me.username, me.rating, tc.id, range.first, range.last, heartbeatMs = System.currentTimeMillis())
+    override fun findMatch(me: OnlineIdentity, tc: TimeControl, filter: RatingFilter, room: RoomRequest?): Flow<MatchEvent> = callbackFlow {
+        val range = if (room != null) 0..9999 else filter.range(me.rating)
+        val mine = MatchTicket(
+            me.uid, me.username, me.rating, tc.id, range.first, range.last, heartbeatMs = System.currentTimeMillis(),
+            room = room?.code, color = room?.color, rated = room?.rated ?: true,
+        )
         trySend(MatchEvent.Searching(range))
         var matched = false
         val myRef = queue().document(me.uid)
@@ -106,8 +119,7 @@ class FirebaseOnlinePlay(@Suppress("UNUSED_PARAMETER") context: Context) : Onlin
     /** Claims the best compatible waiting ticket; returns the new game id, or null if nobody fits. */
     private suspend fun tryClaim(me: MatchTicket, tc: TimeControl): String? {
         val now = System.currentTimeMillis()
-        val waiting = queue()
-            .whereEqualTo("timeControl", me.timeControl)
+        val waiting = (if (me.room != null) queue().whereEqualTo("room", me.room) else queue().whereEqualTo("timeControl", me.timeControl))
             .whereEqualTo("status", MatchTicket.STATUS_WAITING)
             .limit(50).get().await().documents.mapNotNull { it.toTicket() }
         val candidates = waiting.filter { Matchmaking.compatible(me, it, now) }
@@ -120,7 +132,9 @@ class FirebaseOnlinePlay(@Suppress("UNUSED_PARAMETER") context: Context) : Onlin
                     val mineSnap = tx.get(queue().document(me.uid))
                     if (theirs.getString("status") != MatchTicket.STATUS_WAITING) return@runTransaction false
                     if (mineSnap.exists() && mineSnap.getString("status") != MatchTicket.STATUS_WAITING) return@runTransaction false
-                    val iAmWhite = Random.nextBoolean()
+                    val iAmWhite = Matchmaking.claimerIsWhite(me, other, Random.nextBoolean())
+                    // In a private room the host's (waiting player's) time control is played.
+                    val tc = if (me.room != null) TimeControl.byId(other.timeControl) else tc
                     val w = if (iAmWhite) me else other
                     val b = if (iAmWhite) other else me
                     tx.set(games().document(gameId), mapOf(
@@ -130,6 +144,7 @@ class FirebaseOnlinePlay(@Suppress("UNUSED_PARAMETER") context: Context) : Onlin
                         "timeControl" to tc.id, "startFen" to Position.START_FEN, "moves" to emptyList<String>(),
                         "whiteMs" to tc.initialMs, "blackMs" to tc.initialMs,
                         "status" to OnlineGame.STATUS_ACTIVE, "result" to null, "termination" to null, "drawOfferBy" to null,
+                        "rated" to (me.rated && other.rated), "room" to me.room,
                         "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp(),
                     ))
                     tx.update(queue().document(other.uid), mapOf("status" to MatchTicket.STATUS_MATCHED, "gameId" to gameId, "matchedBy" to me.uid))
@@ -186,6 +201,80 @@ class FirebaseOnlinePlay(@Suppress("UNUSED_PARAMETER") context: Context) : Onlin
         db.collection("users").document(uid).get().await().data.orEmpty()
     }
 
+    private fun me(): String = auth.currentUser?.uid ?: error("Not signed in")
+    private fun userData(name: String) = db.collection("users").document(me()).collection("data").document(name)
+
+    override suspend fun saveUserData(name: String, fields: Map<String, Any?>): Result<Unit> = runCatching {
+        // Whole-document write: the caller always sends the merged state.
+        userData(name).set(fields + ("syncedAt" to FieldValue.serverTimestamp())).await()
+        Unit
+    }
+
+    override suspend fun loadUserData(name: String): Result<Map<String, Any?>?> = runCatching {
+        userData(name).get().await().data
+    }
+
+    override suspend fun claimUsername(username: String, rating: Int): Result<Unit> = runCatching {
+        val uid = me()
+        val ref = db.collection("usernames").document(username.lowercase())
+        db.runTransaction { t ->
+            val cur = t.get(ref)
+            val owner = cur.getString("uid")
+            if (owner != null && owner != uid) throw IllegalStateException("@$username is already taken.")
+            t.set(ref, mapOf("uid" to uid, "username" to username, "rating" to rating, "updatedAt" to FieldValue.serverTimestamp()))
+            Unit
+        }.await()
+    }
+
+    override suspend fun searchUsers(prefix: String): Result<List<PublicProfile>> = runCatching {
+        val p = prefix.lowercase().trim().removePrefix("@")
+        if (p.length < 2) return@runCatching emptyList()
+        db.collection("usernames").orderBy(FieldPath.documentId()).startAt(p).endAt(p + "\uf8ff").limit(10)
+            .get().await().documents.mapNotNull { d ->
+                PublicProfile(d.getString("uid") ?: return@mapNotNull null, d.getString("username") ?: d.id, d.getLong("rating")?.toInt() ?: 1000)
+            }.filter { it.uid != auth.currentUser?.uid }
+    }
+
+    private fun challenges() = db.collection("challenges")
+
+    override suspend fun sendChallenge(c: ChallengeOffer): Result<String> = runCatching {
+        val ref = if (c.id.isNotBlank()) challenges().document(c.id) else challenges().document()
+        ref.set(mapOf(
+            "fromUid" to me(), "fromName" to c.fromName, "toUid" to c.toUid, "toName" to c.toName,
+            "timeControl" to c.timeControl, "color" to c.color, "rated" to c.rated, "code" to c.code, "status" to "pending",
+            "createdAt" to System.currentTimeMillis(), "updatedAt" to FieldValue.serverTimestamp(),
+        )).await()
+        ref.id
+    }
+
+    override suspend fun updateChallenge(id: String, status: String): Result<Unit> = runCatching {
+        challenges().document(id).update(mapOf("status" to status, "updatedAt" to FieldValue.serverTimestamp())).await()
+        Unit
+    }
+
+    override fun observeChallenges(): Flow<List<ChallengeOffer>> = callbackFlow {
+        val uid = auth.currentUser?.uid ?: run { close(); return@callbackFlow }
+        val incoming = HashMap<String, ChallengeOffer>()
+        val outgoing = HashMap<String, ChallengeOffer>()
+        fun emit() { trySend((incoming.values + outgoing.values).sortedByDescending { it.createdAt }) }
+        fun listen(field: String, into: HashMap<String, ChallengeOffer>): ListenerRegistration =
+            challenges().whereEqualTo(field, uid).limit(50).addSnapshotListener { snap, _ ->
+                if (snap == null) return@addSnapshotListener
+                into.clear()
+                snap.documents.forEach { d ->
+                    into[d.id] = ChallengeOffer(
+                        d.id, d.getString("fromUid") ?: "", d.getString("fromName") ?: "", d.getString("toUid") ?: "", d.getString("toName") ?: "",
+                        d.getString("timeControl") ?: TimeControl.BLITZ_3.id, d.getString("color") ?: "random", d.getBoolean("rated") ?: false,
+                        d.getString("code") ?: "", d.getString("status") ?: "pending", d.getLong("createdAt") ?: 0,
+                    )
+                }
+                emit()
+            }
+        val a = listen("toUid", incoming)
+        val b = listen("fromUid", outgoing)
+        awaitClose { a.remove(); b.remove() }
+    }
+
     /** Reads the game, lets [change] validate it and return the fields to write, in one transaction. */
     private suspend fun tx(gameId: String, change: (OnlineGame, String) -> Map<String, Any?>): Result<Unit> = runCatching {
         val uid = auth.currentUser?.uid ?: error("Not signed in")
@@ -203,6 +292,7 @@ class FirebaseOnlinePlay(@Suppress("UNUSED_PARAMETER") context: Context) : Onlin
         "uid" to uid, "username" to username, "rating" to rating, "timeControl" to timeControl,
         "minRating" to minRating, "maxRating" to maxRating, "status" to status, "gameId" to gameId,
         "heartbeatMs" to heartbeatMs, "createdAt" to FieldValue.serverTimestamp(),
+        "room" to room, "color" to color, "rated" to rated,
     )
 
     private fun DocumentSnapshot.toTicket(): MatchTicket? = runCatching {
@@ -211,6 +301,7 @@ class FirebaseOnlinePlay(@Suppress("UNUSED_PARAMETER") context: Context) : Onlin
             rating = getLong("rating")?.toInt() ?: return null, timeControl = getString("timeControl") ?: return null,
             minRating = getLong("minRating")?.toInt() ?: 0, maxRating = getLong("maxRating")?.toInt() ?: 9999,
             status = getString("status") ?: return null, gameId = getString("gameId"), heartbeatMs = getLong("heartbeatMs") ?: 0,
+            room = getString("room"), color = getString("color"), rated = getBoolean("rated") ?: true,
         )
     }.getOrNull()
 
@@ -229,6 +320,7 @@ class FirebaseOnlinePlay(@Suppress("UNUSED_PARAMETER") context: Context) : Onlin
                 whiteMs = getLong("whiteMs") ?: 0, blackMs = getLong("blackMs") ?: 0,
                 status = getString("status") ?: OnlineGame.STATUS_ACTIVE,
                 result = getString("result"), termination = getString("termination"), drawOfferBy = getString("drawOfferBy"),
+                rated = getBoolean("rated") ?: true,
             )
         }.getOrNull()
     }

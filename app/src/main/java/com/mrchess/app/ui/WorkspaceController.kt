@@ -45,10 +45,10 @@ enum class SessionMode { PLAY_AI, TWO_PLAYER, IMPORT_ANALYSIS, POST_GAME_REVIEW 
  * never plays, blocks or forfeits a move. Moves 1–5 have no countdown at all.
  */
 @Immutable
-data class ThinkClock(val moveNumber: Int, val total: Int, val left: Int) {
+data class ThinkClock(val moveNumber: Int, val total: Int, val left: Int, val book: Boolean = false) {
     /** The last seconds of the move (or time is up): the badge turns red. */
-    val urgent: Boolean get() = left <= minOf(3, total / 2)
-    val timeUp: Boolean get() = left <= 0
+    val urgent: Boolean get() = !book && left <= minOf(3, total / 2)
+    val timeUp: Boolean get() = !book && left <= 0
 }
 
 /** How the 2 Player board faces the players. The board grid only turns in [SOLO_FLIP]. */
@@ -190,6 +190,7 @@ class WorkspaceController(
     /** Deadline (elapsed-realtime ms) per position of this game, so browsing back and forth never resets a clock. */
     private val thinkDeadlines = HashMap<String, Long>()
 
+    /** [total] 0 = book phase (moves 1–5): a dormant badge, nothing counts down. */
     private data class ThinkKey(val id: String, val moveNumber: Int, val total: Int)
 
     /**
@@ -202,7 +203,7 @@ class WorkspaceController(
         if (!st.timeline.atEnd || st.insightIndex != null) return null
         val ply = st.timeline.currentPly
         val n = ThinkTime.moveNumberAtPly(ply)
-        val total = preset.secondsFor(n) ?: return null
+        val total = preset.secondsFor(n) ?: 0
         return ThinkKey("$ply|${st.fen}|$total", n, total)
     }
 
@@ -229,6 +230,7 @@ class WorkspaceController(
             // worker or to play(): running out of time cannot make a move for anyone.
             combine(_state, timerEnabled, timerPreset, onScreen) { st, _, preset, shown -> thinkKey(st, shown, preset) }.distinctUntilChanged().collectLatest { k ->
                 if (k == null) { _think.value = null; return@collectLatest }
+                if (k.total == 0) { _think.value = ThinkClock(k.moveNumber, 0, 0, book = true); return@collectLatest }
                 val end = deadline(k)
                 var wasRunning = false
                 while (true) {
@@ -254,20 +256,26 @@ class WorkspaceController(
 
     // ------------------------------------------------------------------ lifecycle
 
+    /**
+     * The board came on screen ([a]) or left it (another tab, or the app went to the background).
+     * Only the visible session may use the engine, and the move clock pauses while the board is
+     * off screen and resumes with exactly the time it had left. Repeated calls with the same
+     * value change nothing (they used to keep shrinking a paused clock).
+     */
     fun setActive(a: Boolean) {
-        active = a
-        // The move clock pauses while the board is off screen and resumes with the time it had left.
-        thinkKey(s, shown = true)?.let { k ->
-            thinkDeadlines[k.id]?.let { d ->
-                if (a) pausedLeft?.let { thinkDeadlines[k.id] = now() + it }
-                else pausedLeft = (d - now()).coerceAtLeast(1000L)
+        if (a != onScreen.value) {
+            thinkKey(s, shown = true)?.let { k ->
+                if (!a) thinkDeadlines[k.id]?.let { d -> pausedLeft = k.id to (d - now()).coerceAtLeast(0L) }
+                else pausedLeft?.let { (id, left) -> if (id == k.id) thinkDeadlines[k.id] = now() + left }
             }
+            if (a) pausedLeft = null
         }
-        if (a) pausedLeft = null
+        active = a
         onScreen.value = a
         if (a) reschedule() else worker?.cancel()
     }
-    private var pausedLeft: Long? = null
+    /** Time left on the paused move clock, keyed by its position. */
+    private var pausedLeft: Pair<String, Long>? = null
 
     fun load(timeline: GameTimeline, title: String? = null, recordId: String? = null) {
         _state.update {

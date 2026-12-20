@@ -13,6 +13,7 @@ import com.mrchess.core.online.OnlineGame
 import com.mrchess.core.online.OnlineIdentity
 import com.mrchess.core.online.OnlinePlay
 import com.mrchess.core.online.RatingFilter
+import com.mrchess.core.online.RoomRequest
 import com.mrchess.core.online.TimeControl
 import com.mrchess.core.rules.GameResult
 import com.mrchess.core.rules.GameTimeline
@@ -51,6 +52,8 @@ data class OnlineUiState(
     val sending: Boolean = false,
     val ratingChange: Int? = null,
     val message: String? = null,
+    /** Private challenge room being searched / played, if any. */
+    val room: RoomRequest? = null,
 ) {
     val myTurn: Boolean get() = game?.let { !it.finished && it.sideToMove == mySide } == true && !sending
     val opponentSide: Side get() = mySide.opposite
@@ -83,6 +86,8 @@ class OnlineController(
     private val username: StateFlow<String>,
     private val onReview: (GameTimeline, String) -> Unit,
     private val onRatingChanged: () -> Unit = {},
+    /** A game against [opponent] (their @username) finished: friends / recent opponents and share history. */
+    private val onGameFinished: (opponent: String, room: String?) -> Unit = { _, _ -> },
 ) {
     private val _state = MutableStateFlow(
         OnlineUiState(
@@ -110,6 +115,14 @@ class OnlineController(
 
     // ------------------------------------------------------------------ matchmaking
 
+    /** Joins a private challenge room: pairs only with the friend holding the same code. */
+    fun joinRoom(code: String, tc: TimeControl, color: String?, rated: Boolean) {
+        searchJob?.cancel()
+        setTimeControl(tc)
+        _state.update { it.copy(room = RoomRequest(code, color, rated)) }
+        findMatch()
+    }
+
     fun findMatch() {
         if (searchJob?.isActive == true) return
         if (!online.available) { _state.update { it.copy(message = "Online play isn't set up in this build.") }; return }
@@ -122,7 +135,7 @@ class OnlineController(
             }
             uid = id
             val me = OnlineIdentity(id, username.value, settings.onlineElo.value)
-            online.findMatch(me, s.timeControl, s.filter).collect { ev ->
+            online.findMatch(me, s.timeControl, s.filter, s.room).collect { ev ->
                 when (ev) {
                     is MatchEvent.Searching -> _state.update { it.copy(phase = OnlinePhase.SEARCHING, searchRange = ev.range) }
                     is MatchEvent.Matched -> join(ev.gameId)
@@ -136,6 +149,7 @@ class OnlineController(
         searchJob?.cancel()
         searchJob = null
         if (s.phase == OnlinePhase.SEARCHING || s.phase == OnlinePhase.CONNECTING) _state.update { it.copy(phase = OnlinePhase.LOBBY, searchRange = null) }
+        _state.update { it.copy(room = null) }
     }
 
     private fun join(gameId: String) {
@@ -155,7 +169,7 @@ class OnlineController(
     /** Back to the lobby after a finished game. */
     fun leaveGame() {
         gameJob?.cancel(); clockJob?.cancel()
-        _state.update { it.copy(phase = OnlinePhase.LOBBY, game = null, timeline = GameTimeline(), selected = null, targets = emptySet(), ratingChange = null) }
+        _state.update { it.copy(phase = OnlinePhase.LOBBY, game = null, timeline = GameTimeline(), selected = null, targets = emptySet(), ratingChange = null, room = null) }
     }
 
     // ------------------------------------------------------------------ game updates
@@ -197,7 +211,7 @@ class OnlineController(
                 "White" to if (mySide == Side.WHITE) "You" else "@${g.whiteName}",
                 "Black" to if (mySide == Side.BLACK) "You" else "@${g.blackName}",
                 "WhiteElo" to g.whiteRating.toString(), "BlackElo" to g.blackRating.toString(),
-                "Site" to "Mr. Chess Trainer online", "Opponent" to g.nameOf(opp),
+                "Site" to "MrChess online", "Opponent" to g.nameOf(opp),
             ),
         )
         for (uci in g.moves) t = runCatching { t.play(Move.fromUci(uci)) }.getOrElse { return t }
@@ -211,7 +225,11 @@ class OnlineController(
         g.termination?.let { t = t.withTag("Termination", it) }
         val aborted = result == "*"
         var change: Int? = null
-        if (!aborted && settings.markOnlineGameRated(g.id)) {
+        if (!aborted) onGameFinished(g.nameOf(mySide.opposite), s.room?.code)
+        if (!aborted && !g.rated && settings.markOnlineGameRated(g.id)) {
+            // Casual challenge game: saved for review, no rating change.
+            if (t.nodes.size >= 2) scope.launch(Dispatchers.IO) { runCatching { history.save(t.withTag("Event", "Online ${TimeControl.byId(g.timeControl).label} (casual)"), "ONLINE") } }
+        } else if (!aborted && settings.markOnlineGameRated(g.id)) {
             val score = when (result) {
                 "1/2-1/2" -> 0.5
                 "1-0" -> if (mySide == Side.WHITE) 1.0 else 0.0
@@ -222,7 +240,7 @@ class OnlineController(
             settings.setOnlineElo(after, settings.onlineGames + 1)
             change = after - before
             onRatingChanged()
-            if (t.nodes.size >= 2) scope.launch(Dispatchers.IO) { runCatching { history.save(t, "ONLINE") } }
+            if (t.nodes.size >= 2) scope.launch(Dispatchers.IO) { runCatching { history.save(t, "ONLINE", userRating = after) } }
         }
         _state.update { it.copy(phase = OnlinePhase.FINISHED, timeline = t, ratingChange = change ?: it.ratingChange, selected = null, targets = emptySet()) }
         sounds.play(BoardSoundManager.Sfx.GAME_END)

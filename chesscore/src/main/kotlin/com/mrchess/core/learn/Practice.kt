@@ -2,8 +2,18 @@ package com.mrchess.core.learn
 
 import com.mrchess.core.rules.Side
 
-/** A position to play out against the bot, with a clear goal. */
-data class PracticePosition(val id: String, val title: String, val goal: String, val fen: String, val side: Side, val tip: String)
+/** What a practice game against the bot has to achieve. */
+enum class PracticeTarget { WIN, DRAW }
+
+/**
+ * A position to play out against the bot, with a clear goal: checkmate the bot ([PracticeTarget.WIN])
+ * or hold it ([PracticeTarget.DRAW]: a drawn result, or [holdMoves] of your own moves without losing).
+ */
+data class PracticePosition(
+    val id: String, val title: String, val goal: String, val fen: String, val side: Side, val tip: String,
+    val target: PracticeTarget = PracticeTarget.WIN,
+    val holdMoves: Int = 0,
+)
 
 /** Practice: classic endings and conversions to play out against the engine. */
 object PracticeSet {
@@ -23,4 +33,30 @@ object PracticeSet {
     )
 
     fun byId(id: String): PracticePosition? = positions.firstOrNull { it.id == id }
+}
+
+/** Decides when a practice game against the bot has reached its goal. */
+object PracticeJudge {
+    enum class Verdict { ACHIEVED, FAILED, PLAYING }
+
+    fun judge(p: PracticePosition, t: com.mrchess.core.rules.GameTimeline): Verdict {
+        val result = t.result
+        val won = (result == com.mrchess.core.rules.GameResult.WHITE_WINS && p.side == Side.WHITE) ||
+            (result == com.mrchess.core.rules.GameResult.BLACK_WINS && p.side == Side.BLACK)
+        val lost = (result == com.mrchess.core.rules.GameResult.WHITE_WINS && p.side == Side.BLACK) ||
+            (result == com.mrchess.core.rules.GameResult.BLACK_WINS && p.side == Side.WHITE)
+        return when (p.target) {
+            PracticeTarget.WIN -> when {
+                won -> Verdict.ACHIEVED
+                result != com.mrchess.core.rules.GameResult.ONGOING -> Verdict.FAILED
+                else -> Verdict.PLAYING
+            }
+            PracticeTarget.DRAW -> when {
+                lost -> Verdict.FAILED
+                won || result == com.mrchess.core.rules.GameResult.DRAW -> Verdict.ACHIEVED
+                p.holdMoves > 0 && t.nodes.count { it.mover == p.side } >= p.holdMoves -> Verdict.ACHIEVED
+                else -> Verdict.PLAYING
+            }
+        }
+    }
 }

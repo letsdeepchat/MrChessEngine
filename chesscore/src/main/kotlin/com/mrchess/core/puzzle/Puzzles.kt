@@ -72,17 +72,67 @@ object PuzzleSet {
 
     fun inTier(tier: PuzzleTier?): List<Puzzle> = if (tier == null) all else all.filter { it in tier }
 
+    private val byIdMap: Map<String, Puzzle> by lazy { all.associateBy { it.id } }
+    fun byId(id: String): Puzzle? = byIdMap[id]
+
+    /** Solved and total puzzles of a tier (null = all tiers). */
+    fun progress(tier: PuzzleTier?, h: PuzzleHistory): Pair<Int, Int> {
+        val scope = inTier(tier)
+        return scope.count { it.id in h.solved } to scope.size
+    }
+
     /** Adaptive, randomised pick (see [PuzzleSelector]); [tier] null means "near my rating" across all tiers. */
     fun next(history: PuzzleHistory, exclude: String? = null, random: Random = Random.Default, tier: PuzzleTier? = null): Puzzle? =
         PuzzleSelector.pick(all, history, exclude, random, tier)
 }
 
+/** Where a puzzle stands for the player. [id] values are persisted. */
+enum class PuzzleStatus(val id: String) {
+    UNSEEN("unseen"), SOLVED("solved"), FAILED("failed");
+
+    companion object { fun byId(id: String?) = entries.firstOrNull { it.id == id } ?: UNSEEN }
+}
+
+/**
+ * One puzzle's history. [status] is SOLVED once it was solved cleanly (first try, no hint), and
+ * then it is never drawn again; FAILED puzzles may come back.
+ */
+data class PuzzleRecord(
+    val id: String,
+    val status: PuzzleStatus,
+    val attempts: Int = 0,
+    val lastAttemptedAt: Long = 0,
+    val solvedAt: Long? = null,
+    val rating: Int = 0,
+    val themes: List<String> = emptyList(),
+    /** Time of the last rated attempt, from the first possible move to the result. */
+    val timeTakenMs: Long? = null,
+    /** Puzzle rating right after the last rated attempt (for the profile trend line). */
+    val eloAfter: Int? = null,
+) {
+    fun merge(o: PuzzleRecord): PuzzleRecord {
+        val newer = if (o.lastAttemptedAt > lastAttemptedAt) o else this
+        // SOLVED on either side wins (only an explicit tier reset brings a puzzle back).
+        val solved = status == PuzzleStatus.SOLVED || o.status == PuzzleStatus.SOLVED
+        return newer.copy(
+            status = if (solved) PuzzleStatus.SOLVED else newer.status,
+            attempts = maxOf(attempts, o.attempts),
+            solvedAt = listOfNotNull(solvedAt, o.solvedAt).minOrNull(),
+            rating = if (newer.rating != 0) newer.rating else maxOf(rating, o.rating),
+            themes = newer.themes.ifEmpty { themes.ifEmpty { o.themes } },
+        )
+    }
+}
+
 /**
  * Everything the selector needs to know about the player's puzzle past.
  *
- * @property solved ids solved at some point; they never come back.
+ * @property solved ids solved at some point; they never come back (unless their tier is reset).
  * @property failed id → value of [attempts] when it was failed; it returns after [PuzzleSelector.RETRY_GAP] more attempts.
  * @property attempts rated puzzle attempts so far (solves and fails).
+ * @property records per-puzzle status, attempts, timestamps and time taken.
+ * @property streak clean solves in a row; [bestStreak] the longest such run.
+ * @property resets tier id → time the player reset that tier's solved list (so a sync never restores them).
  */
 data class PuzzleHistory(
     val elo: Int = PuzzleRating.START.toInt(),
@@ -90,17 +140,154 @@ data class PuzzleHistory(
     val solvedCount: Int = 0,
     val solved: Set<String> = emptySet(),
     val failed: Map<String, Int> = emptyMap(),
+    val records: Map<String, PuzzleRecord> = emptyMap(),
+    val streak: Int = 0,
+    val bestStreak: Int = 0,
+    val resets: Map<String, Long> = emptyMap(),
+    val updatedAt: Long = 0,
 ) {
-    /** Applies one rated result and returns the new history (Elo, solved set, spaced-repetition queue). */
-    fun record(p: Puzzle, solvedCleanly: Boolean): PuzzleHistory {
+    /** Applies one rated result and returns the new history (Elo, solved set, spaced-repetition queue, record, streak). */
+    fun record(p: Puzzle, solvedCleanly: Boolean, now: Long = 0, timeTakenMs: Long? = null): PuzzleHistory {
         val newElo = PuzzleRating.update(elo.toDouble(), p.rating, solvedCleanly, attempts).roundToInt()
+        val prev = records[p.id]
+        val rec = PuzzleRecord(
+            id = p.id,
+            status = if (solvedCleanly) PuzzleStatus.SOLVED else PuzzleStatus.FAILED,
+            attempts = (prev?.attempts ?: 0) + 1,
+            lastAttemptedAt = now,
+            solvedAt = if (solvedCleanly) now else prev?.solvedAt,
+            rating = p.rating,
+            themes = p.themes,
+            timeTakenMs = timeTakenMs,
+            eloAfter = newElo,
+        )
+        val newStreak = if (solvedCleanly) streak + 1 else 0
         return copy(
             elo = newElo,
             attempts = attempts + 1,
             solvedCount = solvedCount + if (solvedCleanly) 1 else 0,
             solved = if (solvedCleanly) solved + p.id else solved,
             failed = if (solvedCleanly) failed - p.id else failed + (p.id to attempts + 1),
+            records = records + (p.id to rec),
+            streak = newStreak,
+            bestStreak = maxOf(bestStreak, newStreak),
+            updatedAt = now,
         )
+    }
+
+    fun status(id: String): PuzzleStatus = when {
+        id in solved -> PuzzleStatus.SOLVED
+        records[id]?.status == PuzzleStatus.FAILED || id in failed -> PuzzleStatus.FAILED
+        else -> PuzzleStatus.UNSEEN
+    }
+
+    /** Failed puzzles not solved since, newest first: the "Retry failed" list. */
+    val toRetry: List<String> get() =
+        (failed.keys + records.values.filter { it.status == PuzzleStatus.FAILED }.map { it.id }).toSet()
+            .filter { it !in solved }
+            .sortedByDescending { records[it]?.lastAttemptedAt ?: 0L }
+
+    /** Every attempted puzzle, newest first. */
+    val historyList: List<PuzzleRecord> get() = records.values.sortedByDescending { it.lastAttemptedAt }
+
+    /** Clean solves / rated attempts, 0..100, or null before the first attempt. */
+    val solveAccuracy: Double? get() = if (attempts == 0) null else solvedCount * 100.0 / attempts
+
+    /** Explicit "reset this tier": its solved puzzles become drawable again (failed history stays). */
+    fun resetTier(tier: PuzzleTier, all: List<Puzzle>, now: Long): PuzzleHistory {
+        val ids = all.filter { it in tier }.map { it.id }.toSet()
+        return copy(
+            solved = solved - ids,
+            records = records.mapValues { (id, r) -> if (id in ids && r.status == PuzzleStatus.SOLVED) r.copy(status = PuzzleStatus.UNSEEN) else r },
+            resets = resets + (tier.id to now),
+            updatedAt = now,
+        )
+    }
+
+    fun toMap(): Map<String, Any?> = mapOf(
+        "v" to 2,
+        "puzzleElo" to elo,
+        "puzzleAttempts" to attempts,
+        "puzzleSolvedCount" to solvedCount,
+        "solvedPuzzleIds" to solved.toList(),
+        "failedPuzzleHistory" to failed,
+        "streak" to streak,
+        "bestStreak" to bestStreak,
+        "resets" to resets,
+        "updatedAt" to updatedAt,
+        "records" to records.mapValues { (_, r) ->
+            mapOf(
+                "s" to r.status.id, "n" to r.attempts, "at" to r.lastAttemptedAt, "solvedAt" to r.solvedAt,
+                "r" to r.rating, "th" to r.themes.joinToString(" "), "ms" to r.timeTakenMs, "e" to r.eloAfter,
+            )
+        },
+    )
+
+    companion object {
+        private fun Any?.long(): Long = (this as? Number)?.toLong() ?: 0L
+        private fun Any?.int(): Int = (this as? Number)?.toInt() ?: 0
+
+        /** Reads [toMap] output, and the 1.10 cloud format (no records, streaks or resets). */
+        @Suppress("UNCHECKED_CAST")
+        fun fromMap(m: Map<String, Any?>?): PuzzleHistory? {
+            if (m == null || m["puzzleAttempts"] == null) return null
+            val recs = (m["records"] as? Map<String, Any?>).orEmpty().mapNotNull { (id, v) ->
+                val e = v as? Map<String, Any?> ?: return@mapNotNull null
+                id to PuzzleRecord(
+                    id, PuzzleStatus.byId(e["s"] as? String), e["n"].int(), e["at"].long(), (e["solvedAt"] as? Number)?.toLong(),
+                    e["r"].int(), (e["th"] as? String).orEmpty().split(' ').filter { it.isNotBlank() }, (e["ms"] as? Number)?.toLong(),
+                    (e["e"] as? Number)?.toInt(),
+                )
+            }.toMap()
+            return PuzzleHistory(
+                elo = (m["puzzleElo"] as? Number)?.toInt() ?: PuzzleRating.START.toInt(),
+                attempts = m["puzzleAttempts"].int(),
+                solvedCount = m["puzzleSolvedCount"].int(),
+                solved = (m["solvedPuzzleIds"] as? List<String>).orEmpty().toSet(),
+                failed = (m["failedPuzzleHistory"] as? Map<String, Any?>).orEmpty().mapValues { it.value.int() },
+                records = recs,
+                streak = m["streak"].int(),
+                bestStreak = m["bestStreak"].int(),
+                resets = (m["resets"] as? Map<String, Any?>).orEmpty().mapValues { it.value.long() },
+                updatedAt = m["updatedAt"].long(),
+            )
+        }
+
+        /**
+         * Conflict-safe merge of two devices' histories: a puzzle SOLVED on either side stays solved
+         * unless its tier was reset after it was solved; the rating and streak of whichever side
+         * has played more; failed puzzles stay queued unless solved.
+         */
+        fun merge(a: PuzzleHistory, b: PuzzleHistory, all: List<Puzzle> = emptyList()): PuzzleHistory {
+            val resets = (a.resets.keys + b.resets.keys).associateWith { maxOf(a.resets[it] ?: 0L, b.resets[it] ?: 0L) }
+            val records = (a.records.keys + b.records.keys).associateWith { id ->
+                val x = a.records[id]; val y = b.records[id]
+                if (x != null && y != null) x.merge(y) else x ?: y!!
+            }
+            val tierOf: (String) -> PuzzleTier? = { id ->
+                records[id]?.rating?.takeIf { it > 0 }?.let(PuzzleTier::of) ?: all.firstOrNull { it.id == id }?.let { PuzzleTier.of(it.rating) }
+            }
+            fun stillSolved(id: String): Boolean {
+                val reset = tierOf(id)?.let { resets[it.id] } ?: return true
+                val solvedAt = records[id]?.solvedAt ?: return reset == 0L
+                return solvedAt > reset
+            }
+            val solved = (a.solved + b.solved).filter(::stillSolved).toSet()
+            val lead = if (b.attempts > a.attempts) b else a
+            val other = if (lead === a) b else a
+            return PuzzleHistory(
+                elo = lead.elo,
+                attempts = maxOf(a.attempts, b.attempts),
+                solvedCount = maxOf(a.solvedCount, b.solvedCount),
+                solved = solved,
+                failed = (other.failed + lead.failed) - solved,
+                records = records.mapValues { (id, r) -> if (r.status == PuzzleStatus.SOLVED && id !in solved) r.copy(status = PuzzleStatus.UNSEEN) else r },
+                streak = lead.streak,
+                bestStreak = maxOf(a.bestStreak, b.bestStreak),
+                resets = resets,
+                updatedAt = maxOf(a.updatedAt, b.updatedAt),
+            )
+        }
     }
 }
 
@@ -125,15 +312,16 @@ object PuzzleSelector {
      * A random unsolved puzzle near the player's Elo. With a [tier], only that tier's puzzles are
      * candidates and the target rating is the player's Elo clamped into the tier, so a 1500 player
      * choosing Beginner gets the hardest beginner puzzles first, never the same sequence twice.
-     * Returns null only when [tier] has no bundled puzzles.
+     * Returns null when every puzzle of [tier] (or of the whole set) is solved.
      */
     fun pick(all: List<Puzzle>, h: PuzzleHistory, exclude: String? = null, random: Random = Random.Default, tier: PuzzleTier? = null): Puzzle? {
         val scope = if (tier == null) all else all.filter { it in tier }
         val target = if (tier == null) h.elo else h.elo.coerceIn(tier.range.first, minOf(tier.range.last, 3400))
         var pool = eligible(scope, h, exclude)
         if (pool.isEmpty()) {
-            // Everything solved (or waiting to come back): fall back to missed ones, then to anything.
-            pool = scope.filter { it.id != exclude && it.id !in h.solved }.ifEmpty { scope.filter { it.id != exclude } }.ifEmpty { scope }
+            // Only missed puzzles are left (waiting to come back): offer them early. Solved puzzles
+            // are never drawn again; when the tier has nothing else, return null (tier complete).
+            pool = scope.filter { it.id !in h.solved && it.id != exclude }.ifEmpty { scope.filter { it.id !in h.solved } }
         }
         if (pool.isEmpty()) return null
         fun within(w: Int) = pool.filter { kotlin.math.abs(it.rating - target) <= w }

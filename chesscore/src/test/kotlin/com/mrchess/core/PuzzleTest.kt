@@ -115,14 +115,15 @@ class PuzzleTest {
         assertTrue(own.all { it.rating in 1350..1650 })
     }
 
-    @Test fun tierNeverRepeatsSolvedAndFallsBackWhenExhausted() {
+    @Test fun tierNeverRepeatsSolvedAndReportsWhenExhausted() {
         val tier = PuzzleTier.BEGINNER
         val inTier = spread.filter { it in tier }
         val solved = inTier.drop(3).map { it.id }.toSet()
         val h = PuzzleHistory(elo = 800, solved = solved)
         repeat(50) { assertTrue(PuzzleSelector.pick(spread, h, random = Random(it), tier = tier)!!.id !in solved) }
         val all = PuzzleHistory(elo = 800, solved = inTier.map { it.id }.toSet())
-        assertTrue(PuzzleSelector.pick(spread, all, tier = tier)!! in tier)
+        // 1.12: solved puzzles never come back; an exhausted tier returns null (tier-complete card).
+        assertEquals(null, PuzzleSelector.pick(spread, all, tier = tier))
         assertEquals(null, PuzzleSelector.pick(spread.filter { it !in tier }, h, tier = tier))
     }
 

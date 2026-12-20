@@ -132,6 +132,7 @@ class FirebaseCloudSync(context: Context, private val webClientId: String) : Clo
                     blackAccuracy = d.getDouble("blackAccuracy"),
                     moveClassificationsJson = d.getString("moveClassificationsJson") ?: "[]",
                     timestamp = d.getLong("timestamp") ?: 0L,
+                    extras = (d.get("stats") as? Map<*, *>).orEmpty().entries.associate { (k, v) -> k.toString() to v },
                 )
             }.getOrNull()
         }
@@ -153,5 +154,6 @@ class FirebaseCloudSync(context: Context, private val webClientId: String) : Clo
         "pgn" to pgn, "initialFen" to initialFen, "mode" to mode, "opponentLabel" to opponentLabel,
         "title" to title, "result" to result, "whiteAccuracy" to whiteAccuracy, "blackAccuracy" to blackAccuracy,
         "moveClassificationsJson" to moveClassificationsJson, "timestamp" to timestamp,
+        "stats" to extras,
     )
 }

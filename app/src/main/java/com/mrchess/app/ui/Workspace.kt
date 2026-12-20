@@ -516,6 +516,20 @@ private fun PredictionBar(st: WorkspaceState, c: WorkspaceController) {
 private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Modifier) {
     val clock by c.think.collectAsState()
     val k = clock ?: return
+    if (k.book) {
+        // Moves 1–5: dormant, so it's clear the timer is on and when it starts.
+        Surface(
+            shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = modifier.graphicsLayer { rotationZ = if (st.tabletop && st.topPlayerToMove) 180f else 0f },
+        ) {
+            Text(
+                "Move ${k.moveNumber} · Book phase · timer from move ${com.mrchess.core.learn.ThinkTime.BOOK_MOVES + 1}",
+                style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        return
+    }
     val urgent = k.urgent
     val scale by animateFloatAsState(if (urgent && !k.timeUp && k.left % 2 == 1) 1.12f else 1f, tween(150), label = "timerPulse")
     val fg = if (urgent) Color.White else Color(0xFF202020)
@@ -1068,7 +1082,7 @@ private fun shareText(st: WorkspaceState): String {
     val w = t.tags["White"] ?: "White"
     val b = t.tags["Black"] ?: "Black"
     return buildString {
-        appendLine("Mr. Chess Trainer · Engine Review")
+        appendLine("MrChess · Engine Review")
         appendLine("$w vs $b · ${t.toGame().result.pgn}")
         com.mrchess.core.review.OpeningTracker.ofGame(t)?.let { appendLine("Opening: ${it.eco} ${it.name}") }
         appendLine("Accuracy: $w ${sum.accuracyWhite?.let { "%.1f%%".format(it) } ?: "–"} · $b ${sum.accuracyBlack?.let { "%.1f%%".format(it) } ?: "–"}")

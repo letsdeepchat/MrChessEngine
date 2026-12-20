@@ -22,7 +22,17 @@ sealed interface LessonGoal {
 /** One board in a lesson: the position, what to do, and what the player learns once it is done. */
 data class LessonTask(val fen: String, val prompt: String, val goal: LessonGoal, val success: String, val hint: String)
 
-data class Lesson(val id: String, val title: String, val summary: String, val tasks: List<LessonTask>)
+/**
+ * A lesson: board [tasks] checked move by move, or (when [practice] is set) a position played out
+ * against the bot until its goal is reached.
+ */
+data class Lesson(
+    val id: String,
+    val title: String,
+    val summary: String,
+    val tasks: List<LessonTask>,
+    val practice: PracticePosition? = null,
+)
 
 /** Classic Basics: how every piece moves, the special moves, and the first checkmates. */
 object ClassicBasics {

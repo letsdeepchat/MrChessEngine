@@ -134,6 +134,8 @@ fun ProfileCard(
     stats: ProfileStats,
     cloud: CloudUi,
     onSaveUsername: (String) -> String?,
+    /** Review tab: opens the full profile (stats, history, friends). */
+    onOpenProfile: (() -> Unit)? = null,
 ) {
     var editing by remember { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
@@ -156,6 +158,9 @@ fun ProfileCard(
                 Stat("Online", stats.onlineRating.toString(), Modifier.weight(1f))
                 Stat("Games", stats.gamesPlayed.toString(), Modifier.weight(1f))
                 Stat("Accuracy", stats.averageAccuracy?.let { "%.1f%%".format(it) } ?: "–", Modifier.weight(1f))
+            }
+            onOpenProfile?.let { open ->
+                FilledTonalButton(onClick = open, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("View full profile, stats & friends") }
             }
             Spacer(Modifier.height(8.dp))
             when {
