@@ -139,6 +139,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The profile card opened from ⋮ → Profile / Account. */
     val showProfile: StateFlow<Boolean> = _showProfile
     fun openProfile() { _showProfile.value = true }
+    /** Opens the profile straight into Edit Profile (the edit badge on the Review tab's card). */
+    fun editProfile() { _showProfile.value = true; profile.openEditor() }
     fun closeProfile() { _showProfile.value = false }
 
     /** Saves a new @username; returns an error message, or null when it was saved. */
@@ -166,7 +168,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _playMode.value = PlayMode.ONLINE
                 go(Screen.PLAY)
                 onlineController.joinRoom(code, tc, color, rated)
-            })
+            },
+            saveUsername = { n -> mrApp.settings.setUsername(n); pushProfileSoon() })
     }
 
     /** A challenge link (mrchess://challenge?…) opened the app. */
@@ -189,10 +192,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Opens a saved game in Review, at [ply] (0-based move index) when given. */
     fun reviewSavedAt(id: String, ply: Int?) {
         val title = saved.value.firstOrNull { it.id == id }?.title ?: "Game review"
+        val origin = currentOrigin()
         viewModelScope.launch {
             val t = history.load(id) ?: run { _message.value = "Could not open that game"; return@launch }
             _showProfile.value = false
-            openReview(t, title, id)
+            openReview(t, title, id, origin)
             if (ply != null) _reviewWs.value?.goTo(ply + 1)
         }
     }
@@ -502,7 +506,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun openReview(t: GameTimeline, title: String, recordId: String? = null) {
+    /** Where a Review was opened from, so Back returns exactly there. */
+    private data class ReviewOrigin(val screen: Screen, val playMode: PlayMode, val profile: Boolean)
+    private var reviewOrigin: ReviewOrigin? = null
+
+    private fun openReview(t: GameTimeline, title: String, recordId: String? = null, origin: ReviewOrigin? = currentOrigin()) {
+        reviewOrigin = origin
         _reviewWs.value?.setActive(false)
         val c = controller(SessionMode.POST_GAME_REVIEW)
         c.load(t, title, recordId)
@@ -514,7 +523,60 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun closeReview() {
         _reviewWs.value?.setActive(false)
         _reviewWs.value = null
+        reviewOrigin = null
         narrator.stop()
+    }
+
+    private fun currentOrigin() = ReviewOrigin(_screen.value, _playMode.value, _showProfile.value)
+
+    /** Leaves an open Review for the screen it came from (Play, Import, Profile, the games list…). */
+    private fun leaveReview() {
+        val o = reviewOrigin
+        closeReview()
+        when {
+            o == null -> go(Screen.PLAY) // opened from outside the app's own screens: back to the root
+            o.screen == Screen.REVIEW -> Unit // the saved-games list
+            else -> {
+                _playMode.value = o.playMode
+                go(o.screen)
+            }
+        }
+        if (o?.profile == true) _showProfile.value = true
+    }
+
+    /**
+     * System / predictive Back, one step at a time: an open sheet or the coach card first, then
+     * a sub-step of the screen (a lesson, an imported board, a TV game), then the screen the user
+     * came from; from any other tab back to Play. Returns false only on the Play root.
+     */
+    fun onBack(): Boolean {
+        if (_showThemeSheet.value) { closeThemeSheet(); return true }
+        if (_showSoundSheet.value) { closeSoundSheet(); return true }
+        activeWorkspace()?.let { ws ->
+            val st = ws.state.value
+            if (st.showSummary) { ws.closeSummary(); return true }
+            if (st.cardOpen && (st.currentHint != null || st.inspecting)) { ws.dismissCard(); return true }
+        }
+        when (_screen.value) {
+            Screen.PLAY -> return false
+            Screen.REVIEW -> if (_reviewWs.value != null) leaveReview() else go(Screen.PLAY)
+            Screen.IMPORT -> if (_importWs.value != null) closeImported() else go(Screen.PLAY)
+            Screen.LEARN -> {
+                val l = learn.state.value
+                if (l.boardOpen || l.chapter != null) learn.back() else go(Screen.PLAY)
+            }
+            Screen.TV -> if (!tv.state.value.featured) tv.watchFeatured() else go(Screen.PLAY)
+            Screen.PUZZLES -> go(Screen.PLAY)
+        }
+        return true
+    }
+
+    private fun activeWorkspace(): WorkspaceController? = when (_screen.value) {
+        Screen.PLAY -> when (_playMode.value) { PlayMode.BOT -> play; PlayMode.TWO_PLAYER -> twoPlayer; PlayMode.ONLINE -> null }
+        Screen.IMPORT -> _importWs.value
+        Screen.REVIEW -> _reviewWs.value
+        Screen.LEARN -> if (learnStarted && learn.state.value.practiceLesson != null) learn.practice else null
+        else -> null
     }
 
     /** Opens the current Play / Two Player game in Review. */

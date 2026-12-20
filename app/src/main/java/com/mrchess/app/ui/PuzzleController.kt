@@ -17,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -75,7 +77,22 @@ class PuzzleController(
             _state.update { it.copy(history = settings.puzzleHistory.value) }
             withContext(Dispatchers.Default) { PuzzleSet.all }
             next()
-            settings.puzzleHistory.collect { h -> _state.update { it.copy(history = h) } }
+            settings.puzzleHistory.collect { h ->
+                _state.update { it.copy(history = h) }
+                // After a sign-in the account's cloud history arrives a moment later: continue its puzzle.
+                val q = h.queued?.let(PuzzleSet::byId)
+                if (awaitingResume && q != null && q.id != s.session?.puzzle?.id && q.id !in h.solved && !s.retryMode) {
+                    awaitingResume = false
+                    start(q, rated = false)
+                }
+            }
+        }
+        scope.launch {
+            settings.progress.account.drop(1).collectLatest {
+                awaitingResume = true
+                kotlinx.coroutines.delay(30_000)
+                awaitingResume = false
+            }
         }
     }
 
@@ -91,15 +108,22 @@ class PuzzleController(
             if (retry != null) { start(retry, rated = false); return }
             _state.update { it.copy(retryMode = false, message = "No failed puzzles left to retry.", good = true) }
         }
-        val p = PuzzleSet.next(h, exclude = exclude, tier = s.tier)
+        // First puzzle of the session: continue the one left on the board (on this or another device).
+        val resume = if (resumed) null else h.queued?.let(PuzzleSet::byId)?.takeIf { q -> q.id !in h.solved && (s.tier == null || q in s.tier!!) }
+        resumed = true
+        val p = resume ?: PuzzleSet.next(h, exclude = exclude, tier = s.tier)
         if (p == null) {
             job?.cancel()
             _state.update { it.copy(tierComplete = true, session = null, loading = false, replay = false) }
             return
         }
         _state.update { it.copy(tierComplete = false) }
+        settings.savePuzzleHistory(settings.puzzleHistory.value.queue(p.id, System.currentTimeMillis()))
         start(p, rated = false)
     }
+
+    private var resumed = false
+    @Volatile private var awaitingResume = false
 
     /** Retry failed puzzles first (on) or back to new puzzles (off). */
     fun setRetryMode(on: Boolean) {

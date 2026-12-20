@@ -9,7 +9,12 @@ import com.mrchess.core.social.ChallengeLink
 import com.mrchess.core.social.SocialState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.io.File
 import java.security.MessageDigest
+import java.util.Base64
+
+/** The profile photo bytes (WebP/JPEG) and when it was last changed; null bytes = no photo. */
+class AvatarPhoto(val bytes: ByteArray? = null, val updatedAt: Long = 0)
 
 /**
  * Upgrade-safe, per-account local cache of everything that must never be lost: puzzle history,
@@ -37,6 +42,9 @@ class ProgressStore(private val context: Context, private val legacy: SharedPref
     val learn: StateFlow<LearnProgress> = _learn
     private val _social = MutableStateFlow(SocialState())
     val social: StateFlow<SocialState> = _social
+    private val _avatar = MutableStateFlow(AvatarPhoto())
+    /** The player's own profile photo (compressed, ≤ 512 px), cached for offline use. */
+    val avatar: StateFlow<AvatarPhoto> = _avatar
     private val _dirty = MutableStateFlow<Set<String>>(emptySet())
     /** Documents changed locally and not yet confirmed by the cloud ([DOC_PUZZLES], [DOC_LEARN], [DOC_SOCIAL]). */
     val dirty: StateFlow<Set<String>> = _dirty
@@ -46,10 +54,12 @@ class ProgressStore(private val context: Context, private val legacy: SharedPref
         load()
     }
 
-    private fun fileFor(owner: String): SharedPreferences {
-        val h = MessageDigest.getInstance("SHA-1").digest(owner.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
-        return context.getSharedPreferences("mrchess_progress_$h", Context.MODE_PRIVATE)
-    }
+    private fun hash(owner: String) = MessageDigest.getInstance("SHA-1").digest(owner.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+
+    private fun fileFor(owner: String): SharedPreferences =
+        context.getSharedPreferences("mrchess_progress_${hash(owner)}", Context.MODE_PRIVATE)
+
+    private fun avatarFile(owner: String) = File(File(context.filesDir, "avatars").apply { mkdirs() }, "${hash(owner)}.img")
 
     private fun load() {
         _puzzles.value = PuzzleHistory.fromMap(JsonMaps.decode(prefs.getString(DOC_PUZZLES, null))) ?: PuzzleHistory()
@@ -57,6 +67,8 @@ class ProgressStore(private val context: Context, private val legacy: SharedPref
         val social = SocialState.fromMap(JsonMaps.decode(prefs.getString(DOC_SOCIAL, null)))
         _social.value = if (social.referralCode.isBlank()) social.copy(referralCode = ChallengeLink.newCode()) else social
         _dirty.value = prefs.getStringSet(KEY_DIRTY, emptySet())!!.toSet()
+        val f = avatarFile(owner)
+        _avatar.value = AvatarPhoto(runCatching { f.takeIf { it.exists() }?.readBytes() }.getOrNull(), prefs.getLong(KEY_AVATAR_AT, 0))
     }
 
     /**
@@ -89,6 +101,23 @@ class ProgressStore(private val context: Context, private val legacy: SharedPref
     fun saveLearn(p: LearnProgress, markDirty: Boolean = true) { write(DOC_LEARN, p.toMap(), markDirty); _learn.value = p }
     fun saveSocial(s: SocialState, markDirty: Boolean = true) { write(DOC_SOCIAL, s.toMap(), markDirty); _social.value = s }
 
+    /**
+     * Saves (or with null bytes removes) the profile photo. Written to a temp file and renamed, so
+     * a crash never leaves half an image. Call off the main thread.
+     */
+    fun saveAvatar(bytes: ByteArray?, updatedAt: Long, markDirty: Boolean = true) {
+        val f = avatarFile(owner)
+        if (bytes == null) f.delete() else {
+            val tmp = File(f.parentFile, f.name + ".tmp")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        }
+        val d = if (markDirty) _dirty.value + DOC_AVATAR else _dirty.value
+        prefs.edit().putLong(KEY_AVATAR_AT, updatedAt).putStringSet(KEY_DIRTY, d).commit()
+        _dirty.value = d
+        _avatar.value = AvatarPhoto(bytes, updatedAt)
+    }
+
     inline fun updateLearn(f: (LearnProgress) -> LearnProgress) = saveLearn(f(learn.value))
     inline fun updateSocial(f: (SocialState) -> SocialState) = saveSocial(f(social.value))
 
@@ -103,6 +132,7 @@ class ProgressStore(private val context: Context, private val legacy: SharedPref
     fun document(doc: String): Map<String, Any?> = when (doc) {
         DOC_PUZZLES -> _puzzles.value.toMap()
         DOC_LEARN -> _learn.value.toMap()
+        DOC_AVATAR -> _avatar.value.let { a -> mapOf("v" to 1, "data" to a.bytes?.let { Base64.getEncoder().encodeToString(it) }, "updatedAt" to a.updatedAt) }
         else -> _social.value.toMap()
     }
 
@@ -116,8 +146,11 @@ class ProgressStore(private val context: Context, private val legacy: SharedPref
         val fromGuest = owner == GUEST
         val guest = Triple(_puzzles.value, _learn.value, _social.value)
         val guestHasData = guest.first.attempts > 0 || guest.second.completed.isNotEmpty() || guest.second.lines.isNotEmpty() ||
-            guest.second.custom.isNotEmpty() || guest.third.friends.isNotEmpty() || guest.third.history.isNotEmpty()
+            guest.second.custom.isNotEmpty() || guest.third.friends.isNotEmpty() || guest.third.history.isNotEmpty() ||
+            guest.third.details.updatedAt > 0
         val guestFile = prefs
+        val guestAvatar = _avatar.value
+        val guestAvatarFile = avatarFile(owner)
         owner = key
         index.edit().putString(KEY_OWNER, key).commit()
         prefs = fileFor(key)
@@ -126,7 +159,11 @@ class ProgressStore(private val context: Context, private val legacy: SharedPref
             savePuzzles(PuzzleHistory.merge(_puzzles.value, guest.first))
             saveLearn(LearnProgress.merge(_learn.value, guest.second))
             saveSocial(SocialState.merge(_social.value, guest.third.copy(referralCode = "")))
+        }
+        if (fromGuest && key != GUEST && guestAvatar.updatedAt > _avatar.value.updatedAt) saveAvatar(guestAvatar.bytes, guestAvatar.updatedAt)
+        if (fromGuest && key != GUEST && (guestHasData || guestAvatar.updatedAt > 0)) {
             guestFile.edit().clear().commit()
+            guestAvatarFile.delete()
         }
         _owner.value = key
     }
@@ -136,7 +173,9 @@ class ProgressStore(private val context: Context, private val legacy: SharedPref
         const val DOC_PUZZLES = "puzzles"
         const val DOC_LEARN = "learn"
         const val DOC_SOCIAL = "social"
-        val DOCS = listOf(DOC_PUZZLES, DOC_LEARN, DOC_SOCIAL)
+        const val DOC_AVATAR = "avatar"
+        val DOCS = listOf(DOC_PUZZLES, DOC_LEARN, DOC_SOCIAL, DOC_AVATAR)
+        private const val KEY_AVATAR_AT = "avatar_updated_at"
 
         /** Local schema version of the progress files; bump with a migration step, never by wiping. */
         private const val SCHEMA = 2

@@ -42,7 +42,7 @@ enum class SessionMode { PLAY_AI, TWO_PLAYER, IMPORT_ANALYSIS, POST_GAME_REVIEW 
 /**
  * Move countdown for the side to move: [total] seconds for their [moveNumber]-th move, [left] of
  * them remaining. Purely visual: reaching 0 only shows "Time's up" and plays an alert sound; it
- * never plays, blocks or forfeits a move. Moves 1–5 have no countdown at all.
+ * never plays, blocks or forfeits a move. It runs from each side's first move.
  */
 @Immutable
 data class ThinkClock(val moveNumber: Int, val total: Int, val left: Int, val book: Boolean = false) {
@@ -152,7 +152,7 @@ class WorkspaceController(
     private val thinkTime: Boolean = mode == SessionMode.PLAY_AI || mode == SessionMode.TWO_PLAYER,
     /** The ⋮ "Move timer" switch; off means no move ever waits. */
     private val timerEnabled: StateFlow<Boolean> = MutableStateFlow(true),
-    /** The ⋮ "Timer Preset": seconds per move from move 6 on. */
+    /** The ⋮ "Timer Preset": seconds per move, from move 1. */
     private val timerPreset: StateFlow<TimerPreset> = MutableStateFlow(TimerPreset.DEFAULT),
 ) {
     private val _state = MutableStateFlow(WorkspaceState(mode, title = defaultTitle(mode, 1500)))
@@ -190,12 +190,12 @@ class WorkspaceController(
     /** Deadline (elapsed-realtime ms) per position of this game, so browsing back and forth never resets a clock. */
     private val thinkDeadlines = HashMap<String, Long>()
 
-    /** [total] 0 = book phase (moves 1–5): a dormant badge, nothing counts down. */
+    /** [total] 0 = no countdown for this move (only within [ThinkTime.BOOK_MOVES], 0 since 1.13). */
     private data class ThinkKey(val id: String, val moveNumber: Int, val total: Int)
 
     /**
      * The clock runs only for a player's move at the end of the line, while the board is on
-     * screen, and only from the player's 6th move on (moves 1–5 are the book phase).
+     * screen, from the player's first move.
      */
     private fun thinkKey(st: WorkspaceState, shown: Boolean, preset: TimerPreset = timerPreset.value): ThinkKey? {
         if (!thinkTime || !shown || !timerEnabled.value || st.analysisMode || st.gameOver || st.engineToMove) return null
@@ -226,11 +226,15 @@ class WorkspaceController(
             }
         }
         scope.launch {
+            // Switching the timer off and on again gives the current move its full time.
+            timerEnabled.collect { on -> if (!on) thinkDeadlines.clear() }
+        }
+        scope.launch {
             // The countdown only ever updates this badge. It is never connected to the engine
             // worker or to play(): running out of time cannot make a move for anyone.
             combine(_state, timerEnabled, timerPreset, onScreen) { st, _, preset, shown -> thinkKey(st, shown, preset) }.distinctUntilChanged().collectLatest { k ->
                 if (k == null) { _think.value = null; return@collectLatest }
-                if (k.total == 0) { _think.value = ThinkClock(k.moveNumber, 0, 0, book = true); return@collectLatest }
+                if (k.total == 0) { _think.value = null; return@collectLatest }
                 val end = deadline(k)
                 var wasRunning = false
                 while (true) {

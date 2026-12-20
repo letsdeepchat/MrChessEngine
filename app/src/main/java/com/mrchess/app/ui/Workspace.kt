@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -124,6 +125,8 @@ private val StripH = 40.dp
 private val ActionH = 48.dp
 private val ModeH = 44.dp
 private val GameBarH = 52.dp
+/** Reserved height of the move-timer row above the board. */
+private val TimerRowH = 24.dp
 
 /** ⋮ menu entries (customisation only: themes, sounds, voice). */
 @Immutable
@@ -244,6 +247,8 @@ fun UnifiedChessWorkspace(
         }
         Unit
     }
+    // Back closes the floating coach card before anything else (Play root included).
+    androidx.activity.compose.BackHandler(enabled = st.cardOpen && (st.currentHint != null || st.inspecting)) { c.dismissCard() }
     val hasMoves = st.timeline.nodes.isNotEmpty()
     val actions = hooks.actionsOverride ?: when (st.mode) {
         SessionMode.PLAY_AI, SessionMode.TWO_PLAYER -> listOf(
@@ -274,13 +279,18 @@ fun UnifiedChessWorkspace(
             MoveStrip(st, c, hooks.showAccuracy)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val hint = st.currentHint
-                hooks.topSlot?.let { slot -> Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = 4.dp, start = 8.dp, end = 8.dp)) { slot() } }
-                // Below the hub tabs when they are shown.
-                val below = if (hooks.topSlot != null) 44.dp else 6.dp
+                // Strict stack above the board, nothing positioned on top of anything else:
+                // hub tabs, then the W/B accuracy + points strip, then the move timer in its own row
+                // (a fixed-height slot, so switching it on/off or Time's up never moves anything).
+                Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    hooks.topSlot?.let { slot -> Box(Modifier.fillMaxWidth().padding(top = 4.dp)) { slot() } }
+                    LiveScore(st, hooks.showAccuracy, Modifier.fillMaxWidth().padding(top = if (hooks.topSlot == null) 6.dp else 0.dp))
+                    if (st.mode == SessionMode.PLAY_AI || st.mode == SessionMode.TWO_PLAYER) {
+                        Box(Modifier.fillMaxWidth().heightIn(min = TimerRowH), contentAlignment = Alignment.Center) { ThinkTimer(st, c, Modifier) }
+                    }
+                }
                 ThrottledEvalBar(c, st.flipped, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(6.dp))
                 StatusBadge(st, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 10.dp))
-                LiveScore(st, hooks.showAccuracy, Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = below))
-                ThinkTimer(st, c, Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = below))
                 if (st.tabletop) TabletopTurn(st, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp))
                 val hasCard = hint != null || st.inspecting
                 if (!st.cardOpen && hasCard) {
@@ -438,7 +448,7 @@ private fun LiveScore(st: WorkspaceState, showAccuracy: Boolean, modifier: Modif
     // Both chips stay on screen for the whole game ("–" until a side's first move is classified),
     // so neither side's numbers ever blink out while the next move is being analysed.
     if (w == null && b == null && st.timeline.nodes.isEmpty() && st.mode != SessionMode.PLAY_AI && st.mode != SessionMode.TWO_PLAYER) return
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.End) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
         for ((side, acc) in listOf(Side.WHITE to w, Side.BLACK to b)) {
             val p = pts[side]
             val scored = p.byQuality.isNotEmpty()
@@ -452,7 +462,7 @@ private fun LiveScore(st: WorkspaceState, showAccuracy: Boolean, modifier: Modif
                     if (showAccuracy) Text(
                         " " + (acc?.let { "%.1f%%".format(it) } ?: "–"),
                         style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.width(44.dp), maxLines = 1,
+                        modifier = Modifier.widthIn(min = 44.dp), maxLines = 1, softWrap = false,
                     )
                     Text(
                         (if (showAccuracy) "· " else " ") + (if (scored) MovePoints.signed(p.total) else "–") + " pts",
@@ -463,7 +473,7 @@ private fun LiveScore(st: WorkspaceState, showAccuracy: Boolean, modifier: Modif
                             p.total < 0 -> if (side == Side.WHITE) Color(0xFFC62828) else Color(0xFFEF9A9A)
                             else -> Color.Unspecified
                         },
-                        modifier = Modifier.width(52.dp),
+                        modifier = Modifier.widthIn(min = 52.dp), softWrap = false,
                     )
                 }
             }
@@ -516,20 +526,7 @@ private fun PredictionBar(st: WorkspaceState, c: WorkspaceController) {
 private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Modifier) {
     val clock by c.think.collectAsState()
     val k = clock ?: return
-    if (k.book) {
-        // Moves 1–5: dormant, so it's clear the timer is on and when it starts.
-        Surface(
-            shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = modifier.graphicsLayer { rotationZ = if (st.tabletop && st.topPlayerToMove) 180f else 0f },
-        ) {
-            Text(
-                "Move ${k.moveNumber} · Book phase · timer from move ${com.mrchess.core.learn.ThinkTime.BOOK_MOVES + 1}",
-                style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            )
-        }
-        return
-    }
+    if (k.book) return
     val urgent = k.urgent
     val scale by animateFloatAsState(if (urgent && !k.timeUp && k.left % 2 == 1) 1.12f else 1f, tween(150), label = "timerPulse")
     val fg = if (urgent) Color.White else Color(0xFF202020)
@@ -548,7 +545,10 @@ private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Mod
                 color = fg, trackColor = fg.copy(alpha = 0.2f),
             )
             Spacer(Modifier.width(5.dp))
-            Text(if (k.timeUp) "Move ${k.moveNumber} · Time's up" else "Move ${k.moveNumber} · ${k.left}s", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(
+                if (k.timeUp) "Move ${k.moveNumber} · Time's up" else "Move ${k.moveNumber} · ${k.left}s",
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

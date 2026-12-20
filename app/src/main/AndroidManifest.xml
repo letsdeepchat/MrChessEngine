@@ -16,6 +16,7 @@
 
     <application
         android:name=".MrChessApp"
+        android:enableOnBackInvokedCallback="true"
         android:allowBackup="true"
         android:extractNativeLibs="true"
         android:icon="@android:drawable/ic_menu_compass"

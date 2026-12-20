@@ -145,7 +145,13 @@ data class PuzzleHistory(
     val bestStreak: Int = 0,
     val resets: Map<String, Long> = emptyMap(),
     val updatedAt: Long = 0,
+    /** The puzzle on the board (unsolved), so another device or a new sign-in continues with it. */
+    val queued: String? = null,
+    val queuedAt: Long = 0,
 ) {
+    /** Remembers the puzzle now on the board. */
+    fun queue(id: String?, now: Long): PuzzleHistory = if (id == queued) this else copy(queued = id, queuedAt = now)
+
     /** Applies one rated result and returns the new history (Elo, solved set, spaced-repetition queue, record, streak). */
     fun record(p: Puzzle, solvedCleanly: Boolean, now: Long = 0, timeTakenMs: Long? = null): PuzzleHistory {
         val newElo = PuzzleRating.update(elo.toDouble(), p.rating, solvedCleanly, attempts).roundToInt()
@@ -172,6 +178,8 @@ data class PuzzleHistory(
             streak = newStreak,
             bestStreak = maxOf(bestStreak, newStreak),
             updatedAt = now,
+            queued = if (queued == p.id) null else queued,
+            queuedAt = if (queued == p.id) now else queuedAt,
         )
     }
 
@@ -215,6 +223,8 @@ data class PuzzleHistory(
         "bestStreak" to bestStreak,
         "resets" to resets,
         "updatedAt" to updatedAt,
+        "queued" to queued,
+        "queuedAt" to queuedAt,
         "records" to records.mapValues { (_, r) ->
             mapOf(
                 "s" to r.status.id, "n" to r.attempts, "at" to r.lastAttemptedAt, "solvedAt" to r.solvedAt,
@@ -250,6 +260,8 @@ data class PuzzleHistory(
                 bestStreak = m["bestStreak"].int(),
                 resets = (m["resets"] as? Map<String, Any?>).orEmpty().mapValues { it.value.long() },
                 updatedAt = m["updatedAt"].long(),
+                queued = m["queued"] as? String,
+                queuedAt = m["queuedAt"].long(),
             )
         }
 
@@ -286,6 +298,8 @@ data class PuzzleHistory(
                 bestStreak = maxOf(a.bestStreak, b.bestStreak),
                 resets = resets,
                 updatedAt = maxOf(a.updatedAt, b.updatedAt),
+                queued = (if (a.queuedAt >= b.queuedAt) a.queued else b.queued)?.takeIf { it !in solved },
+                queuedAt = maxOf(a.queuedAt, b.queuedAt),
             )
         }
     }

@@ -2,13 +2,17 @@ package com.mrchess.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,9 +69,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mrchess.app.data.AvatarPhoto
 import com.mrchess.app.data.SyncStatus
+import com.mrchess.core.profile.Countries
 import com.mrchess.core.online.ChallengeOffer
 import com.mrchess.core.online.TimeControl
 import com.mrchess.core.profile.GameStat
@@ -92,10 +99,14 @@ class ProfileActions(
     val onClose: () -> Unit,
 )
 
+private val CardPad = 16.dp
+private val Gap = 12.dp
+
 /**
- * Chess.com-style profile: header with sync status, time and mode filters, stats with a rating /
- * accuracy sparkline, move classifications (tap Brilliant to list those games), skills, social
- * (invite, challenge, friends, share history) and the paginated game history.
+ * Chess.com-style profile in the app's own theme: a hero header (avatar, names, badges, bio,
+ * sync status, Edit Profile / Share), a 2×2 stat grid, single-line filter strips, results,
+ * the rating / accuracy trend, the ten move classifications (tap one, e.g. Brilliant, to list
+ * those games and jump to the move), skills, friends & challenges and the paginated history.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -110,11 +121,15 @@ fun ProfileScreen(
     stats: ProfileStats,
     sync: SyncStatus,
     cloud: CloudUi,
-    onSaveUsername: (String) -> String?,
+    photo: AvatarPhoto,
+    editing: Boolean,
     actions: ProfileActions,
 ) {
+    if (editing) {
+        EditProfileScreen(c, username, displayName, photoUrl, social, photo, sync)
+        return
+    }
     BackHandler(onBack = actions.onClose)
-    var editBio by remember { mutableStateOf(false) }
     var challengeTarget by remember { mutableStateOf<Friend?>(null) }
     var challengeOpen by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -126,9 +141,19 @@ fun ProfileScreen(
             )
             val r = st.report
             val listed = st.listed
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item { ProfileCard(username, displayName, email, photoUrl, stats, cloud, onSaveUsername) }
-                item { HeaderExtras(social, sync, onEdit = { editBio = true }) }
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Gap, vertical = Gap),
+                verticalArrangement = Arrangement.spacedBy(Gap),
+            ) {
+                item {
+                    HeroHeader(
+                        social, username, displayName, email, photoUrl, photo, sync,
+                        onEdit = c::openEditor, onShare = { actions.share(c.invite("share")) },
+                    )
+                }
+                item { StatGrid(r, stats) }
+                item { AccountCard(cloud, email) }
                 item { FilterRows(st, c) }
                 if (st.mode == ModeFilter.PUZZLES) {
                     item { PuzzleStats(r) }
@@ -150,20 +175,19 @@ fun ProfileScreen(
                 if (st.mode != ModeFilter.PUZZLES) {
                     item {
                         Text(
-                            st.classFilter?.let { "Games with a ${it.label} move (${listed.size})" } ?: "Game history (${listed.size})",
-                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                            st.classFilter?.let { "Games with a ${it.label} move (${listed.size})" } ?: "Recent games (${listed.size})",
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp),
                         )
                     }
-                    if (listed.isEmpty() && !st.loading) item { Text("No games in this range yet.", style = MaterialTheme.typography.bodyMedium) }
+                    if (listed.isEmpty() && !st.loading) item { Text("No games in this range yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(listed.take(st.pageSize), key = { it.id }) { g -> GameRow(g, st.classFilter) { actions.openGame(g, c.plyFor(g.id)) } }
                     if (listed.size > st.pageSize) item {
-                        OutlinedButton(onClick = c::loadMore, modifier = Modifier.fillMaxWidth()) { Text("Load more (${listed.size - st.pageSize} left)") }
+                        OutlinedButton(onClick = c::loadMore, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Load more (${listed.size - st.pageSize} left)") }
                     }
                 }
             }
         }
     }
-    if (editBio) BioDialog(social, onDismiss = { editBio = false }, onSave = { b, co -> c.setBio(b, co); editBio = false })
     if (challengeOpen) ChallengeDialog(
         st, social, c, challengeTarget,
         onDismiss = { challengeOpen = false },
@@ -182,68 +206,174 @@ fun ProfileScreen(
 }
 
 private fun date(ms: Long) = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HeaderExtras(social: SocialState, sync: SyncStatus, onEdit: () -> Unit) {
-    Column {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val (label, color) = when (sync) {
-                is SyncStatus.Synced -> "☁ Synced" to Color(0xFF81B64C)
-                is SyncStatus.Syncing -> "⟳ Syncing…" to Color(0xFF5C8BB0)
-                is SyncStatus.OfflineQueue -> "⏸ Offline queue (${sync.pending})" to Color(0xFFE58F2A)
-                is SyncStatus.Failed -> "⚠ Sync failed" to Color(0xFFCA3431)
-                SyncStatus.SignedOut -> "📱 On this phone" to Color(0xFF9E9E9E)
-            }
-            Pill(label, color)
-            if (social.joinedAt > 0) Pill("Joined ${date(social.joinedAt)}", MaterialTheme.colorScheme.secondary)
-            if (social.country.isNotBlank()) Pill("🌍 ${social.country}", MaterialTheme.colorScheme.secondary)
-            Pill("${social.friends.size} friends", MaterialTheme.colorScheme.secondary)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(social.bio.ifBlank { "Add a short bio and your country" }, style = MaterialTheme.typography.bodySmall,
-                color = if (social.bio.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-            IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, "Edit bio") }
-        }
-    }
-}
+private fun monthYear(ms: Long) = java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.getDefault()).format(Date(ms))
 
 @Composable
-private fun Pill(text: String, color: Color) {
-    Surface(color = color.copy(alpha = 0.16f), shape = RoundedCornerShape(50)) {
-        Text(text, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-    }
-}
-
-@Composable
-private fun FilterRows(st: ProfileUiState, c: ProfileController) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TimeRange.entries.forEach { t -> FilterChip(selected = st.range == t, onClick = { c.setRange(t) }, label = { Text(t.label) }) }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ModeFilter.entries.forEach { m -> FilterChip(selected = st.mode == m, onClick = { c.setMode(m) }, label = { Text(m.label) }) }
-        }
-    }
-}
-
-@Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+private fun SectionCard(title: String?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = RoundedCornerShape(16.dp), modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(CardPad), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            title?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
             content()
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StatTile(label: String, value: String, modifier: Modifier) {
-    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(10.dp), modifier = modifier) {
-        Column(Modifier.padding(vertical = 8.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+private fun HeroHeader(
+    social: SocialState, username: String, accountName: String?, email: String?, googlePhoto: String?, photo: AvatarPhoto, sync: SyncStatus,
+    onEdit: () -> Unit, onShare: () -> Unit,
+) {
+    val d = social.details
+    val name = d.displayName.ifBlank { accountName ?: "@$username" }
+    val age = d.age(java.time.LocalDate.now())?.takeIf { d.showAge }
+    SectionCard(null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.clickable(onClick = onEdit)) {
+                ProfileAvatar(d, photo, googlePhoto, name, 88.dp, Modifier.border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary), CircleShape))
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.BottomEnd).size(28.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Edit, "Edit profile", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary) }
+                }
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("@$username", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    Countries.label(d.country).takeIf { it.isNotBlank() }?.let { MiniBadge(it) }
+                    age?.let { MiniBadge("Age $it") }
+                    if (social.joinedAt > 0) MiniBadge("Joined ${monthYear(social.joinedAt)}")
+                }
+            }
         }
+        if (d.bio.isNotBlank()) Text(d.bio, style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            SyncPill(sync, email != null)
+            Pill("${social.friends.size} friends", MaterialTheme.colorScheme.secondary)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onEdit, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                Icon(Icons.Filled.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Edit Profile", maxLines = 1)
+            }
+            OutlinedButton(onClick = onShare, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                Icon(Icons.Filled.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Share / Invite", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniBadge(text: String) {
+    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(6.dp)) {
+        Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), maxLines = 1)
+    }
+}
+
+@Composable
+private fun SyncPill(sync: SyncStatus, signedIn: Boolean) {
+    val (label, color) = when (sync) {
+        is SyncStatus.Synced -> "☁ Synced" to Color(0xFF81B64C)
+        is SyncStatus.Syncing -> "⟳ Syncing…" to Color(0xFF5C8BB0)
+        is SyncStatus.OfflineQueue -> "⏸ Offline queue (${sync.pending})" to Color(0xFFE58F2A)
+        is SyncStatus.Failed -> "⚠ Sync paused" to Color(0xFFCA3431)
+        SyncStatus.SignedOut -> (if (signedIn) "☁ Connecting…" else "📱 On this phone") to Color(0xFF9E9E9E)
+    }
+    Pill(label, color)
+}
+
+@Composable
+private fun Pill(text: String, color: Color) {
+    Surface(color = color.copy(alpha = 0.16f), shape = RoundedCornerShape(50)) {
+        Text(text, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+    }
+}
+
+/** Four equal-height tiles: rating, win rate, accuracy, puzzles. */
+@Composable
+private fun StatGrid(r: ProfileReport, stats: ProfileStats) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GridTile("Online rating", stats.onlineRating.toString(), "${stats.gamesPlayed} games saved", Modifier.weight(1f))
+            GridTile("Win rate", if (r.decided == 0) "–" else "%.0f%%".format(r.pct(r.wins)), "${r.wins}W · ${r.draws}D · ${r.losses}L", Modifier.weight(1f)) {
+                if (r.decided > 0) WldBar(r, Modifier.padding(top = 6.dp))
+            }
+        }
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GridTile("Avg accuracy", pct(r.averageAccuracy), r.averageMovePoints?.let { "%+.1f pts / game".format(it) } ?: "Analyse games in Review", Modifier.weight(1f))
+            GridTile("Puzzles", "${stats.puzzleRating}${if (stats.puzzleProvisional) "?" else ""}", "${r.puzzles.solved} solved · streak ${r.puzzles.streak}", Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun GridTile(label: String, value: String, caption: String, modifier: Modifier, extra: @Composable () -> Unit = {}) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = RoundedCornerShape(16.dp), modifier = modifier.fillMaxHeight(),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            extra()
+        }
+    }
+}
+
+@Composable
+private fun WldBar(r: ProfileReport, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))) {
+        if (r.wins > 0) Box(Modifier.weight(r.wins.toFloat()).fillMaxHeight().background(WinColor))
+        if (r.draws > 0) Box(Modifier.weight(r.draws.toFloat()).fillMaxHeight().background(DrawColor))
+        if (r.losses > 0) Box(Modifier.weight(r.losses.toFloat()).fillMaxHeight().background(LossColor))
+    }
+}
+
+private val WinColor = Color(0xFF81B64C)
+private val LossColor = Color(0xFFCA3431)
+private val DrawColor = Color(0xFF9E9E9E)
+
+@Composable
+private fun AccountCard(cloud: CloudUi, email: String?) {
+    when {
+        !cloud.available -> Unit
+        cloud.account == null -> SectionCard(null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Sign in to back up games, puzzles, Learn and your profile.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                FilledTonalButton(onClick = cloud.onSignIn) { Text("Sign in") }
+            }
+        }
+        else -> SectionCard(null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(email ?: cloud.account, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                TextButton(onClick = cloud.onSync) { Text("Sync now") }
+                TextButton(onClick = cloud.onSignOut) { Text("Sign out") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterRows(st: ProfileUiState, c: ProfileController) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TimeRange.entries.forEach { t -> FilterChip(selected = st.range == t, onClick = { c.setRange(t) }, label = { Text(t.label, maxLines = 1, softWrap = false) }) }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModeFilter.entries.forEach { m -> FilterChip(selected = st.mode == m, onClick = { c.setMode(m) }, label = { Text(m.label, maxLines = 1, softWrap = false) }) }
+        }
+    }
+}
+
+@Composable
+private fun StatLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -251,32 +381,31 @@ private fun pct(v: Double?) = v?.let { "%.1f%%".format(it) } ?: "–"
 
 @Composable
 private fun ResultStats(r: ProfileReport, loading: Boolean) {
-    SectionCard("Stats") {
+    SectionCard("Results") {
         if (loading && r.played == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            StatTile("Games", r.played.toString(), Modifier.weight(1f))
-            StatTile("Wins", r.wins.toString(), Modifier.weight(1f))
-            StatTile("Losses", r.losses.toString(), Modifier.weight(1f))
-            StatTile("Draws", r.draws.toString(), Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ResultTile("Wins", r.wins, WinColor, Modifier.weight(1f))
+            ResultTile("Draws", r.draws, DrawColor, Modifier.weight(1f))
+            ResultTile("Losses", r.losses, LossColor, Modifier.weight(1f))
         }
-        if (r.decided > 0) Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))) {
-            if (r.wins > 0) Box(Modifier.weight(r.wins.toFloat()).fillMaxSize().background(Color(0xFF81B64C)))
-            if (r.draws > 0) Box(Modifier.weight(r.draws.toFloat()).fillMaxSize().background(Color(0xFF9E9E9E)))
-            if (r.losses > 0) Box(Modifier.weight(r.losses.toFloat()).fillMaxSize().background(Color(0xFFCA3431)))
+        if (r.decided > 0) WldBar(r)
+        HorizontalDivider()
+        StatLine("Games", r.played.toString())
+        StatLine("Win streak", "${r.currentWinStreak} (best ${r.bestWinStreak})")
+        StatLine("Avg move points", r.averageMovePoints?.let { "%+.1f".format(it) } ?: "–")
+        StatLine("Prediction accuracy", r.predictionAccuracy?.let { "${pct(it)} · +${r.predictionBonus} bonus" } ?: "–")
+        r.bestWin?.let { g -> StatLine("🏆 Best win", "${g.opponent}${g.opponentRating?.let { " ($it)" } ?: ""}") }
+        r.rating?.let { StatLine("Online rating", it.toString()) }
+    }
+}
+
+@Composable
+private fun ResultTile(label: String, n: Int, color: Color, modifier: Modifier) {
+    Surface(color = color.copy(alpha = 0.14f), shape = RoundedCornerShape(12.dp), modifier = modifier) {
+        Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(n.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = color)
+            Text(label, style = MaterialTheme.typography.labelMedium)
         }
-        if (r.decided > 0) Text("Won ${"%.0f".format(r.pct(r.wins))}% · Drew ${"%.0f".format(r.pct(r.draws))}% · Lost ${"%.0f".format(r.pct(r.losses))}%", style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            StatTile("Win streak", "${r.currentWinStreak} (best ${r.bestWinStreak})", Modifier.weight(1f))
-            StatTile("Avg accuracy", pct(r.averageAccuracy), Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            StatTile("Avg move points", r.averageMovePoints?.let { "%+.1f".format(it) } ?: "–", Modifier.weight(1f))
-            StatTile("Predictions", r.predictionAccuracy?.let { "${pct(it)} (+${r.predictionBonus})" } ?: "–", Modifier.weight(1f))
-        }
-        r.bestWin?.let { g ->
-            Text("🏆 Best win: ${g.opponent}${g.opponentRating?.let { " ($it)" } ?: ""} · ${date(g.timestamp)}", style = MaterialTheme.typography.bodyMedium)
-        }
-        r.rating?.let { Text("Online rating: $it", style = MaterialTheme.typography.bodySmall) }
     }
 }
 
@@ -284,34 +413,51 @@ private fun ResultStats(r: ProfileReport, loading: Boolean) {
 private fun PuzzleStats(r: ProfileReport) {
     val p = r.puzzles
     SectionCard("Puzzles") {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            StatTile("Rating", p.rating.toString(), Modifier.weight(1f))
-            StatTile("Solved", p.solved.toString(), Modifier.weight(1f))
-            StatTile("Failed", p.failed.toString(), Modifier.weight(1f))
-            StatTile("Accuracy", pct(p.accuracy), Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ResultTile("Solved", p.solved, WinColor, Modifier.weight(1f))
+            ResultTile("Failed", p.failed, LossColor, Modifier.weight(1f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            StatTile("Streak", "${p.streak} (best ${p.bestStreak})", Modifier.weight(1f))
-            StatTile("Avg time", p.averageTimeMs?.let { "%.0fs".format(it / 1000.0) } ?: "–", Modifier.weight(1f))
-        }
+        StatLine("Rating", p.rating.toString())
+        StatLine("Accuracy", pct(p.accuracy))
+        StatLine("Streak", "${p.streak} (best ${p.bestStreak})")
+        StatLine("Average time", p.averageTimeMs?.let { "%.0f s".format(it / 1000.0) } ?: "–")
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** All ten classifications with counts and shares; tap one to list the games that have it. */
 @Composable
 private fun Classifications(r: ProfileReport, selected: MoveQuality?, onSelect: (MoveQuality?) -> Unit) {
-    SectionCard("Move classifications") {
-        if (r.classCounts.isEmpty()) Text("Analyse games in Review to see your Brilliant, Best and Blunder moves here.", style = MaterialTheme.typography.bodySmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            MoveQuality.entries.filter { (r.classCounts[it] ?: 0) > 0 }.forEach { q ->
-                FilterChip(
-                    selected = selected == q, onClick = { onSelect(q) },
-                    label = { Text("${q.symbol} ${q.label} ${r.classCounts[q]}") },
-                    leadingIcon = { Box(Modifier.size(10.dp).background(Color(q.color), CircleShape)) },
-                )
+    val tiers = MoveQuality.entries.filter { it != MoveQuality.FORCED }
+    val total = tiers.sumOf { r.classCounts[it] ?: 0 }.coerceAtLeast(1)
+    SectionCard("Move quality") {
+        if (r.classCounts.isEmpty()) Text("Analyse games in Review to see your Brilliant, Best and Blunder moves here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        tiers.forEach { q ->
+            val n = r.classCounts[q] ?: 0
+            val on = selected == q
+            val highlight = q == MoveQuality.BRILLIANT && n > 0
+            Surface(
+                onClick = { if (n > 0) onSelect(q) },
+                color = when { on -> Color(q.color).copy(alpha = 0.28f); highlight -> Color(q.color).copy(alpha = 0.14f); else -> Color.Transparent },
+                shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(26.dp).background(Color(q.color), CircleShape), contentAlignment = Alignment.Center) {
+                        Text(q.symbol, color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(q.label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (highlight || on) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.width(92.dp), maxLines = 1)
+                    Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surface)) {
+                        Box(Modifier.fillMaxWidth(n.toFloat() / total).fillMaxHeight().background(Color(q.color)))
+                    }
+                    Text(n.toString(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(40.dp))
+                    Text("%.0f%%".format(n * 100.0 / total), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.width(40.dp))
+                }
             }
         }
-        if (selected != null) Text("Tap a game below to jump to its ${selected.label} move.", style = MaterialTheme.typography.bodySmall)
+        if (selected != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Showing games with a ${selected.label} move. Tap a game to jump to it.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onSelect(selected) }) { Text("Clear") }
+        }
     }
 }
 
@@ -333,11 +479,11 @@ private fun TrendCard(label: String, values: List<Double>) {
                 val last = values.last()
                 drawCircle(line, 4.dp.toPx(), Offset(size.width, (size.height - ((last - min) / span * size.height)).toFloat()))
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(12.dp))
             Column(horizontalAlignment = Alignment.End) {
-                Text("%.0f".format(values.last()), fontWeight = FontWeight.Bold)
-                Text("%+.0f".format(values.last() - values.first()), style = MaterialTheme.typography.labelSmall,
-                    color = if (values.last() >= values.first()) Color(0xFF81B64C) else Color(0xFFCA3431))
+                Text("%.0f".format(values.last()), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("%+.0f".format(values.last() - values.first()), style = MaterialTheme.typography.labelMedium,
+                    color = if (values.last() >= values.first()) WinColor else LossColor)
             }
         }
     }
@@ -347,12 +493,12 @@ private fun TrendCard(label: String, values: List<Double>) {
 private fun SkillsCard(r: ProfileReport) {
     SectionCard("Skills") {
         r.skills.forEach { s ->
-            Column {
-                Row {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(s.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Text(s.score?.let { "%.0f".format(it) } ?: "–", fontWeight = FontWeight.Bold)
                 }
-                LinearProgressIndicator(progress = { ((s.score ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp))
+                LinearProgressIndicator(progress = { ((s.score ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)))
                 Text(s.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -441,51 +587,46 @@ private fun IncomingChallenge(o: ChallengeOffer, onAccept: () -> Unit, onDecline
     }
 }
 
+/** A game card: result stripe on the left, opponent and opening, accuracy and points on the right. */
 @Composable
 private fun GameRow(g: GameStat, q: MoveQuality?, onClick: () -> Unit) {
     val (badge, color) = when (g.outcome) {
-        Outcome.WIN -> "W" to Color(0xFF81B64C)
-        Outcome.LOSS -> "L" to Color(0xFFCA3431)
-        Outcome.DRAW -> "D" to Color(0xFF9E9E9E)
+        Outcome.WIN -> "Win" to WinColor
+        Outcome.LOSS -> "Loss" to LossColor
+        Outcome.DRAW -> "Draw" to DrawColor
         null -> "–" to Color(0xFF5C8BB0)
     }
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(32.dp).background(color, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                Text(badge, color = Color.White, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("vs ${g.opponent}${g.opponentRating?.let { " ($it)" } ?: ""}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(g.category.label, g.eco?.let { e -> "$e ${g.openingName.orEmpty()}".trim() }, date(g.timestamp)).joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val badges = g.badges()
-                if (badges.isNotEmpty()) Text(badges.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                g.userAccuracy?.let { Text("%.1f%%".format(it), fontWeight = FontWeight.Bold) }
-                if (q != null) Text("${q.symbol} jump", style = MaterialTheme.typography.labelSmall, color = Color(q.color))
+    Card(
+        onClick = onClick, shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(Modifier.width(5.dp).fillMaxHeight().background(color))
+            Row(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("vs ${g.opponent}${g.opponentRating?.let { " ($it)" } ?: ""}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        g.eco?.let { e ->
+                            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(4.dp)) {
+                                Text(e, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(g.openingName ?: "", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text("$badge · ${g.category.label} · ${date(g.timestamp)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    val badges = g.badges()
+                    if (badges.isNotEmpty()) Text(badges.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(g.userAccuracy?.let { "%.1f%%".format(it) } ?: "–", fontWeight = FontWeight.Bold)
+                    g.userSide?.let { s -> Text(com.mrchess.core.review.MovePoints.signed(g.pointsOf(s)) + " pts", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    if (q != null) Text("${q.symbol} jump", style = MaterialTheme.typography.labelSmall, color = Color(q.color), fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
-}
-
-@Composable
-private fun BioDialog(social: SocialState, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
-    var bio by remember { mutableStateOf(social.bio) }
-    var country by remember { mutableStateOf(social.country) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("About you") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(bio, { bio = it.take(160) }, label = { Text("Bio (optional)") }, maxLines = 3)
-                OutlinedTextField(country, { country = it.take(40) }, label = { Text("Country (optional)") }, singleLine = true)
-            }
-        },
-        confirmButton = { Button(onClick = { onSave(bio.trim(), country.trim()) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }
 
 @Composable

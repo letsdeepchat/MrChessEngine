@@ -4,7 +4,12 @@ import android.content.Context
 import com.mrchess.app.data.Connectivity
 import com.mrchess.app.data.GameRecordEntity
 import com.mrchess.app.data.JsonMaps
+import com.mrchess.app.data.AvatarImages
+import com.mrchess.app.data.AvatarPhoto
 import com.mrchess.app.data.ProgressStore
+import com.mrchess.core.profile.Age
+import com.mrchess.core.profile.Avatars
+import com.mrchess.core.profile.ProfileDetails
 import com.mrchess.core.online.ChallengeOffer
 import com.mrchess.core.online.OnlinePlay
 import com.mrchess.core.online.PublicProfile
@@ -68,6 +73,25 @@ data class ProfileUiState(
     companion object { const val PAGE = 20 }
 }
 
+/** The Edit Profile form. [photo] holds a newly picked, compressed photo until it is saved. */
+data class ProfileEdit(
+    val username: String,
+    val displayName: String,
+    val bio: String,
+    val country: String,
+    val birthDate: String,
+    val showAge: Boolean,
+    val avatar: String,
+    val photo: ByteArray? = null,
+)
+
+sealed interface UsernameCheck {
+    data object Idle : UsernameCheck
+    data object Checking : UsernameCheck
+    data class Ok(val message: String) : UsernameCheck
+    data class Error(val message: String) : UsernameCheck
+}
+
 /** A share sheet the screen should open. */
 data class ShareIntent(val subject: String, val text: String)
 
@@ -88,6 +112,8 @@ class ProfileController(
     private val username: StateFlow<String>,
     /** Hosts a private room: switch to Play Online and wait for the friend. */
     private val hostRoom: (code: String, tc: TimeControl, color: String?, rated: Boolean) -> Unit,
+    /** Stores a new @username on the phone and schedules its cloud backup. */
+    private val saveUsername: (String) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(ProfileUiState())
     val state: StateFlow<ProfileUiState> = _state
@@ -146,9 +172,78 @@ class ProfileController(
         return s
     }
 
-    // ------------------------------------------------------------------ social
+    // ------------------------------------------------------------------ edit profile
 
-    fun setBio(bio: String, country: String) = store.updateSocial { it.copy(bio = bio.take(160), country = country.take(40), updatedAt = System.currentTimeMillis()) }
+    val avatar: StateFlow<AvatarPhoto> get() = store.avatar
+    private val _editing = MutableStateFlow(false)
+    /** The Edit Profile screen is open. */
+    val editing: StateFlow<Boolean> = _editing
+    fun openEditor() { _editing.value = true }
+    fun closeEditor() { _editing.value = false }
+
+    /** Compresses a picked photo for the avatar (background thread, timeout). */
+    suspend fun preparePhoto(uri: android.net.Uri): Result<ByteArray> = AvatarImages.prepare(context, uri)
+
+    /**
+     * Format first, then (signed in and online) whether someone else already holds the name.
+     * Offline the name is accepted and claimed on the next sync.
+     */
+    suspend fun checkUsername(raw: String): UsernameCheck {
+        val name = Profile.sanitize(raw) ?: return UsernameCheck.Error("Use 3–20 letters, digits or underscores.")
+        if (name.equals(username.value, ignoreCase = true)) return UsernameCheck.Ok("This is your username.")
+        if (!online.available || account.value == null) return UsernameCheck.Ok("Looks good.")
+        if (!Connectivity.isOnline(context)) return UsernameCheck.Ok("Offline: it will be checked when you're back online.")
+        val r = withTimeoutOrNull(8_000) { online.usernameAvailable(name) }
+        return when (r?.getOrNull()) {
+            true -> UsernameCheck.Ok("@$name is available.")
+            false -> UsernameCheck.Error("@$name is already taken.")
+            null -> UsernameCheck.Ok("Couldn't check right now; it will be checked when saved.")
+        }
+    }
+
+    /** Saves the Edit Profile form; [onDone] gets null on success or the message to show. */
+    fun save(edit: ProfileEdit, onDone: (String?) -> Unit) {
+        scope.launch {
+            val name = Profile.sanitize(edit.username) ?: return@launch onDone("Use 3–20 letters, digits or underscores.")
+            edit.birthDate.takeIf { it.isNotBlank() }?.let { d ->
+                val birth = Age.parse(d) ?: return@launch onDone("Pick a valid date of birth.")
+                Age.validate(birth, java.time.LocalDate.now())?.let { return@launch onDone(it) }
+            }
+            if (!name.equals(username.value, ignoreCase = false)) {
+                if (online.available && account.value != null && Connectivity.isOnline(context)) {
+                    val r = withTimeoutOrNull(10_000) { online.claimUsername(name, onlineRating.value) }
+                    val msg = r?.exceptionOrNull()?.message.orEmpty()
+                    if (msg.contains("taken", ignoreCase = true)) return@launch onDone("@$name is already taken.")
+                }
+                saveUsername(name)
+            }
+            val now = System.currentTimeMillis()
+            withContext(Dispatchers.IO) {
+                when {
+                    edit.photo != null -> store.saveAvatar(edit.photo, now)
+                    edit.avatar != Avatars.PHOTO && store.avatar.value.bytes != null -> store.saveAvatar(null, now)
+                }
+            }
+            store.updateSocial {
+                it.copy(
+                    details = ProfileDetails(
+                        displayName = edit.displayName.trim().take(ProfileDetails.NAME_MAX),
+                        bio = edit.bio.trim().take(ProfileDetails.BIO_MAX),
+                        country = edit.country,
+                        birthDate = edit.birthDate,
+                        showAge = edit.showAge && edit.birthDate.isNotBlank(),
+                        avatar = edit.avatar,
+                        updatedAt = now,
+                    ),
+                    updatedAt = now,
+                )
+            }
+            _editing.value = false
+            onDone(null)
+        }
+    }
+
+    // ------------------------------------------------------------------ social
 
     /** The invite text with the download link and the player's referral link. */
     fun invite(channel: String): ShareIntent {

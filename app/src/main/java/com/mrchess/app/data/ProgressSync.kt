@@ -123,13 +123,20 @@ class ProgressSync(
         _status.value = if (store.dirty.value.isEmpty()) SyncStatus.Synced else SyncStatus.OfflineQueue(store.dirty.value.size)
     }
 
-    private fun mergeRemote(doc: String, remote: Map<String, Any?>) {
+    private suspend fun mergeRemote(doc: String, remote: Map<String, Any?>) {
         when (doc) {
             ProgressStore.DOC_PUZZLES -> PuzzleHistory.fromMap(remote)?.let(::mergeRemotePuzzles)
             ProgressStore.DOC_LEARN -> {
                 val local = store.learn.value
                 val merged = LearnProgress.merge(local, LearnProgress.fromMap(remote))
                 store.saveLearn(merged, markDirty = merged != LearnProgress.fromMap(remote))
+            }
+            ProgressStore.DOC_AVATAR -> {
+                val at = (remote["updatedAt"] as? Number)?.toLong() ?: 0L
+                if (at > store.avatar.value.updatedAt) {
+                    val bytes = (remote["data"] as? String)?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.saveAvatar(bytes, at, markDirty = false) }
+                }
             }
             ProgressStore.DOC_SOCIAL -> {
                 val r = SocialState.fromMap(remote)

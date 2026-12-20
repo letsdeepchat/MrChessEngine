@@ -49,7 +49,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mrchess.app.data.AvatarImages
+import com.mrchess.app.data.AvatarPhoto
 import com.mrchess.app.data.GameRecordEntity
+import com.mrchess.core.profile.Avatars
+import com.mrchess.core.profile.ProfileDetails
 import com.mrchess.core.puzzle.PuzzleHistory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -136,19 +140,23 @@ fun ProfileCard(
     onSaveUsername: (String) -> String?,
     /** Review tab: opens the full profile (stats, history, friends). */
     onOpenProfile: (() -> Unit)? = null,
+    details: ProfileDetails = ProfileDetails(),
+    photo: AvatarPhoto? = null,
+    /** Opens Edit Profile; null keeps the old username-only dialog. */
+    onEdit: (() -> Unit)? = null,
 ) {
     var editing by remember { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(photoUrl, displayName ?: username, 56.dp)
+                ProfileAvatar(details, photo, photoUrl, details.displayName.ifBlank { displayName ?: username }, 56.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("@$username", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        IconButton(onClick = { editing = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.Edit, "Edit username", Modifier.size(18.dp)) }
+                        IconButton(onClick = { onEdit?.invoke() ?: run { editing = true } }, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.Edit, "Edit profile", Modifier.size(18.dp)) }
                     }
-                    Text(displayName ?: if (email == null) "Guest" else "Signed in", style = MaterialTheme.typography.bodyMedium)
+                    Text(details.displayName.ifBlank { displayName ?: if (email == null) "Guest" else "Signed in" }, style = MaterialTheme.typography.bodyMedium)
                     email?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }
@@ -206,6 +214,45 @@ private fun UsernameDialog(current: String, onDismiss: () -> Unit, onSave: (Stri
         confirmButton = { Button(onClick = { error = onSave(text) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/**
+ * The player's avatar: their own photo, else a chosen preset, else (by default) the Google
+ * photo, else the initials badge. The photo bytes are decoded off the main thread.
+ */
+@Composable
+fun ProfileAvatar(details: ProfileDetails, photo: AvatarPhoto?, googleUrl: String?, name: String, size: Dp, modifier: Modifier = Modifier) {
+    val preset = Avatars.preset(details.avatar)
+    val bytes = photo?.bytes?.takeIf { details.avatar == Avatars.PHOTO || details.avatar.isBlank() }
+    val at = photo?.updatedAt ?: 0L
+    when {
+        bytes != null -> {
+            var bmp by remember(at, bytes.size) { mutableStateOf<ImageBitmap?>(null) }
+            LaunchedEffect(at, bytes.size) { bmp = withContext(Dispatchers.Default) { AvatarImages.decode(bytes)?.asImageBitmap() } }
+            val b = bmp
+            if (b != null) Image(b, null, modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
+            else Monogram(name, size, modifier)
+        }
+        preset != null -> PresetAvatar(preset, size, modifier)
+        details.avatar == Avatars.INITIALS -> Monogram(name, size, modifier)
+        else -> Box(modifier) { Avatar(googleUrl, name, size) }
+    }
+}
+
+@Composable
+fun PresetAvatar(p: Avatars.Preset, size: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(size).background(Color(p.color), CircleShape), contentAlignment = Alignment.Center) {
+        Text(p.symbol, color = Color.White, fontSize = (size.value * 0.55f).sp)
+    }
+}
+
+@Composable
+fun Monogram(name: String, size: Dp, modifier: Modifier = Modifier) {
+    val palette = listOf(0xFF81B64C, 0xFF5C8BB0, 0xFFE58F2A, 0xFF1BACA6, 0xFFA88865, 0xFFCA3431)
+    val color = Color(palette[(name.hashCode() and 0x7fffffff) % palette.size])
+    Box(modifier.size(size).background(color, CircleShape), contentAlignment = Alignment.Center) {
+        Text(name.trim().removePrefix("@").firstOrNull()?.uppercase() ?: "?", color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
+    }
 }
 
 /** Google profile photo when there is one, else a coloured monogram. */
