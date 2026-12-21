@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome layer for Android 13+ themed icons: the knight and its pedestal. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M40,74 L68,74 C68,64 64.5,58 62,52 C66,52.5 71.5,54 74,50 C75.5,47 72.5,42 66.5,38 L60.5,34 L58.5,27.5 L54,32.5 C46,34 40.5,41 38.5,51 C37,59 40,66 40,74 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M35,76 L73,76 Q75,76 75,78 L75,80 Q75,82 73,82 L35,82 Q33,82 33,80 L33,78 Q33,76 35,76 Z" />
+</vector>
