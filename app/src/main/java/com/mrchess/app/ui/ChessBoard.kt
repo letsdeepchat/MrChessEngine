@@ -1,8 +1,8 @@
 package com.mrchess.app.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -37,6 +37,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
+import com.mrchess.app.ui.theme.MrTokens
 import com.mrchess.core.review.MoveQuality
 import com.mrchess.core.rules.Move
 import com.mrchess.core.rules.Piece
@@ -46,26 +47,26 @@ import com.mrchess.core.rules.Side
 import com.mrchess.core.rules.Sq
 import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.PI
 import kotlin.math.floor
 import kotlin.math.sin
 
-private val CheckTint = Color(0xAAE04040)
-private val ArrowColor = Color(0xCC1E88E5)
-private val AltArrowColor = Color(0x99FB8C00)
-private val TargetDot = Color(0x55000000)
-private val HoverRing = Color(0xCCFFFFFF)
-private val WhiteFill = Color.White
-private val WhiteOutline = Color(0xFF202020)
-private val BlackFill = Color(0xFF202020)
-private val BlackOutline = Color(0xFF9E9E9E)
-private const val SLIDE_MS = 160
+// Board overlays: warm accents only (no blue), see MrTokens.
+private val CheckTint = MrTokens.SemanticCrimson.copy(alpha = 0.67f)
+private val ArrowColor = MrTokens.SemanticEmerald.copy(alpha = 0.85f)
+private val AltArrowColor = MrTokens.AccentGold.copy(alpha = 0.65f)
+private val TargetDot = MrTokens.BgCanvas.copy(alpha = 0.33f)
+private val HoverRing = MrTokens.TextPrimary.copy(alpha = 0.8f)
+/** Calm "not a legal move" feedback: a soft crimson square that fades out. Nothing moves. */
+private val InvalidFlash = MrTokens.SemanticCrimson.copy(alpha = 0.45f)
+private const val INVALID_FLASH_MS = 320
+private val WhiteFill = MrTokens.PieceWhiteFill
+private val WhiteOutline = MrTokens.PieceWhiteOutline
+private val BlackFill = MrTokens.PieceBlackFill
+private val BlackOutline = MrTokens.PieceBlackOutline
+/** The move just played glides from its source square to its target square (ease-out). */
+private const val SLIDE_MS = 180
 /** Soft drop shadow under every piece, offset down-right, for depth. */
-private val PieceShadow = Color(0x59000000)
-/** The landing "settle": a short, damped side-to-side shake of the piece that just moved. */
-private const val SHAKE_MS = 260
-private const val SHAKE_CYCLES = 2f
-private const val SHAKE_AMPLITUDE = 0.045f
+private val PieceShadow = MrTokens.PieceShadow
 
 /** A piece sliding from one square to another (the move just played), plus what it captured. */
 private class Slide(
@@ -84,7 +85,7 @@ private class BoardMemory {
 private class Drag(val from: Int, val piece: Piece, val at: Offset)
 
 /** The board's inputs as the gesture handler should see them right now. */
-private class BoardInput(val position: Position, val flipped: Boolean, val selected: Int?, val onTap: ((Int) -> Unit)?)
+private class BoardInput(val position: Position, val flipped: Boolean, val selected: Int?, val onTap: ((Int) -> Unit)?, val targets: Set<Int>)
 
 /** If [after] is [before] with [m] played, the pieces that should slide; otherwise null (jumps, navigation). */
 private fun slideFor(before: Position, after: Position, m: Move): Slide? {
@@ -141,30 +142,37 @@ fun ChessBoard(
     val density = LocalDensity.current
     val memory = remember { BoardMemory() }
 
-    // Slide the move just played (computed during composition so the very first frame is right),
-    // then give the landed piece a small shake. Jumps (navigation, a new game) neither slide nor shake.
-    val landing = remember(position) {
+    // Slide the move just played (computed during composition so the very first frame is right).
+    // Jumps (navigation, a new game) do not slide. Nothing on the board ever shakes or bounces:
+    // the frame, the squares and the landed piece stay perfectly still.
+    val slide: Slide? = remember(position) {
         val before = memory.shown
         memory.shown = position
         val dropped = memory.dropped
         memory.dropped = Sq.NONE
         when {
-            before == null || lastMove == null -> null to Sq.NONE
-            dropped == lastMove.to -> null to (if (position[lastMove.to] != null) lastMove.to else Sq.NONE)
-            else -> slideFor(before, position, lastMove).let { sl -> sl to (sl?.to ?: Sq.NONE) }
+            before == null || lastMove == null -> null
+            dropped == lastMove.to -> null // dropped by drag: already where the finger left it
+            else -> slideFor(before, position, lastMove)
         }
     }
-    val slide = landing.first
-    val landedSq = landing.second
-    val progress = remember(position) { Animatable(if (slide != null) 0f else 1f) }
-    val shake = remember(position) { Animatable(if (landedSq != Sq.NONE) 0f else 1f) }
-    LaunchedEffect(progress, shake) {
-        if (progress.value < 1f) progress.animateTo(1f, tween(SLIDE_MS, easing = FastOutSlowInEasing))
-        if (shake.value < 1f) shake.animateTo(1f, tween(SHAKE_MS, easing = LinearEasing))
+    val reducedMotion = rememberReducedMotion()
+    val progress = remember(position) { Animatable(if (slide != null && !reducedMotion) 0f else 1f) }
+    LaunchedEffect(progress) {
+        if (progress.value < 1f) progress.animateTo(1f, tween(SLIDE_MS, easing = LinearOutSlowInEasing))
+    }
+    // Illegal target tapped: a calm fading tint on that square (no displacement).
+    var invalidSq by remember { mutableStateOf(Sq.NONE) }
+    val invalidAlpha = remember { Animatable(0f) }
+    var invalidNonce by remember { mutableStateOf(0) }
+    LaunchedEffect(invalidNonce) {
+        if (invalidNonce == 0) return@LaunchedEffect
+        invalidAlpha.snapTo(1f)
+        invalidAlpha.animateTo(0f, tween(INVALID_FLASH_MS, easing = LinearEasing))
     }
 
     var drag by remember { mutableStateOf<Drag?>(null) }
-    val input = rememberUpdatedState(BoardInput(position, flipped, selected, onTap))
+    val input = rememberUpdatedState(BoardInput(position, flipped, selected, onTap, targets))
 
     BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(1f)) {
         val cellPx = with(density) { maxWidth.toPx() } / 8f
@@ -178,7 +186,7 @@ fun ChessBoard(
             (0..7).map { measurer.measure("${'1' + it}", style) } + (0..7).map { measurer.measure("${'a' + it}", style) }
         }
         val badgeTexts: List<TextLayoutResult> = remember(badges.map { it.second }, cellPx, measurer) {
-            val style = TextStyle(color = Color.White, fontWeight = FontWeight.Bold, fontSize = with(density) { (cellPx * 0.2f).toSp() })
+            val style = TextStyle(color = MrTokens.OnAccentDark, fontWeight = FontWeight.Bold, fontSize = with(density) { (cellPx * 0.2f).toSp() })
             badges.map { b -> measurer.measure(b.second.symbol, style) }
         }
         val outlineStroke = remember { Stroke(width = 4f) }
@@ -213,7 +221,15 @@ fun ChessBoard(
                                 val to = squareAt(ch.position)
                                 drag = null
                                 if (to != null && to != start) { memory.dropped = to; tap(to) }
-                            } else if (!selectedOnDown) tap(start)
+                            } else if (!selectedOnDown) {
+                                // A piece is selected and this square is neither a legal target nor
+                                // one of the mover's pieces: flash it softly before clearing.
+                                val sel = now.selected
+                                if (sel != null && start != sel && start !in now.targets && pos[start]?.side != pos.sideToMove) {
+                                    invalidSq = start; invalidNonce++
+                                }
+                                tap(start)
+                            }
                             ch.consume()
                             break
                         }
@@ -244,6 +260,7 @@ fun ChessBoard(
                 if (lastMove != null && (sq == lastMove.from || sq == lastMove.to)) drawRect(theme.lastMove, tl, cellSize)
                 if (sq == selected) drawRect(theme.selected, tl, cellSize)
             }
+            if (invalidSq != Sq.NONE && invalidAlpha.value > 0f) drawRect(InvalidFlash, topLeftOf(invalidSq), cellSize, alpha = invalidAlpha.value)
             if (position.inCheck()) {
                 val k = position.kingSquare(position.sideToMove)
                 if (k != Sq.NONE) drawCircle(CheckTint, cell / 2, centerOf(k))
@@ -281,15 +298,12 @@ fun ChessBoard(
                 }
             }
 
-            // Landing shake: a damped sine, a few percent of a square wide.
-            val sk = shake.value
-            val shakeDx = if (!sliding && sk < 1f) (kotlin.math.sin(sk * SHAKE_CYCLES * 2f * PI.toFloat()) * (1f - sk) * cell * SHAKE_AMPLITUDE) else 0f
             // Pieces (the sliding and the dragged ones are drawn on top afterwards).
             for (sq in 0 until 64) {
                 val piece = position[sq] ?: continue
                 if (sliding && (sq == slide!!.to || sq == slide.rookTo)) continue
                 if (dragging != null && sq == dragging.from) continue
-                drawPiece(piece, if (sq == landedSq) centerOf(sq) + Offset(shakeDx, 0f) else centerOf(sq))
+                drawPiece(piece, centerOf(sq))
             }
             // Move targets: small dot on empty squares, a shaded disc on captures.
             for (sq in targets) {
@@ -353,9 +367,23 @@ private fun DrawScope.drawArrow(m: Move, flipped: Boolean, color: Color) {
 fun EvalBar(whiteChances: Double, flipped: Boolean, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val whiteFrac = ((whiteChances + 1) / 2).toFloat().coerceIn(0.02f, 0.98f)
-        drawRect(Color(0xFF303030))
+        drawRect(MrTokens.EvalBlack)
         val w = size.width * whiteFrac
         val left = if (flipped) size.width - w else 0f
-        drawRect(Color(0xFFF0F0F0), topLeft = Offset(left, 0f), size = androidx.compose.ui.geometry.Size(w, size.height))
+        drawRect(MrTokens.TextPrimary, topLeft = Offset(left, 0f), size = androidx.compose.ui.geometry.Size(w, size.height))
+    }
+}
+
+/**
+ * True when the system "Remove animations" / animator duration scale is 0: moves then appear
+ * instantly instead of sliding.
+ */
+@Composable
+fun rememberReducedMotion(): Boolean {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return remember(ctx) {
+        runCatching {
+            android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
     }
 }

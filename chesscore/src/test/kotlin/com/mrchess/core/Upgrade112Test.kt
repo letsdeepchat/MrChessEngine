@@ -146,7 +146,7 @@ class Upgrade112Test {
         val now = 100 * day
         fun g(id: String, daysAgo: Int, cat: GameCategory, result: String, q: List<MoveQuality?>) = GameStat(
             id, now - daysAgo * day, cat, Side.WHITE, result, "Engine 1500", opponentRating = 1500,
-            whiteAccuracy = 80.0, qualities = q, whiteGuesses = 4, whiteCorrect = 3, whiteBonus = 6,
+            whiteAccuracy = 80.0, qualities = q,
         )
         val games = listOf(
             g("a", 1, GameCategory.BOT, "1-0", listOf(MoveQuality.BRILLIANT, MoveQuality.BLUNDER, MoveQuality.BEST)),
@@ -161,7 +161,8 @@ class Upgrade112Test {
         assertEquals("a", r.classMoves[MoveQuality.BRILLIANT]!!.single().gameId)
         // Black's (the bot's) BLUNDER at ply 1 is not the player's.
         assertEquals(1, r.classCounts[MoveQuality.BLUNDER])
-        assertEquals(75.0, r.predictionAccuracy!!, 0.01)
+        assertEquals(80.0, r.averageWhiteAccuracy!!, 0.01)
+        assertNull(r.averageBlackAccuracy)
         assertEquals(1, ProfileAnalytics.report(games, TimeRange.ALL, ModeFilter.BLITZ, now).games.size)
         assertEquals(3, ProfileAnalytics.report(games, TimeRange.ALL, ModeFilter.ALL, now).games.size)
         assertEquals(5, r.skills.size)

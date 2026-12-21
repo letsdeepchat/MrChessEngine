@@ -1,5 +1,6 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.MrTokens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -72,7 +73,7 @@ fun LiveTvScreen(st: TvUiState, c: LiveTvController, menu: List<HeaderAction>) {
         Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Live TV", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.width(8.dp))
-            Surface(color = Color(0xFFC62828), contentColor = Color.White, shape = RoundedCornerShape(50)) {
+            Surface(color = MrTokens.SemanticCrimson, contentColor = MrTokens.OnAccentDark, shape = RoundedCornerShape(50)) {
                 Text("LIVE", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
             }
             Spacer(Modifier.weight(1f))
@@ -166,9 +167,9 @@ fun LiveTvScreen(st: TvUiState, c: LiveTvController, menu: List<HeaderAction>) {
 @Composable
 private fun TvName(p: TvPlayer, side: Side) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(color = if (side == Side.WHITE) Color(0xFFF2F2F2) else Color(0xFF2B2B2B), shape = RoundedCornerShape(3.dp), modifier = Modifier.size(10.dp)) {}
+        Surface(color = if (side == Side.WHITE) MrTokens.WhiteChip else MrTokens.BlackChip, shape = RoundedCornerShape(3.dp), border = androidx.compose.foundation.BorderStroke(1.dp, MrTokens.BorderSubtle), modifier = Modifier.size(10.dp)) {}
         Spacer(Modifier.width(6.dp))
-        p.title?.let { Text("$it ", color = Color(0xFFE65100), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium) }
+        p.title?.let { Text("$it ", color = MrTokens.AccentCoral, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium) }
         Text(p.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         p.rating?.let { Text("  $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }

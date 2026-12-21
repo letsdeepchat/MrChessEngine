@@ -6,9 +6,13 @@ import com.mrchess.app.audio.BoardSoundManager
 import com.mrchess.app.data.EngineProvider
 import com.mrchess.app.data.ReviewRepository
 import com.mrchess.core.TimelineAnnotator
+import com.mrchess.core.engine.BotMoveController
+import com.mrchess.core.engine.BotRequest
+import com.mrchess.core.engine.EngineState
 import com.mrchess.core.engine.EngineStrength
 import com.mrchess.core.engine.SearchLimit
 import com.mrchess.core.explain.Explanation
+import com.mrchess.core.learn.MoveDeadlines
 import com.mrchess.core.learn.ThinkTime
 import com.mrchess.core.learn.TimerPreset
 import com.mrchess.core.review.GameSummary
@@ -82,8 +86,6 @@ data class WorkspaceState(
     val liveCoach: Boolean = false,
     val selected: Int? = null,
     val targets: Set<Int> = emptySet(),
-    /** Quality the player declared for the move they are about to make (pre-move prediction). */
-    val prediction: MoveQuality? = null,
     val pendingPromotion: Pair<Int, Int>? = null,
     val engineThinking: Boolean = false,
     val hint: Explanation? = null,
@@ -132,8 +134,6 @@ data class WorkspaceState(
     val engineToMove: Boolean
         get() = mode == SessionMode.PLAY_AI && !analysisMode && position.sideToMove != userSide
     val canMovePieces: Boolean get() = !engineThinking && !gameOver && !engineToMove
-    /** A human player is choosing a move in Play Bot / Two Player: the prediction tags can be offered. */
-    val canPredict: Boolean get() = (mode == SessionMode.PLAY_AI || mode == SessionMode.TWO_PLAYER) && canMovePieces && insightIndex == null
 }
 
 /**
@@ -161,6 +161,19 @@ class WorkspaceController(
 
     private var worker: Job? = null
     private var active = false
+
+    /**
+     * The bot's moves (Play Bot and Learn practice only). Runs apart from the analysis worker so
+     * hints and move badges can never delay or cancel the bot's reply.
+     */
+    private val bot: BotMoveController? =
+        if (mode == SessionMode.PLAY_AI) BotMoveController(scope, EngineProvider.botEngine(context)) else null
+    /** Engine lifecycle for the thinking indicator. */
+    val botEngineState: StateFlow<EngineState> = bot?.state ?: MutableStateFlow(EngineState.IDLE)
+    /** Bumped on every new game, restart, side change, take-back and when the board leaves the screen. */
+    private var sessionId = 0L
+    /** "session|ply|fen" of the bot request in flight, so repeated reschedules coalesce into one. */
+    private var botKey: String? = null
     /** The board is on screen; the move countdown only runs then. */
     private val onScreen = MutableStateFlow(false)
     private var hintRequested = false
@@ -188,7 +201,7 @@ class WorkspaceController(
     /** Move countdown for the side to move; null when no move is due from a player. */
     val think: StateFlow<ThinkClock?> = _think
     /** Deadline (elapsed-realtime ms) per position of this game, so browsing back and forth never resets a clock. */
-    private val thinkDeadlines = HashMap<String, Long>()
+    private val thinkDeadlines = MoveDeadlines(::now)
 
     /** [total] 0 = no countdown for this move (only within [ThinkTime.BOOK_MOVES], 0 since 1.13). */
     private data class ThinkKey(val id: String, val moveNumber: Int, val total: Int)
@@ -209,7 +222,7 @@ class WorkspaceController(
 
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
-    private fun deadline(k: ThinkKey): Long = thinkDeadlines.getOrPut(k.id) { now() + k.total * 1000L }
+    private fun deadline(k: ThinkKey): Long = thinkDeadlines.deadline(k.id, k.total * 1000L)
 
     init {
         scope.launch {
@@ -269,17 +282,19 @@ class WorkspaceController(
     fun setActive(a: Boolean) {
         if (a != onScreen.value) {
             thinkKey(s, shown = true)?.let { k ->
-                if (!a) thinkDeadlines[k.id]?.let { d -> pausedLeft = k.id to (d - now()).coerceAtLeast(0L) }
-                else pausedLeft?.let { (id, left) -> if (id == k.id) thinkDeadlines[k.id] = now() + left }
+                if (!a) thinkDeadlines.pause(k.id) else thinkDeadlines.resume(k.id)
             }
-            if (a) pausedLeft = null
         }
+        val changed = a != active
         active = a
         onScreen.value = a
-        if (a) reschedule() else worker?.cancel()
+        when {
+            !a -> { worker?.cancel(); if (changed) cancelBot() }
+            // Already on screen: a repeated call must not cancel and restart a running search.
+            !changed && (worker?.isActive == true || botKey != null) -> Unit
+            else -> { bot?.prewarm(); reschedule() }
+        }
     }
-    /** Time left on the paused move clock, keyed by its position. */
-    private var pausedLeft: Pair<String, Long>? = null
 
     fun load(timeline: GameTimeline, title: String? = null, recordId: String? = null) {
         _state.update {
@@ -291,6 +306,7 @@ class WorkspaceController(
         }
         this.recordId = recordId
         thinkDeadlines.clear()
+        cancelBot()
         summaryWhenDone = s.mode == SessionMode.POST_GAME_REVIEW
         reschedule()
     }
@@ -305,7 +321,9 @@ class WorkspaceController(
         recordId = null
         thinkDeadlines.clear()
         summaryWhenDone = false
-        scope.launch { runCatching { EngineProvider.engine(context).newGame() } }
+        // No separate "ucinewgame" coroutine any more: it raced the first search for the engine.
+        cancelBot()
+        bot?.prewarm()
         reschedule()
     }
 
@@ -321,6 +339,7 @@ class WorkspaceController(
         )
         recordId = null
         thinkDeadlines.clear()
+        cancelBot()
         reschedule()
     }
 
@@ -355,15 +374,9 @@ class WorkspaceController(
         if (s.canMovePieces && s.position.isLegal(m)) play(m)
     }
 
-    /** Pre-move prediction: tap a tag to declare it, tap it again to clear it. */
-    fun setPrediction(q: MoveQuality?) {
-        if (!s.canPredict) return
-        _state.update { it.copy(prediction = if (it.prediction == q) null else q) }
-    }
-
     /** Plays a move at the current ply; earlier plies branch (later moves are dropped). */
     private fun play(m: Move) {
-        val t = s.timeline.play(m, prediction = s.prediction?.takeIf { s.canPredict })
+        val t = s.timeline.play(m)
         applyTimeline(t, playSound = true)
         if (s.mode == SessionMode.TWO_PLAYER && s.autoFlip) {
             // Let the move land visually, then turn the board to the player whose turn it is.
@@ -378,7 +391,7 @@ class WorkspaceController(
 
     private fun applyTimeline(t: GameTimeline, playSound: Boolean) {
         _state.update {
-            it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null, prediction = null)
+            it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null)
         }
         if (playSound) t.currentNode?.let { sounds.playFor(it, s.gameOver) }
     }
@@ -433,8 +446,9 @@ class WorkspaceController(
         }
         val t = t0.copy(nodes = t0.nodes.take(target), currentPly = target)
         thinkDeadlines.clear() // after a take-back the move gets its full time again
+        cancelBot()
         _state.update {
-            it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null, prediction = null,
+            it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null,
                 flipped = if (it.autoFlip) t.position.sideToMove == Side.BLACK else it.flipped)
         }
         reschedule()
@@ -456,6 +470,7 @@ class WorkspaceController(
 
     fun toggleAnalysisMode() {
         if (s.mode != SessionMode.PLAY_AI) return
+        cancelBot()
         _state.update { it.copy(analysisMode = !it.analysisMode) }
         if (!s.analysisMode) _state.update { it.copy(userSide = if (it.engineToMove) it.position.sideToMove else it.userSide) }
         reschedule()
@@ -501,6 +516,13 @@ class WorkspaceController(
     private fun reschedule() {
         if (!active) return
         worker?.cancel()
+        val st = s
+        if (botToMove(st)) {
+            // The bot's reply comes first; badges and hints resume once it has moved.
+            dispatchBot(st)
+            return
+        }
+        if (botKey != null) cancelBot()
         worker = scope.launch {
             try {
                 runWork()
@@ -520,23 +542,7 @@ class WorkspaceController(
         //    (a fast player or Live coach used to keep this step waiting until the chips went
         //    stale). Consecutive moves share a position, so this is usually one or two searches.
         annotateLatest(ann)
-        // 1. Opponent move (Play mode, at the end of the line, engine's turn).
-        val st = s
-        if (st.engineToMove && st.timeline.atEnd && !st.gameOver) {
-            _state.update { it.copy(engineThinking = true) }
-            val mv = try {
-                withContext(Dispatchers.Default) { coach.opponentMove(st.position, EngineStrength.fromElo(st.elo)) }
-            } finally {
-                _state.update { it.copy(engineThinking = false) }
-            }
-            if (mv != null && s.timeline === st.timeline) {
-                val next = withContext(Dispatchers.Default) { st.timeline.play(mv).also { it.position.legalMoves(); it.result } }
-                if (s.timeline !== st.timeline) return
-                applyTimeline(next, playSound = true)
-                if (s.gameOver) onGameOver()
-                annotateLatest(ann) // the engine's move gets its badge before the hint search
-            }
-        }
+        // 1. The opponent's move is played by [bot] (see dispatchBot), never from this worker.
         // 2. Coach hint for the current position.
         val now = s
         val hintAllowed = !now.gameOver && !(now.engineToMove && now.timeline.atEnd)
@@ -575,6 +581,56 @@ class WorkspaceController(
             summaryWhenDone = false
             _state.update { it.copy(showSummary = true) }
         }
+    }
+
+    // ------------------------------------------------------------------ bot
+
+    private fun botToMove(st: WorkspaceState): Boolean =
+        bot != null && st.engineToMove && st.timeline.atEnd && !st.gameOver
+
+    /**
+     * Asks the bot for its move in the current position. A request for the same session, ply and
+     * position that is already in flight is not sent again, so repeated reschedules (lifecycle,
+     * toggles, taps) coalesce into one search instead of cancelling and restarting it.
+     */
+    private fun dispatchBot(st: WorkspaceState) {
+        val b = bot ?: return
+        val sid = sessionId
+        val key = "$sid|${st.timeline.currentPly}|${st.fen}"
+        if (key == botKey) return
+        botKey = key
+        _state.update { it.copy(engineThinking = true) }
+        val timeline = st.timeline
+        b.submit(BotRequest(sid, st.position, timeline.currentPly, EngineStrength.fromElo(st.elo))) { r ->
+            if (botKey != key || r.sessionId != sessionId) return@submit // stale: a newer game or position
+            botKey = null
+            if (s.timeline !== timeline) {
+                _state.update { it.copy(engineThinking = false) }
+                reschedule()
+                return@submit
+            }
+            val next = withContext(Dispatchers.Default) { timeline.play(r.move).also { it.position.legalMoves(); it.result } }
+            if (botKey != null || s.timeline !== timeline) return@submit
+            _state.update { it.copy(engineThinking = false) }
+            applyTimeline(next, playSound = true)
+            if (s.gameOver) onGameOver()
+            reschedule()
+        }
+    }
+
+    /** Invalidates the running bot request (new game, restart, take-back, side change, leaving). */
+    private fun cancelBot() {
+        sessionId++
+        botKey = null
+        bot?.cancel()
+        if (s.engineThinking) _state.update { it.copy(engineThinking = false) }
+    }
+
+    /** The board session is gone for good: stop the bot and any analysis. */
+    fun dispose() {
+        worker?.cancel()
+        cancelBot()
+        bot?.shutdown()
     }
 
     /** Annotates the move on the board and the newest move of each side, if they have no badge yet. */

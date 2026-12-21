@@ -2,7 +2,13 @@ package com.mrchess.app.data
 
 import android.content.Context
 import com.mrchess.core.Coach
+import com.mrchess.core.engine.BotEngine
+import com.mrchess.core.engine.EngineStrength
 import com.mrchess.core.engine.UciEngine
+import com.mrchess.core.rules.Move
+import com.mrchess.core.rules.Position
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -22,10 +28,22 @@ object EngineProvider {
         engine?.takeIf { it.isRunning }?.let { return it }
         val bin = binary(context)
         check(bin.exists()) { "Engine binary not found at ${bin.path}" }
-        UciEngine(listOf(bin.absolutePath), workingDir = context.filesDir).start().also {
-            engine = it
-            coach = null
+        // Start-up is not cancellable: a caller that gives up half-way must not leave a started
+        // process behind that nobody owns (the next caller would start a second one). It is
+        // bounded by UciEngine's own handshake timeouts and runs on the IO dispatcher.
+        withContext(NonCancellable) {
+            UciEngine(listOf(bin.absolutePath), workingDir = context.filesDir).start().also {
+                engine = it
+                coach = null
+            }
         }
+    }
+
+    /** Binds the bot controller to the shared Stockfish process. */
+    fun botEngine(context: Context): BotEngine = object : BotEngine {
+        override suspend fun init() { coach(context).warmUp() }
+        override suspend fun bestMove(position: Position, strength: EngineStrength, moveTimeMs: Long): Move? =
+            coach(context).opponentMove(position, strength, moveTimeMs)
     }
 
     suspend fun coach(context: Context): Coach {

@@ -9,8 +9,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,8 +27,10 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.NavigationBarItemDefaults
+import com.mrchess.app.ui.theme.MrChessTheme
+import com.mrchess.app.ui.theme.MrTokens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,7 +75,6 @@ import com.mrchess.app.ui.Screen
 import com.mrchess.app.ui.UnifiedChessWorkspace
 import com.mrchess.app.ui.WorkspaceController
 import com.mrchess.core.learn.TimerPreset
-import com.mrchess.core.review.MovePoints
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -83,7 +84,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            // Dark "Obsidian Espresso & Royal Amber" theme on every launch (see ui/theme/MrChessTheme.kt).
+            MrChessTheme {
               val boardTheme by vm.boardTheme.collectAsStateWithLifecycle()
               CompositionLocalProvider(LocalBoardTheme provides boardTheme) {
                 val screen by vm.screen.collectAsStateWithLifecycle()
@@ -105,7 +107,6 @@ class MainActivity : ComponentActivity() {
                 val botDefaults by vm.botDefaults.collectAsStateWithLifecycle()
                 val moveTimer by vm.moveTimer.collectAsStateWithLifecycle()
                 val timerPreset by vm.timerPreset.collectAsStateWithLifecycle()
-                val predictions by vm.movePredictions.collectAsStateWithLifecycle()
                 val showAccuracy by vm.showMoveAccuracy.collectAsStateWithLifecycle()
                 val pendingNewGame by vm.pendingNewGame.collectAsStateWithLifecycle()
                 val playMode by vm.playMode.collectAsStateWithLifecycle()
@@ -115,7 +116,8 @@ class MainActivity : ComponentActivity() {
                 val showProfile by vm.showProfile.collectAsStateWithLifecycle()
                 var showAbout by remember { mutableStateOf(false) }
                 val learnBoardOpen = screen == Screen.LEARN && vm.learn.state.collectAsStateWithLifecycle().value.boardOpen
-                val cloudUi = CloudUi(vm.cloudAvailable, account, vm::openAuth, vm::signOut, vm::syncNow, accountName)
+                val signingOut by vm.signingOut.collectAsStateWithLifecycle()
+                val cloudUi = CloudUi(vm.cloudAvailable, account, vm::openAuth, vm::signOut, vm::syncNow, accountName, signingOut)
                 val profileCard: @Composable () -> Unit = {
                     val social by vm.profile.social.collectAsStateWithLifecycle()
                     val avatarPhoto by vm.profile.avatar.collectAsStateWithLifecycle()
@@ -142,7 +144,6 @@ class MainActivity : ComponentActivity() {
                     TimerPreset.entries.forEachIndexed { i, p ->
                         add(HeaderAction("Preset ${i + 1} — ${p.label} (${p.detail})", selected = p == timerPreset) { vm.setTimerPreset(p) })
                     }
-                    add(HeaderAction("Move predictions (+${MovePoints.PREDICTION_BONUS} bonus)", checked = predictions) { vm.setMovePredictions(!predictions) })
                     add(accuracyToggle)
                 } + common
                 val analysisMenu = listOf(accuracyToggle) + common
@@ -162,7 +163,6 @@ class MainActivity : ComponentActivity() {
                     },
                     actionsOverride = actions,
                     showAccuracy = showAccuracy,
-                    predictions = predictions && (c === vm.play || c === vm.twoPlayer),
                 )
                 if (showWelcome == null) return@CompositionLocalProvider // settings still loading: avoid a flash of the wrong screen
                 if (showWelcome == true || showAuth) {
@@ -186,13 +186,22 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = screen != Screen.PLAY) { if (!vm.onBack()) finish() }
                 Scaffold(
                     bottomBar = {
-                        NavigationBar(Modifier.height(64.dp)) {
-                            NavigationBarItem(screen == Screen.PLAY, { vm.go(Screen.PLAY) }, { Icon(Icons.Filled.SportsEsports, null) }, label = { NavLabel("Play") })
-                            NavigationBarItem(screen == Screen.LEARN, { vm.go(Screen.LEARN) }, { Icon(Icons.Filled.School, null) }, label = { NavLabel("Learn") })
-                            NavigationBarItem(screen == Screen.IMPORT, { vm.go(Screen.IMPORT) }, { Icon(Icons.Filled.FileOpen, null) }, label = { NavLabel("Import") })
-                            NavigationBarItem(screen == Screen.REVIEW, { vm.go(Screen.REVIEW) }, { Icon(Icons.Filled.Analytics, null) }, label = { NavLabel("Review") })
-                            NavigationBarItem(screen == Screen.PUZZLES, { vm.go(Screen.PUZZLES) }, { Icon(Icons.Filled.Extension, null) }, label = { NavLabel("Puzzles") })
-                            NavigationBarItem(screen == Screen.TV, { vm.go(Screen.TV) }, { Icon(Icons.Filled.LiveTv, null) }, label = { NavLabel("TV") })
+                        // Espresso nav surface with a 1 dp bronze top divider; the active tab sits in a gold pill.
+                        Column {
+                            HorizontalDivider(thickness = 1.dp, color = MrTokens.BorderSubtle)
+                            NavigationBar(Modifier.height(64.dp), containerColor = MrTokens.BgNavSurface, tonalElevation = 0.dp) {
+                                val navColors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MrTokens.OnAccentDark, selectedTextColor = MrTokens.AccentGold,
+                                    indicatorColor = MrTokens.AccentGold,
+                                    unselectedIconColor = MrTokens.TextSecondary, unselectedTextColor = MrTokens.TextSecondary,
+                                )
+                                NavigationBarItem(screen == Screen.PLAY, { vm.go(Screen.PLAY) }, { Icon(Icons.Filled.SportsEsports, null) }, label = { NavLabel("Play") }, colors = navColors)
+                                NavigationBarItem(screen == Screen.LEARN, { vm.go(Screen.LEARN) }, { Icon(Icons.Filled.School, null) }, label = { NavLabel("Learn") }, colors = navColors)
+                                NavigationBarItem(screen == Screen.IMPORT, { vm.go(Screen.IMPORT) }, { Icon(Icons.Filled.FileOpen, null) }, label = { NavLabel("Import") }, colors = navColors)
+                                NavigationBarItem(screen == Screen.REVIEW, { vm.go(Screen.REVIEW) }, { Icon(Icons.Filled.Analytics, null) }, label = { NavLabel("Review") }, colors = navColors)
+                                NavigationBarItem(screen == Screen.PUZZLES, { vm.go(Screen.PUZZLES) }, { Icon(Icons.Filled.Extension, null) }, label = { NavLabel("Puzzles") }, colors = navColors)
+                                NavigationBarItem(screen == Screen.TV, { vm.go(Screen.TV) }, { Icon(Icons.Filled.LiveTv, null) }, label = { NavLabel("TV") }, colors = navColors)
+                            }
                         }
                     },
                 ) { pad ->

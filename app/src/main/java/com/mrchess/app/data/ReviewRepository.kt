@@ -4,7 +4,7 @@ import android.content.Context
 import com.mrchess.core.profile.GameCategory
 import com.mrchess.core.review.GamePhase
 import com.mrchess.core.review.GameSummary
-import com.mrchess.core.review.MovePoints
+import com.mrchess.core.review.LegacyFields
 import com.mrchess.core.review.OpeningTracker
 import com.mrchess.core.rules.Side
 import com.mrchess.core.rules.GameTimeline
@@ -44,8 +44,7 @@ class ReviewRepository(private val context: Context, val cloud: CloudSync) {
     val games: Flow<List<GameRecordEntity>> = dao.observeAll()
 
     /**
-     * Inserts or updates a game; returns its id. Accuracy, badges, move points, predictions,
-     * opening and skills come from the timeline's annotations. [userRating] is the player's rating
+     * Inserts or updates a game; returns its id. Accuracy, badges, opening and skills come from the timeline's annotations. [userRating] is the player's rating
      * after a rated online game.
      */
     suspend fun save(t: GameTimeline, mode: String, id: String? = null, userRating: Int? = null): String = withContext(Dispatchers.IO) {
@@ -139,10 +138,9 @@ class ReviewRepository(private val context: Context, val cloud: CloudSync) {
         }
     }
 
-    /** Profile statistics of a game: category, the player's side, points, predictions, opening, skills. */
+    /** Profile statistics of a game: category, the player's side, opening, skills. */
     private fun GameRecordEntity.withStats(t: GameTimeline, mode: String, summary: GameSummary, userRating: Int?): GameRecordEntity {
         val userSide = Side.entries.firstOrNull { t.tags[if (it == Side.WHITE) "White" else "Black"] in setOf("You", "Player 1") }
-        val sheet = MovePoints.sheet(t.nodes)
         val opening = runCatching { OpeningTracker.ofGame(t) }.getOrNull()
         val skills = userSide?.let { side ->
             buildMap {
@@ -156,10 +154,6 @@ class ReviewRepository(private val context: Context, val cloud: CloudSync) {
         return copy(
             category = GameCategory.of(mode, t.tags["Event"]).id,
             userSide = userSide?.let { if (it == Side.WHITE) "w" else "b" },
-            whitePoints = sheet.white.movePoints, blackPoints = sheet.black.movePoints,
-            whiteBonus = sheet.white.bonus, blackBonus = sheet.black.bonus,
-            whiteGuesses = sheet.white.guesses, whiteCorrect = sheet.white.correct,
-            blackGuesses = sheet.black.guesses, blackCorrect = sheet.black.correct,
             eco = opening?.eco, openingName = opening?.name,
             opponentRating = opponentElo, userRating = userRating,
             skillsJson = if (skills.isEmpty()) null else JsonMaps.encode(skills),
@@ -169,22 +163,18 @@ class ReviewRepository(private val context: Context, val cloud: CloudSync) {
     private fun GameRecordEntity.toCloud() = CloudGameRecord(
         id, pgn, initialFen, mode, opponentLabel, title, result, whiteAccuracy, blackAccuracy, moveClassificationsJson, timestamp,
         extras = mapOf(
-            "category" to category, "userSide" to userSide, "whitePoints" to whitePoints, "blackPoints" to blackPoints,
-            "whiteBonus" to whiteBonus, "blackBonus" to blackBonus, "whiteGuesses" to whiteGuesses, "whiteCorrect" to whiteCorrect,
-            "blackGuesses" to blackGuesses, "blackCorrect" to blackCorrect, "eco" to eco, "openingName" to openingName,
+            "category" to category, "userSide" to userSide, "eco" to eco, "openingName" to openingName,
             "opponentRating" to opponentRating, "userRating" to userRating, "skillsJson" to skillsJson,
         ),
     )
 
+    /** Old cloud documents may still hold the retired points fields ([LegacyFields.RECORD_FIELDS]): they are not read. */
     private fun CloudGameRecord.toEntity(): GameRecordEntity {
         fun str(k: String) = extras[k] as? String
         fun int(k: String) = (extras[k] as? Number)?.toInt()
         return GameRecordEntity(
             id, pgn, initialFen, mode, opponentLabel, title, result, whiteAccuracy, blackAccuracy, moveClassificationsJson, timestamp, isSynced = true,
-            category = str("category"), userSide = str("userSide"), whitePoints = int("whitePoints"), blackPoints = int("blackPoints"),
-            whiteBonus = int("whiteBonus") ?: 0, blackBonus = int("blackBonus") ?: 0,
-            whiteGuesses = int("whiteGuesses") ?: 0, whiteCorrect = int("whiteCorrect") ?: 0,
-            blackGuesses = int("blackGuesses") ?: 0, blackCorrect = int("blackCorrect") ?: 0,
+            category = str("category"), userSide = str("userSide"),
             eco = str("eco"), openingName = str("openingName"), opponentRating = int("opponentRating"), userRating = int("userRating"),
             skillsJson = str("skillsJson"),
         )

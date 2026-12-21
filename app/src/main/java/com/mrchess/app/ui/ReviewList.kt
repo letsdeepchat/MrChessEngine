@@ -39,6 +39,8 @@ data class CloudUi(
     val onSignOut: () -> Unit,
     val onSync: () -> Unit,
     val name: String? = null,
+    /** Sign-out in progress: the Sign Out button shows a spinner and ignores taps. */
+    val signingOut: Boolean = false,
 )
 
 @Composable
@@ -118,10 +120,8 @@ private fun CloudCard(cloud: CloudUi) {
                 else -> {
                     Text(cloud.name ?: "Signed in", fontWeight = FontWeight.SemiBold)
                     Text("${cloud.account} · games sync automatically", style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                        OutlinedButton(onClick = cloud.onSync) { Text("Sync now") }
-                        TextButton(onClick = cloud.onSignOut) { Text("Sign out") }
-                    }
+                    OutlinedButton(onClick = cloud.onSync, modifier = Modifier.padding(top = 6.dp)) { Text("Sync now") }
+                    com.mrchess.app.ui.theme.SignOutButton(cloud.onSignOut, cloud.signingOut, Modifier.padding(top = 8.dp))
                 }
             }
         }

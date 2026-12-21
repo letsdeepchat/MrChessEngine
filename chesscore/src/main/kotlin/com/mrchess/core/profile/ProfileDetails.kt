@@ -88,9 +88,10 @@ object Avatars {
     data class Preset(val id: String, val symbol: String, val color: Long)
 
     val presets: List<Preset> = listOf(
-        Preset("king", "♚", 0xFF81B64C), Preset("queen", "♛", 0xFF5C8BB0), Preset("rook", "♜", 0xFFE58F2A),
-        Preset("bishop", "♝", 0xFF1BACA6), Preset("knight", "♞", 0xFF7E57C2), Preset("pawn", "♟", 0xFFCA3431),
-        Preset("king-gold", "♔", 0xFFB8860B), Preset("knight-night", "♘", 0xFF37474F),
+        // Warm avatar colours (ids are persisted and unchanged).
+        Preset("king", "♚", 0xFF3ECF72), Preset("queen", "♛", 0xFFE06C9F), Preset("rook", "♜", 0xFFFF9248),
+        Preset("bishop", "♝", 0xFFFF6E54), Preset("knight", "♞", 0xFFC98A4B), Preset("pawn", "♟", 0xFFF05454),
+        Preset("king-gold", "♔", 0xFFF5A623), Preset("knight-night", "♘", 0xFF4A3426),
     )
 
     fun presetKey(p: Preset) = PRESET + p.id
