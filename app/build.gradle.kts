@@ -24,14 +24,14 @@ val webClientId: String = if (!cloudSyncEnabled) "" else runCatching {
 
 android {
     namespace = "com.mrchess.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.mrchess.app"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 18
-        versionName = "1.14.1"
+        targetSdk = 36
+        versionCode = 19
+        versionName = "1.14.2"
         buildConfigField("boolean", "CLOUD_SYNC", cloudSyncEnabled.toString())
         buildConfigField("String", "WEB_CLIENT_ID", "\"$webClientId\"")
         // Stockfish is built for arm64 only (see scripts/build_stockfish_android.sh).
