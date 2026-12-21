@@ -89,7 +89,7 @@ class GoogleAuthHelper(private val auth: FirebaseAuth, private val webClientId: 
                 Log.w(TAG, "browser sign-in failed: ${e::class.simpleName}: ${e.message}")
                 problems += "Browser sign-in: ${e.message ?: e.javaClass.simpleName}"
                 val network = problems.any { it.contains("network", ignoreCase = true) }
-                throw SignInException(explain(problems), e, if (network) Kind.NETWORK else Kind.CONFIG)
+                throw SignInException(explain(act, problems), e, if (network) Kind.NETWORK else Kind.CONFIG)
             }
         } ?: error("Sign-in returned no user")
         Log.i(TAG, "sign-in ok")
@@ -198,24 +198,62 @@ class GoogleAuthHelper(private val auth: FirebaseAuth, private val webClientId: 
         }
     }
 
-    private fun explain(problems: List<String>): String {
+    private fun explain(act: ComponentActivity, problems: List<String>): String {
         val all = problems.joinToString(" ")
         // A project setting (Authentication not started, provider off, …) explains every route failing.
         CloudErrors.friendly(IllegalStateException(all))?.let { return "$it\n\nDetails: ${problems.joinToString("; ")}" }
-        val config = listOf("10", "12500", "28444", "28433", "developer", "No credentials", "SHA-1", "INVALID_CERT", "app_not_authorized", "not authorized")
+        val config = listOf("10", "12500", "28444", "28433", "developer", "No credentials", "SHA-1", "INVALID_CERT", "app_not_authorized", "not authorized", "certificate")
             .any { all.contains(it, ignoreCase = true) }
+        // The certificate this very install is signed with: a Play Store install is re-signed with
+        // Play's app signing key, so its SHA-1 differs from the sideload APK's. Naming the exact
+        // fingerprint removes the guesswork about which one Firebase is missing.
+        val cert = SigningInfo.of(act)
+        Log.w(TAG, "sign-in config error; installer=${cert.installer} sha1=${cert.sha1} sha256=${cert.sha256}")
         return buildString {
             if (all.contains("network", ignoreCase = true)) append("Sign-in needs an internet connection. ")
             if (config || !all.contains("network", ignoreCase = true)) {
-                append("Google didn't accept this app's sign-in setup. In the Firebase console check three things: ")
-                append("1) Authentication → Sign-in method → Google is enabled with a support e-mail; ")
-                append("2) Project settings → Your apps → com.mrchess.app lists SHA-1 D4:36:F4:E5:35:57:2E:7C:80:B3:D3:02:3A:32:A1:CD:55:A6:82:0D ")
-                append("and SHA-256 A3:C0:89:B8:57:A2:3E:13:DF:15:19:9E:52:62:85:D7:CE:AB:62:B2:0D:D3:F4:2F:53:C5:68:DE:10:84:15:12 ")
-                append("(for a Play Store install, also the App signing key's SHA-1 / SHA-256 from Play Console → Setup → App signing); ")
-                append("3) the phone has a Google account added. Changes can take about 5 minutes to reach Google. ")
+                append("Google didn't accept this app's sign-in setup.\n\n")
+                if (cert.sha1 != null) {
+                    append("This copy of MrChess")
+                    if (cert.fromPlay) append(" was installed from Google Play, so it is signed with Play's app signing key. It")
+                    append(" is signed with:\nSHA-1 ${cert.sha1}\nSHA-256 ${cert.sha256}\n\n")
+                    append("In the Firebase console open Project settings → Your apps → com.mrchess.app → Add fingerprint and add both, ")
+                    append("then download google-services.json again. ")
+                } else {
+                    append("In the Firebase console add this app's SHA-1 and SHA-256 under Project settings → Your apps → com.mrchess.app. ")
+                }
+                append("Also check Authentication → Sign-in method → Google is enabled with a support e-mail. Changes can take a few minutes to reach Google. ")
             }
             append("You can keep using every feature without signing in.")
             append("\n\nDetails: ").append(problems.joinToString("; "))
+        }
+    }
+
+    /** The signing certificate of the running install, and whether Google Play installed it. */
+    private class SigningInfo(val sha1: String?, val sha256: String?, val installer: String?) {
+        val fromPlay: Boolean get() = installer == "com.android.vending"
+
+        companion object {
+            fun of(act: ComponentActivity): SigningInfo = runCatching {
+                val pm = act.packageManager
+                val pkg = act.packageName
+                @Suppress("DEPRECATION")
+                val certs: Array<android.content.pm.Signature> = if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    val info = pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
+                    (if (info?.hasMultipleSigners() == true) info.apkContentsSigners else info?.signingCertificateHistory) ?: emptyArray()
+                } else {
+                    pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNATURES).signatures ?: emptyArray()
+                }
+                val der = certs.lastOrNull()?.toByteArray()
+                val installer = runCatching {
+                    if (android.os.Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(pkg).installingPackageName
+                    else @Suppress("DEPRECATION") pm.getInstallerPackageName(pkg)
+                }.getOrNull()
+                SigningInfo(der?.let { digest("SHA-1", it) }, der?.let { digest("SHA-256", it) }, installer)
+            }.getOrElse { SigningInfo(null, null, null) }
+
+            private fun digest(alg: String, bytes: ByteArray): String =
+                java.security.MessageDigest.getInstance(alg).digest(bytes).joinToString(":") { "%02X".format(it) }
         }
     }
 

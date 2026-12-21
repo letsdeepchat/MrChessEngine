@@ -135,7 +135,7 @@ private val HeaderH = 48.dp
 private val StripH = 40.dp
 private val ActionH = 48.dp
 private val ModeH = 44.dp
-private val GameBarH = 52.dp
+private val GameBarH = 48.dp
 /** Reserved height of the move-timer row above the board. */
 private val TimerRowH = 24.dp
 
@@ -291,8 +291,8 @@ fun UnifiedChessWorkspace(
             // engine status on the left, the move timer in the middle, "Show coach" on the right.
             // Three fixed slots in one row (1.15 stacked a mostly empty timer row on a mostly
             // empty status row, which left a gap above the board and cost it 40 dp).
-            Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                hooks.topSlot?.let { slot -> Box(Modifier.fillMaxWidth().padding(top = 4.dp)) { slot() } }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                hooks.topSlot?.let { slot -> Box(Modifier.fillMaxWidth().padding(top = 2.dp)) { slot() } }
                 LiveScore(st, hooks.showAccuracy, Modifier.fillMaxWidth().padding(top = if (hooks.topSlot == null) 6.dp else 0.dp))
                 Row(Modifier.fillMaxWidth().heightIn(min = TimerRowH), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { StatusBadge(st, Modifier) }
@@ -308,7 +308,7 @@ fun UnifiedChessWorkspace(
                 }
             }
             // Slack zone, bottom: the eval bar, right on top of the board.
-            ThrottledEvalBar(c, st.flipped, Modifier.fillMaxWidth().padding(top = 4.dp).height(6.dp))
+            ThrottledEvalBar(c, st.flipped, Modifier.fillMaxWidth().padding(top = 2.dp).height(6.dp))
             val badgeNode = st.timeline.currentNode
             val badges = if (hooks.showAccuracy) boardBadges(st.timeline) else emptyList()
             val inspectNode = if (st.inspecting) st.timeline.nodes[st.insightIndex!!] else null

@@ -66,8 +66,8 @@ import kotlinx.coroutines.delay
 @Composable
 fun PlayHubTabs(mode: PlayMode, onChange: (PlayMode) -> Unit, modifier: Modifier = Modifier) {
     val modes = PlayMode.entries
-    // 48 dp: the Play / Two Player / Online tabs are full-size touch targets at every font scale.
-    SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+    // 40 dp tall (the touch target still extends to 48 dp), so the Play Bot board keeps its full width.
+    SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth().heightIn(min = 40.dp)) {
         modes.forEachIndexed { i, m ->
             SegmentedButton(
                 selected = mode == m, onClick = { onChange(m) }, shape = SegmentedButtonDefaults.itemShape(i, modes.size),
