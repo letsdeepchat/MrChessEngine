@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "59301955711-up6ra2j93gbjed543rh3pa3kfbiks7l7.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.mrchess.app",
+            "certificate_hash": "d436f4e535572e7c80b3d3023a32a1cd55a6820d"
+          }
+        },
+        {
           "client_id": "59301955711-0l2hf1dql8togatigr61ou87k9b2cu9e.apps.googleusercontent.com",
           "client_type": 3
         }
