@@ -142,7 +142,8 @@ class LiveTvController(
                     sounds.play(BoardSoundManager.Sfx.GAME_END)
                     return@launch
                 }
-                delay(if (completed) 1_000 else backoff)
+                // Exponential backoff with ±25 % jitter, so many phones never reconnect in lock-step.
+                delay(if (completed) 1_000 else backoff + kotlin.random.Random.nextLong(-backoff / 4, backoff / 4 + 1))
                 backoff = (backoff * 2).coerceAtMost(30_000)
             }
         }

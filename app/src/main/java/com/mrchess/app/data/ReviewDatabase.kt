@@ -1,7 +1,6 @@
 package com.mrchess.app.data
 
 import android.content.Context
-import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -36,14 +35,7 @@ data class GameRecordEntity(
     val category: String? = null,
     /** The player's side: "w" or "b" (Player 1 in Two Player); null for other people's games. */
     val userSide: String? = null,
-    val whitePoints: Int? = null,
-    val blackPoints: Int? = null,
-    @ColumnInfo(defaultValue = "0") val whiteBonus: Int = 0,
-    @ColumnInfo(defaultValue = "0") val blackBonus: Int = 0,
-    @ColumnInfo(defaultValue = "0") val whiteGuesses: Int = 0,
-    @ColumnInfo(defaultValue = "0") val whiteCorrect: Int = 0,
-    @ColumnInfo(defaultValue = "0") val blackGuesses: Int = 0,
-    @ColumnInfo(defaultValue = "0") val blackCorrect: Int = 0,
+    // schema 3 (1.14): the move-points / prediction columns of schema 2 were dropped (see MIGRATION_2_3).
     val eco: String? = null,
     val openingName: String? = null,
     val opponentRating: Int? = null,
@@ -80,7 +72,7 @@ interface GameRecordDao {
     suspend fun clear()
 }
 
-@Database(entities = [GameRecordEntity::class], version = 2, exportSchema = false)
+@Database(entities = [GameRecordEntity::class], version = 3, exportSchema = false)
 abstract class ReviewDatabase : RoomDatabase() {
     abstract fun games(): GameRecordDao
 
@@ -109,9 +101,35 @@ abstract class ReviewDatabase : RoomDatabase() {
             }
         }
 
+        /** Room's own CREATE statement for schema 3 (copied from the generated ReviewDatabase_Impl). */
+        internal const val CREATE_GAMES_V3 = "CREATE TABLE IF NOT EXISTS `games` (`id` TEXT NOT NULL, `pgn` TEXT NOT NULL, " +
+            "`initialFen` TEXT NOT NULL, `mode` TEXT NOT NULL, `opponentLabel` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+            "`result` TEXT NOT NULL, `whiteAccuracy` REAL, `blackAccuracy` REAL, `moveClassificationsJson` TEXT NOT NULL, " +
+            "`timestamp` INTEGER NOT NULL, `isSynced` INTEGER NOT NULL, `category` TEXT, `userSide` TEXT, `eco` TEXT, " +
+            "`openingName` TEXT, `opponentRating` INTEGER, `userRating` INTEGER, `skillsJson` TEXT, PRIMARY KEY(`id`))"
+
+        /** Every column of schema 3, in table order (the points / prediction columns are gone). */
+        private const val V3_COLUMNS = "id, pgn, initialFen, mode, opponentLabel, title, result, whiteAccuracy, blackAccuracy, " +
+            "moveClassificationsJson, timestamp, isSynced, category, userSide, eco, openingName, opponentRating, userRating, skillsJson"
+
+        /**
+         * 2 → 3 (1.14): the move-points system is retired. The table is rebuilt without its eight
+         * columns (whitePoints … blackCorrect), copying every game, accuracy, badge, opening and
+         * skill unchanged. SQLite before 3.35 (Android < 14) cannot DROP COLUMN, hence the copy;
+         * it runs in Room's migration transaction, so a failure leaves schema 2 untouched.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(CREATE_GAMES_V3.replace("`games`", "`games_v3`"))
+                db.execSQL("INSERT INTO games_v3 ($V3_COLUMNS) SELECT $V3_COLUMNS FROM games")
+                db.execSQL("DROP TABLE games")
+                db.execSQL("ALTER TABLE games_v3 RENAME TO games")
+            }
+        }
+
         fun get(context: Context): ReviewDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, ReviewDatabase::class.java, "review_history.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build().also { instance = it }
         }
     }

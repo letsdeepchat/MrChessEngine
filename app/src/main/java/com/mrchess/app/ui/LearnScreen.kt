@@ -1,5 +1,12 @@
 package com.mrchess.app.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.StrokeCap
+import com.mrchess.app.ui.theme.tabular
+import com.mrchess.app.ui.theme.GoldButton
+import com.mrchess.app.ui.theme.WalnutCard
+import com.mrchess.app.ui.theme.MrTokens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,7 +77,11 @@ import com.mrchess.core.review.OpeningTracker
 import com.mrchess.core.rules.Position
 import com.mrchess.core.rules.Side
 
-private val Green = Color(0xFF81B64C)
+private val Green = MrTokens.SemanticEmerald
+private val Gold = MrTokens.AccentGold
+
+/** Category accent for card [i]: Amber Gold, Warm Coral, Berry Rose, Meadow Emerald in turn. */
+private fun accentFor(i: Int): Color = MrTokens.CategoryAccents[i.mod(MrTokens.CategoryAccents.size)]
 
 /**
  * Learn tab: Fundamentals | Openings | Endgames (same segmented bar as Play). [practiceBoard]
@@ -132,18 +143,21 @@ private fun LearnHome(st: LearnUiState, c: LearnController) {
 
 @Composable
 private fun DifficultyBadge(d: Difficulty) {
-    val color = when (d) { Difficulty.BEGINNER -> Green; Difficulty.INTERMEDIATE -> Color(0xFF5C8BB0); Difficulty.ADVANCED -> Color(0xFFCA3431) }
-    Surface(color = color.copy(alpha = 0.15f), contentColor = color, shape = RoundedCornerShape(50)) {
+    val color = when (d) { Difficulty.BEGINNER -> Green; Difficulty.INTERMEDIATE -> MrTokens.AccentGold; Difficulty.ADVANCED -> MrTokens.AccentCoral }
+    Surface(color = MrTokens.tonal(color), contentColor = color, shape = RoundedCornerShape(50), border = MrTokens.tonalBorder(color)) {
         Text(d.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
     }
 }
 
 @Composable
-private fun ProgressRow(done: Int, total: Int) {
+private fun ProgressRow(done: Int, total: Int, color: Color = Green) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        LinearProgressIndicator(progress = { if (total == 0) 0f else done / total.toFloat() }, modifier = Modifier.weight(1f).height(6.dp), color = Green)
+        LinearProgressIndicator(
+            progress = { if (total == 0) 0f else done / total.toFloat() }, modifier = Modifier.weight(1f).height(8.dp),
+            color = color, trackColor = color.copy(alpha = 0.15f), strokeCap = StrokeCap.Round, gapSize = 0.dp, drawStopIndicator = {},
+        )
         Spacer(Modifier.width(8.dp))
-        Text("$done / $total", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+        Text("$done / $total", style = MaterialTheme.typography.labelMedium.tabular(), fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -152,22 +166,23 @@ private fun ProgressRow(done: Int, total: Int) {
 private fun Journey(track: LearnTrack, p: LearnProgress, c: LearnController) {
     val (done, total) = p.trackDone(track)
     val next = p.nextLesson(track)
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-        Column(Modifier.padding(14.dp)) {
+    WalnutCard(Modifier.fillMaxWidth().padding(12.dp), accent = Gold, padding = 14.dp) {
+        Column {
             Text(if (track == LearnTrack.FUNDAMENTALS) "Fundamentals journey" else "Endgames journey", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("Beginner → Intermediate → Advanced", style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(8.dp))
-            ProgressRow(done, total)
+            ProgressRow(done, total, Gold)
             Spacer(Modifier.height(10.dp))
             if (next != null) {
                 val (ch, l) = next
-                Button(onClick = { c.continueTrack(track) }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                    Text((if (done == 0) "Start: " else "Continue: ") + "${ch.title} · ${ch.lessons.indexOf(l) + 1}. ${l.title}", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                GoldButton(
+                    (if (done == 0) "Start: " else "Continue: ") + "${ch.title} · ${ch.lessons.indexOf(l) + 1}. ${l.title}",
+                    onClick = { c.continueTrack(track) }, modifier = Modifier.fillMaxWidth(),
+                    icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)) },
+                )
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.EmojiEvents, null, tint = Color(0xFFF7C631)); Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Filled.EmojiEvents, null, tint = Gold); Spacer(Modifier.width(6.dp))
                     Text("Journey complete! Replay any lesson below.", fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -175,14 +190,20 @@ private fun Journey(track: LearnTrack, p: LearnProgress, c: LearnController) {
     }
     Curriculum.chapters(track).forEachIndexed { i, ch ->
         val chDone = p.chapterDone(ch)
-        Surface(
-            onClick = { c.openChapter(ch) }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
+        val accent = accentFor(i)
+        WalnutCard(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), accent = accent,
+            onClick = { c.openChapter(ch) }, padding = 14.dp,
         ) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${i + 1}. ${ch.title}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    if (chDone == ch.lessons.size) Icon(Icons.Filled.EmojiEvents, "Chapter complete", tint = Color(0xFFF7C631), modifier = Modifier.size(22.dp))
+                    // Numbered icon badge in the chapter's category colour.
+                    Box(Modifier.size(32.dp).background(MrTokens.tonal(accent), RoundedCornerShape(10.dp)).border(MrTokens.tonalBorder(accent), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                        Text("${i + 1}", color = accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall.tabular())
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(ch.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    if (chDone == ch.lessons.size) Icon(Icons.Filled.EmojiEvents, "Chapter complete", tint = Gold, modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -191,7 +212,7 @@ private fun Journey(track: LearnTrack, p: LearnProgress, c: LearnController) {
                     Text(ch.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(6.dp))
-                ProgressRow(chDone, ch.lessons.size)
+                ProgressRow(chDone, ch.lessons.size, accent)
             }
         }
     }
@@ -206,10 +227,10 @@ private fun ChapterDetail(ch: Chapter, p: LearnProgress, c: LearnController) {
     ch.lessons.forEachIndexed { i, l ->
         val key = ch.key(l)
         val done = p.isDone(key)
-        Surface(
-            onClick = { c.openLesson(ch, l) }, shape = RoundedCornerShape(12.dp),
-            color = if (key == nextKey) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        WalnutCard(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            accent = if (key == nextKey) MrTokens.AccentCoral else null,
+            onClick = { c.openLesson(ch, l) }, padding = 0.dp,
         ) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -221,7 +242,7 @@ private fun ChapterDetail(ch: Chapter, p: LearnProgress, c: LearnController) {
                             l.tasks.size == 1 -> "1 board exercise"
                             else -> "${l.tasks.size} board exercises"
                         } + if (key == nextKey) " · Next up" else "",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelSmall, color = if (key == nextKey) MrTokens.AccentCoral else MaterialTheme.colorScheme.primary,
                     )
                 }
                 if (done) Icon(Icons.Filled.CheckCircle, "Completed", tint = Green, modifier = Modifier.size(22.dp))
@@ -278,15 +299,15 @@ private fun GroupTitle(t: String) =
 
 @Composable
 private fun Mastery(stars: Int) {
-    Row { repeat(3) { i -> Icon(if (i < stars) Icons.Filled.Star else Icons.Filled.StarBorder, null, Modifier.size(16.dp), tint = Color(0xFFF7C631)) } }
+    Row { repeat(3) { i -> Icon(if (i < stars) Icons.Filled.Star else Icons.Filled.StarBorder, null, Modifier.size(16.dp), tint = Gold) } }
 }
 
 @Composable
 private fun LineCard(line: OpeningLine, p: LearnProgress, c: LearnController) {
     val lp = p.line(line.id, line.side)
-    Surface(
-        onClick = { c.startDrill(line) }, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    WalnutCard(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        accent = accentFor(line.id.hashCode()), onClick = { c.startDrill(line) }, padding = 0.dp,
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -304,7 +325,7 @@ private fun CustomOpeningCard(o: CustomOpening, p: LearnProgress, c: LearnContro
     val line = o.toLine()
     val lp = p.line(line.id, o.side)
     var confirm by remember { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+    Surface(shape = RoundedCornerShape(12.dp), color = MrTokens.tonal(MrTokens.AccentBerry), border = MrTokens.tonalBorder(MrTokens.AccentBerry), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text((if (o.eco.isNotBlank()) "${o.eco} · " else "") + o.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -422,8 +443,8 @@ private fun DrillActionBar(actions: List<DrillAction>, outerPadding: androidx.co
 @Composable
 private fun Feedback(st: LearnUiState, text: String, modifier: Modifier = Modifier) {
     Surface(
-        color = when (st.good) { true -> Color(0xFF2E7D32); false -> Color(0xFFC62828); null -> MaterialTheme.colorScheme.surfaceVariant },
-        contentColor = if (st.good == null) MaterialTheme.colorScheme.onSurfaceVariant else Color.White,
+        color = when (st.good) { true -> MrTokens.tonal(MrTokens.SemanticEmerald); false -> MrTokens.tonal(MrTokens.SemanticCrimson); null -> MrTokens.BgElevated },
+        contentColor = when (st.good) { true -> MrTokens.SemanticEmerald; false -> MrTokens.SemanticCrimson; null -> MaterialTheme.colorScheme.onSurfaceVariant },
         shape = RoundedCornerShape(10.dp),
         modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 44.dp),
     ) {

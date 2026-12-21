@@ -7,7 +7,6 @@ import com.mrchess.core.learn.OpeningCatalog
 import com.mrchess.core.puzzle.PuzzleHistory
 import com.mrchess.core.puzzle.PuzzleRecord
 import com.mrchess.core.puzzle.PuzzleStatus
-import com.mrchess.core.review.MovePoints
 import com.mrchess.core.review.MoveQuality
 import com.mrchess.core.rules.Side
 
@@ -91,14 +90,6 @@ data class GameStat(
     val qualities: List<MoveQuality?> = emptyList(),
     /** True when the first move of the game was White's (false for imported positions with Black to move). */
     val whiteMovesFirst: Boolean = true,
-    val whitePoints: Int? = null,
-    val blackPoints: Int? = null,
-    val whiteBonus: Int = 0,
-    val blackBonus: Int = 0,
-    val whiteGuesses: Int = 0,
-    val whiteCorrect: Int = 0,
-    val blackGuesses: Int = 0,
-    val blackCorrect: Int = 0,
     /** The player's phase / skill accuracies from Engine Review ("opening", "middlegame", "endgame", "tactics", "strategy"). */
     val skills: Map<String, Double> = emptyMap(),
 ) {
@@ -120,13 +111,6 @@ data class GameStat(
     /** Classified moves of [side]: ply index → quality. */
     fun movesOf(side: Side): List<Pair<Int, MoveQuality>> =
         qualities.mapIndexedNotNull { i, q -> if (q != null && moverAt(i) == side) i to q else null }
-
-    fun pointsOf(side: Side): Int =
-        (if (side == Side.WHITE) whitePoints else blackPoints) ?: movesOf(side).sumOf { MovePoints.of(it.second) }
-
-    fun bonusOf(side: Side) = if (side == Side.WHITE) whiteBonus else blackBonus
-    fun guessesOf(side: Side) = if (side == Side.WHITE) whiteGuesses else blackGuesses
-    fun correctOf(side: Side) = if (side == Side.WHITE) whiteCorrect else blackCorrect
 
     /** Counts of the player's move classes (both sides' in Two Player, where both are the player's). */
     fun userCounts(): Map<MoveQuality, Int> = userMoves().groupingBy { it.second }.eachCount()
@@ -179,9 +163,10 @@ data class ProfileReport(
     /** Highest-rated opponent beaten (online) or strongest bot beaten. */
     val bestWin: GameStat? = null,
     val averageAccuracy: Double? = null,
-    val averageMovePoints: Double? = null,
-    val predictionAccuracy: Double? = null,
-    val predictionBonus: Int = 0,
+    /** Average accuracy of the player's games as White (both sides' White moves in Two Player). */
+    val averageWhiteAccuracy: Double? = null,
+    /** Average accuracy of the player's games as Black (both sides' Black moves in Two Player). */
+    val averageBlackAccuracy: Double? = null,
     val classCounts: Map<MoveQuality, Int> = emptyMap(),
     val classMoves: Map<MoveQuality, List<MoveRef>> = emptyMap(),
     /** Rating (online / puzzles) or accuracy (bot, two player) per game, oldest first. */
@@ -198,7 +183,7 @@ data class ProfileReport(
 
 /**
  * Pure aggregation behind the profile: filters by time range and mode, and derives win/loss
- * stats, streaks, move classes (with the moves to jump to), points, predictions and the skill
+ * stats, streaks, move classes (with the moves to jump to), White / Black accuracy and the skill
  * categories. Runs off the main thread in the app.
  */
 object ProfileAnalytics {
@@ -244,14 +229,15 @@ object ProfileAnalytics {
         for (g in chrono) { if (g.outcome == Outcome.WIN) { cur++; best = maxOf(best, cur) } else cur = 0 }
         val bestWin = decided.filter { it.outcome == Outcome.WIN }.maxByOrNull { it.opponentRating ?: 0 }
         val accs = games.mapNotNull { it.userAccuracy }
-        val pts = games.filter { it.userSide != null || it.category == GameCategory.TWO_PLAYER }.map { g ->
-            if (g.category == GameCategory.TWO_PLAYER) (g.pointsOf(Side.WHITE) + g.pointsOf(Side.BLACK)) / 2.0 else g.pointsOf(g.userSide!!).toDouble()
+        fun sideAccuracies(side: Side) = games.mapNotNull { g ->
+            when {
+                g.category == GameCategory.TWO_PLAYER -> g.accuracy(side)
+                g.userSide == side -> g.accuracy(side)
+                else -> null
+            }
         }
-        var guesses = 0; var correct = 0; var bonus = 0
-        for (g in games) {
-            val sides = if (g.category == GameCategory.TWO_PLAYER) Side.entries else listOfNotNull(g.userSide)
-            for (s in sides) { guesses += g.guessesOf(s); correct += g.correctOf(s); bonus += g.bonusOf(s) }
-        }
+        val whiteAccs = sideAccuracies(Side.WHITE)
+        val blackAccs = sideAccuracies(Side.BLACK)
         val counts = HashMap<MoveQuality, Int>()
         val refs = HashMap<MoveQuality, MutableList<MoveRef>>()
         for (g in games) for ((ply, q) in g.userMoves()) {
@@ -271,9 +257,8 @@ object ProfileAnalytics {
             bestWinStreak = best,
             bestWin = bestWin,
             averageAccuracy = accs.takeIf { it.isNotEmpty() }?.average(),
-            averageMovePoints = pts.takeIf { it.isNotEmpty() }?.average(),
-            predictionAccuracy = if (guesses == 0) null else correct * 100.0 / guesses,
-            predictionBonus = bonus,
+            averageWhiteAccuracy = whiteAccs.takeIf { it.isNotEmpty() }?.average(),
+            averageBlackAccuracy = blackAccs.takeIf { it.isNotEmpty() }?.average(),
             classCounts = counts,
             classMoves = refs,
             trend = trend,

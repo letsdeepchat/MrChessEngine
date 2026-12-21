@@ -1,5 +1,6 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.MrTokens
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -177,9 +178,9 @@ fun ProfileCard(
                     Text("Sign in to back up games, puzzles and your username.", style = MaterialTheme.typography.bodySmall)
                     FilledTonalButton(onClick = cloud.onSignIn, modifier = Modifier.padding(top = 4.dp)) { Text("Sign in / Sign up") }
                 }
-                else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                else -> Column {
                     OutlinedButton(onClick = cloud.onSync) { Text("Sync now") }
-                    TextButton(onClick = cloud.onSignOut) { Text("Sign out") }
+                    com.mrchess.app.ui.theme.SignOutButton(cloud.onSignOut, cloud.signingOut, Modifier.padding(top = 8.dp))
                 }
             }
         }
@@ -242,16 +243,16 @@ fun ProfileAvatar(details: ProfileDetails, photo: AvatarPhoto?, googleUrl: Strin
 @Composable
 fun PresetAvatar(p: Avatars.Preset, size: Dp, modifier: Modifier = Modifier) {
     Box(modifier.size(size).background(Color(p.color), CircleShape), contentAlignment = Alignment.Center) {
-        Text(p.symbol, color = Color.White, fontSize = (size.value * 0.55f).sp)
+        Text(p.symbol, color = MrTokens.OnAccentDark, fontSize = (size.value * 0.55f).sp)
     }
 }
 
 @Composable
 fun Monogram(name: String, size: Dp, modifier: Modifier = Modifier) {
-    val palette = listOf(0xFF81B64C, 0xFF5C8BB0, 0xFFE58F2A, 0xFF1BACA6, 0xFFA88865, 0xFFCA3431)
+    val palette = AVATAR_PALETTE
     val color = Color(palette[(name.hashCode() and 0x7fffffff) % palette.size])
     Box(modifier.size(size).background(color, CircleShape), contentAlignment = Alignment.Center) {
-        Text(name.trim().removePrefix("@").firstOrNull()?.uppercase() ?: "?", color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
+        Text(name.trim().removePrefix("@").firstOrNull()?.uppercase() ?: "?", color = MrTokens.OnAccentDark, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
     }
 }
 
@@ -273,10 +274,10 @@ fun Avatar(photoUrl: String?, name: String, size: Dp) {
     if (b != null) {
         Image(b, null, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
     } else {
-        val palette = listOf(0xFF81B64C, 0xFF5C8BB0, 0xFFE58F2A, 0xFF1BACA6, 0xFFA88865, 0xFFCA3431)
+        val palette = AVATAR_PALETTE
         val color = Color(palette[(name.hashCode() and 0x7fffffff) % palette.size])
         Box(Modifier.size(size).background(color, CircleShape), contentAlignment = Alignment.Center) {
-            Text(name.trim().firstOrNull()?.uppercase() ?: "?", color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
+            Text(name.trim().firstOrNull()?.uppercase() ?: "?", color = MrTokens.OnAccentDark, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
         }
     }
 }
@@ -290,3 +291,6 @@ fun ProfileDialog(content: @Composable () -> Unit, onDismiss: () -> Unit) {
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
+
+/** Warm avatar backgrounds (gold, coral, berry, emerald, bronze, crimson): no blue. */
+private val AVATAR_PALETTE = listOf(0xFFF5A623, 0xFFFF6E54, 0xFFE06C9F, 0xFF3ECF72, 0xFFC98A4B, 0xFFF05454)

@@ -1,5 +1,6 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.MrTokens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -129,8 +130,8 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
                 if (ses.puzzle.solverMoves > 1) " (${ses.puzzle.solverMoves} moves)." else "."
         }
         Surface(
-            color = when (st.good) { true -> Color(0xFF2E7D32); false -> Color(0xFFC62828); null -> MaterialTheme.colorScheme.surfaceVariant },
-            contentColor = if (st.good == null) MaterialTheme.colorScheme.onSurfaceVariant else Color.White,
+            color = when (st.good) { true -> MrTokens.tonal(MrTokens.SemanticEmerald); false -> MrTokens.tonal(MrTokens.SemanticCrimson); null -> MrTokens.BgElevated },
+            contentColor = when (st.good) { true -> MrTokens.SemanticEmerald; false -> MrTokens.SemanticCrimson; null -> MaterialTheme.colorScheme.onSurfaceVariant },
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 44.dp),
         ) {
@@ -195,7 +196,7 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
                 }
             }
         } else {
-            TextButton(onClick = c::next, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Skip to another puzzle") }
+            TextButton(onClick = com.mrchess.app.ui.theme.rememberDebounced(action = c::next), modifier = Modifier.padding(horizontal = 4.dp)) { Text("Skip to another puzzle") }
         }
         Text(
             "Puzzle ${ses.puzzle.id} from the Lichess puzzle database (CC0). Only your first try at each puzzle changes your Elo; hints and solutions count as a miss.",

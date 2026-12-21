@@ -1,5 +1,6 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.MrTokens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -193,7 +194,7 @@ fun EditProfileScreen(
                                 UsernameCheck.Checking -> "Checking…"
                                 UsernameCheck.Idle -> "3–20 letters, digits or underscores. Unique, shown to opponents."
                             },
-                            color = if (check is UsernameCheck.Ok) Color(0xFF81B64C) else Color.Unspecified,
+                            color = if (check is UsernameCheck.Ok) MrTokens.SemanticEmerald else Color.Unspecified,
                         )
                     },
                 )

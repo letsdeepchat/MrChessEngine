@@ -105,7 +105,12 @@ import com.mrchess.app.audio.ChessVoiceNarrator
 import com.mrchess.core.engine.EngineStrength
 import com.mrchess.core.explain.Explanation
 import com.mrchess.core.review.GamePhase
-import com.mrchess.core.review.MovePoints
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.border
+import com.mrchess.app.ui.theme.MrTokens
+import com.mrchess.app.ui.theme.TNUM
 import com.mrchess.core.review.MoveQuality
 import com.mrchess.core.rules.Move
 import com.mrchess.core.rules.Piece
@@ -115,10 +120,11 @@ import com.mrchess.core.rules.Side
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val CardBg = Color(0xF01E1B2E) // #1E1B2E at 94 %
-private val CardBorder = Color(0xFF3D3654)
-private val CardText = Color(0xFFECE9F5)
-private val CardMuted = Color(0xFFB4ADC9)
+// Floating cards and the review dialog use the elevated walnut tokens.
+private val CardBg = MrTokens.BgElevated.copy(alpha = 0.97f)
+private val CardBorder = MrTokens.BorderSubtle
+private val CardText = MrTokens.TextPrimary
+private val CardMuted = MrTokens.TextSecondary
 
 private val HeaderH = 48.dp
 private val StripH = 40.dp
@@ -210,8 +216,6 @@ data class WorkspaceHooks(
     val actionsOverride: List<BarAction>? = null,
     /** ⋮ "Show Move Accuracy": live accuracy chips, board badges and the move strip's badges/scores. */
     val showAccuracy: Boolean = true,
-    /** ⋮ "Move predictions": the pre-move quality tag bar (Play Bot and Two Player only). */
-    val predictions: Boolean = false,
 )
 
 /**
@@ -280,7 +284,7 @@ fun UnifiedChessWorkspace(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val hint = st.currentHint
                 // Strict stack above the board, nothing positioned on top of anything else:
-                // hub tabs, then the W/B accuracy + points strip, then the move timer in its own row
+                // hub tabs, then the White / Black accuracy strip, then the move timer in its own row
                 // (a fixed-height slot, so switching it on/off or Time's up never moves anything).
                 Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     hooks.topSlot?.let { slot -> Box(Modifier.fillMaxWidth().padding(top = 4.dp)) { slot() } }
@@ -320,8 +324,7 @@ fun UnifiedChessWorkspace(
             )
             ActionBar(st, c)
             GameActionBar(actions)
-            if (hooks.predictions && st.canPredict && (st.selected != null || st.prediction != null)) PredictionBar(st, c)
-            else ModeBar(st, c)
+            ModeBar(st, c)
         }
 
         // ---- overlay layer (never affects layout) ----
@@ -379,11 +382,11 @@ private fun TabletopTurn(st: WorkspaceState, modifier: Modifier) {
     }
     Surface(
         shape = RoundedCornerShape(50),
-        color = if (black) Color(0xFF202020) else Color(0xFFF2F2F2),
-        border = BorderStroke(1.dp, Color(0xFF9E9E9E)),
+        color = if (black) MrTokens.BlackChip else MrTokens.WhiteChip,
+        border = BorderStroke(1.dp, MrTokens.BorderSubtle),
         modifier = modifier.graphicsLayer { rotationZ = if (st.topPlayerToMove && !st.gameOver) 180f else 0f },
     ) {
-        Text(text, color = if (black) Color.White else Color(0xFF202020), style = MaterialTheme.typography.labelLarge,
+        Text(text, color = if (black) MrTokens.BlackChipText else MrTokens.WhiteChipText, style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
     }
 }
@@ -436,81 +439,44 @@ internal fun boardBadges(t: com.mrchess.core.rules.GameTimeline): List<Pair<Int,
 }
 
 /**
- * Live status of both sides, from the moves classified so far: accuracy ("W 85.2%", with the
- * Show Move Accuracy setting) and cumulative move points incl. prediction bonuses ("+14 pts").
+ * Live White / Black accuracy from the moves classified so far ("W 85.2%", with the Show Move
+ * Accuracy setting). The bot's chip carries a fixed-size thinking slot, so the indicator appears
+ * beside the bot's side without moving anything.
  */
 @Composable
 private fun LiveScore(st: WorkspaceState, showAccuracy: Boolean, modifier: Modifier) {
     val sum = st.summary
-    val pts = st.timeline.points
     val w = sum.accuracy(Side.WHITE)
     val b = sum.accuracy(Side.BLACK)
     // Both chips stay on screen for the whole game ("–" until a side's first move is classified),
     // so neither side's numbers ever blink out while the next move is being analysed.
     if (w == null && b == null && st.timeline.nodes.isEmpty() && st.mode != SessionMode.PLAY_AI && st.mode != SessionMode.TWO_PLAYER) return
+    val botSide = if (st.mode == SessionMode.PLAY_AI && !st.analysisMode) st.userSide.opposite else null
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
         for ((side, acc) in listOf(Side.WHITE to w, Side.BLACK to b)) {
-            val p = pts[side]
-            val scored = p.byQuality.isNotEmpty()
+            val white = side == Side.WHITE
             Surface(
-                color = if (side == Side.WHITE) Color(0xFFF2F2F2) else Color(0xFF2B2B2B),
-                contentColor = if (side == Side.WHITE) Color(0xFF202020) else Color.White,
-                shape = RoundedCornerShape(6.dp),
+                color = if (white) MrTokens.WhiteChip else MrTokens.BlackChip,
+                contentColor = if (white) MrTokens.WhiteChipText else MrTokens.BlackChipText,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, if (white) MrTokens.WhiteSideAccent.copy(alpha = 0.5f) else MrTokens.BlackSideAccent.copy(alpha = 0.6f)),
             ) {
-                Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (side == Side.WHITE) "W" else "B", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (white) "W" else "B", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     if (showAccuracy) Text(
                         " " + (acc?.let { "%.1f%%".format(it) } ?: "–"),
-                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TNUM), fontWeight = FontWeight.Bold,
                         modifier = Modifier.widthIn(min = 44.dp), maxLines = 1, softWrap = false,
                     )
-                    Text(
-                        (if (showAccuracy) "· " else " ") + (if (scored) MovePoints.signed(p.total) else "–") + " pts",
-                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1,
-                        color = when {
-                            !scored -> Color.Unspecified
-                            p.total > 0 -> if (side == Side.WHITE) Color(0xFF2E7D32) else Color(0xFF9CCC65)
-                            p.total < 0 -> if (side == Side.WHITE) Color(0xFFC62828) else Color(0xFFEF9A9A)
-                            else -> Color.Unspecified
-                        },
-                        modifier = Modifier.widthIn(min = 52.dp), softWrap = false,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Pre-move prediction bar, in place of the mode bar while a player is choosing a move: tap the
- * quality you expect this move to get. A match with the engine's verdict earns bonus points.
- */
-@Composable
-private fun PredictionBar(st: WorkspaceState, c: WorkspaceController) {
-    Row(
-        Modifier.fillMaxWidth().height(ModeH).padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Predict", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("+${MovePoints.PREDICTION_BONUS} bonus", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        for (q in MovePoints.PREDICTABLE) {
-            val on = st.prediction == q
-            Surface(
-                onClick = { c.setPrediction(q) },
-                shape = RoundedCornerShape(50),
-                color = if (on) Color(q.color) else MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = if (on) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                border = BorderStroke(1.dp, Color(q.color)),
-                modifier = Modifier.weight(1f).height(38.dp),
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Text(q.symbol, fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text(
-                        q.label, fontSize = 10.sp, lineHeight = 11.sp,
-                        fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
-                    )
+                    if (side == botSide) {
+                        Spacer(Modifier.width(4.dp))
+                        Box(Modifier.size(12.dp).alpha(if (st.engineThinking) 1f else 0f), contentAlignment = Alignment.Center) {
+                            if (st.engineThinking) CircularProgressIndicator(
+                                Modifier.size(11.dp), strokeWidth = 1.5.dp,
+                                color = if (white) MrTokens.WhiteChipText else MrTokens.AccentGold,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -528,14 +494,13 @@ private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Mod
     val k = clock ?: return
     if (k.book) return
     val urgent = k.urgent
-    val scale by animateFloatAsState(if (urgent && !k.timeUp && k.left % 2 == 1) 1.12f else 1f, tween(150), label = "timerPulse")
-    val fg = if (urgent) Color.White else Color(0xFF202020)
+    // Steady badge: the colour changes when time runs low, nothing pulses or moves.
+    val fg = MrTokens.OnAccentDark
     Surface(
         shape = RoundedCornerShape(50),
-        color = if (urgent) Color(0xFFE53935) else Color(0xFFF7C631),
+        color = if (urgent) MrTokens.SemanticCrimson else MrTokens.SemanticAmber,
         contentColor = fg,
         modifier = modifier.graphicsLayer {
-            scaleX = scale; scaleY = scale
             rotationZ = if (st.tabletop && st.topPlayerToMove) 180f else 0f
         },
     ) {
@@ -547,7 +512,7 @@ private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Mod
             Spacer(Modifier.width(5.dp))
             Text(
                 if (k.timeUp) "Move ${k.moveNumber} · Time's up" else "Move ${k.moveNumber} · ${k.left}s",
-                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TNUM), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -635,7 +600,7 @@ private fun MoveStrip(st: WorkspaceState, c: WorkspaceController, showAccuracy: 
     ) {
         if (t.nodes.isEmpty()) item { Text("No moves yet", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         itemsIndexed(t.nodes, key = { i, n -> "$i:${n.uci}" }) { i, node ->
-            MovePill(t.moveLabel(i), node.annotation, active = i == t.currentPly - 1, showAccuracy, node.prediction) { c.goTo(i + 1) }
+            MovePill(t.moveLabel(i), node.annotation, active = i == t.currentPly - 1, showAccuracy) { c.goTo(i + 1) }
         }
     }
 }
@@ -648,16 +613,17 @@ private fun MoveStrip(st: WorkspaceState, c: WorkspaceController, showAccuracy: 
 @Composable
 private fun MovePill(
     label: String, a: com.mrchess.core.review.MoveAnnotation?, active: Boolean, showAccuracy: Boolean,
-    prediction: MoveQuality? = null, onClick: () -> Unit,
+    onClick: () -> Unit,
 ) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
-        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        color = if (active) MaterialTheme.colorScheme.primaryContainer else MrTokens.BgSurface,
+        border = BorderStroke(1.dp, if (active) MrTokens.AccentGold.copy(alpha = 0.5f) else MrTokens.BorderSubtle),
         modifier = Modifier.height(30.dp),
     ) {
         Row(Modifier.padding(start = 8.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+            Text(label, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TNUM), fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
             if (!showAccuracy) return@Row
             Spacer(Modifier.width(4.dp))
             Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
@@ -670,16 +636,6 @@ private fun MovePill(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            // Prediction result: 🎯 +bonus on a match, ✗ on a miss, the pending tag while classifying.
-            if (prediction != null) Text(
-                when {
-                    a == null -> " ${prediction.symbol}?"
-                    a.quality == prediction -> " 🎯+${MovePoints.PREDICTION_BONUS}"
-                    else -> " ✗"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (a != null && a.quality != prediction) Color(0xFFE57373) else MaterialTheme.colorScheme.primary,
-            )
         }
     }
 }
@@ -792,7 +748,7 @@ private fun CoachCard(st: WorkspaceState, c: WorkspaceController, narrator: Ches
                 Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 2)
                 val evalText = node?.annotation?.evalBeforeWhite?.display() ?: hint?.scoreWhite?.display()
                 evalText?.let {
-                    Surface(color = Color(0xFF3D3654), shape = RoundedCornerShape(6.dp)) {
+                    Surface(color = MrTokens.BgSurface, shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, CardBorder)) {
                         Text(it, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelLarge, color = CardText)
                     }
                 }
@@ -837,7 +793,7 @@ private fun HintBody(e: Explanation, pos: Position, onPlay: (Move) -> Unit, canP
             style = MaterialTheme.typography.bodySmall, color = CardMuted,
         )
     }
-    if (canPlay) TextButton(onClick = { onPlay(e.move) }, contentPadding = PaddingValues(0.dp)) { Text("Play ${e.san}", color = Color(0xFF9FC5FF)) }
+    if (canPlay) TextButton(onClick = { onPlay(e.move) }, contentPadding = PaddingValues(0.dp)) { Text("Play ${e.san}", color = MrTokens.AccentGold, fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -845,7 +801,7 @@ private fun InsightBody(a: com.mrchess.core.review.MoveAnnotation?, san: String)
     if (a == null) { Text("Classifying $san…", color = CardMuted); return }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Surface(color = Color(a.quality.color), shape = RoundedCornerShape(6.dp)) {
-            Text("${a.quality.symbol} ${a.quality.label}", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+            Text("${a.quality.symbol} ${a.quality.label}", color = MrTokens.OnAccentDark, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
         }
         Spacer(Modifier.width(8.dp))
         Text("${a.evalBeforeWhite.display()} → ${a.evalAfterWhite.display()}", color = CardMuted, style = MaterialTheme.typography.bodySmall)
@@ -854,14 +810,14 @@ private fun InsightBody(a: com.mrchess.core.review.MoveAnnotation?, san: String)
     Text(a.rationale, style = MaterialTheme.typography.bodyMedium)
     a.bestExplanation?.let { b ->
         Spacer(Modifier.height(6.dp))
-        Text("Blue arrow: ${b.san} (best). Orange arrow: $san (played).", style = MaterialTheme.typography.bodySmall, color = CardMuted)
+        Text("Green arrow: ${b.san} (best). Gold arrow: $san (played).", style = MaterialTheme.typography.bodySmall, color = CardMuted)
         if (b.line.size > 1) Text("Best line: ${b.line.take(4).joinToString(" ")}", style = MaterialTheme.typography.bodySmall, color = CardMuted)
     }
 }
 
 @Composable
 private fun TagChip(text: String) {
-    Surface(color = Color(0xFF2E2A42), shape = RoundedCornerShape(50), border = BorderStroke(1.dp, CardBorder)) {
+    Surface(color = MrTokens.tonal(MrTokens.AccentGold), shape = RoundedCornerShape(50), border = MrTokens.tonalBorder(MrTokens.AccentGold)) {
         Text(text, style = MaterialTheme.typography.labelMedium, color = CardText, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
     }
 }
@@ -886,7 +842,7 @@ private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: (
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                 // ---- summary header
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.QueryStats, null, Modifier.size(20.dp), tint = Color(0xFF81B64C))
+                    Icon(Icons.Filled.QueryStats, null, Modifier.size(20.dp), tint = MrTokens.AccentGold)
                     Spacer(Modifier.width(6.dp))
                     Text("Engine Review", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     IconButton(onClick = c::closeSummary) { Icon(Icons.Filled.Close, "Close", tint = CardText) }
@@ -894,9 +850,9 @@ private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: (
                 val w = st.timeline.tags["White"] ?: "White"
                 val b = st.timeline.tags["Black"] ?: "Black"
                 Text("$w vs $b · ${st.timeline.toGame().result.pgn} · ${(moves.size + 1) / 2} moves", color = CardMuted, style = MaterialTheme.typography.bodySmall)
-                Surface(color = Color(0xFF2E2A42), shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, CardBorder), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                Surface(color = MrTokens.BgSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, CardBorder), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
                     Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(16.dp), tint = Color(0xFFA88865))
+                        Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(16.dp), tint = MrTokens.BlackSideAccent)
                         Spacer(Modifier.width(6.dp))
                         Text(
                             opening?.let { "Opening: ${it.eco} ${it.name}" } ?: "Opening: not in the book",
@@ -906,34 +862,19 @@ private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: (
                 }
                 if (sum.total == 0) { Spacer(Modifier.height(8.dp)); Text("Play some moves first.", color = CardMuted); return@Column }
                 if (sum.annotated < sum.total) Text("Analysed ${sum.annotated} of ${sum.total} moves…", color = CardMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-                val pts = st.timeline.points
 
-                // ---- total points captured, White vs Black
-                SectionTitle("Total points")
+                // ---- White / Black accuracy, side by side (the headline numbers)
+                SectionTitle("Accuracy")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (side in Side.entries) {
-                        val p = pts[side]
-                        val lead = p.total > pts[side.opposite].total
-                        Surface(
-                            color = if (side == Side.WHITE) Color(0xFFF2F2F2) else Color(0xFF2B2B2B),
-                            contentColor = if (side == Side.WHITE) Color(0xFF202020) else Color.White,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(if (lead) 2.dp else 1.dp, if (lead) Color(0xFF81B64C) else CardBorder),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                                Text(st.timeline.tags[side.label] ?: side.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${MovePoints.signed(p.total)} pts", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                Text("${MovePoints.signed(p.movePoints)} moves · +${p.bonus} bonus", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
+                        AccuracyCard(st.timeline.tags[side.label] ?: side.label, side, sum.accuracy(side), Modifier.weight(1f))
                     }
                 }
 
                 // ---- move classifications (primary)
                 SectionTitle("Move classifications")
                 Row {
-                    Text("count (points)", Modifier.weight(1.4f), color = CardMuted, style = MaterialTheme.typography.labelSmall)
+                    Text("moves", Modifier.weight(1.4f), color = CardMuted, style = MaterialTheme.typography.labelSmall)
                     for (side in Side.entries) Text(st.timeline.tags[side.label] ?: side.label, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 for (q in MoveQuality.SUMMARY) {
@@ -941,7 +882,6 @@ private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: (
                         Row(Modifier.weight(1.4f), verticalAlignment = Alignment.CenterVertically) {
                             QualityDot(q, 20.dp)
                             Text("  ${q.label}", fontWeight = FontWeight.SemiBold)
-                            Text(" ${MovePoints.signed(MovePoints.of(q))}", color = CardMuted, style = MaterialTheme.typography.labelSmall)
                         }
                         for (side in Side.entries) {
                             val n = sum.count(side, q)
@@ -954,33 +894,13 @@ private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: (
                                     n.toString(),
                                     color = if (n > 0) Color(q.color) else CardMuted,
                                     fontWeight = if (n > 0) FontWeight.Bold else FontWeight.Normal,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = TNUM),
                                 )
-                                if (n > 0 && MovePoints.of(q) != 0) Text(" (${MovePoints.signed(n * MovePoints.of(q))})", color = CardMuted, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
                 }
                 Text("Tap a count to jump to that move.", style = MaterialTheme.typography.bodySmall, color = CardMuted)
-
-                // ---- points and predictions
-                HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
-                SectionTitle("Points & predictions", top = 0.dp)
-                val rows = listOf<Pair<String, (MovePoints.SideScore) -> String>>(
-                    "Move points" to { MovePoints.signed(it.movePoints) },
-                    "Predictions correct" to { if (it.guesses == 0) "–" else "${it.correct} / ${it.judged}" + if (it.judged < it.guesses) " (${it.guesses - it.judged}…)" else "" },
-                    "Prediction accuracy" to { p -> p.predictionAccuracy?.let { "%.0f%%".format(it) } ?: "–" },
-                    "Bonus points" to { "+${it.bonus}" },
-                    "Total points" to { MovePoints.signed(it.total) },
-                )
-                for ((i, row) in rows.withIndex()) {
-                    val last = i == rows.lastIndex
-                    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(row.first, Modifier.weight(1.4f), color = if (last) CardText else CardMuted, fontWeight = if (last) FontWeight.Bold else FontWeight.Normal)
-                        for (side in Side.entries) Text(row.second(pts[side]), Modifier.weight(1f), fontWeight = if (last) FontWeight.Bold else FontWeight.SemiBold)
-                    }
-                }
-                Text("Correct prediction: +${MovePoints.PREDICTION_BONUS} bonus on top of the move's points.", style = MaterialTheme.typography.bodySmall, color = CardMuted)
 
                 // ---- game rating
                 HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
@@ -1032,7 +952,8 @@ private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: (
                 Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = onStartReview, modifier = Modifier.fillMaxWidth().height(48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF81B64C), contentColor = Color.White),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MrTokens.AccentGold, contentColor = MrTokens.OnAccentDark),
                 ) { Text("Start Review", fontWeight = FontWeight.Bold) }
             }
         }
@@ -1048,19 +969,53 @@ private fun SectionTitle(text: String, top: androidx.compose.ui.unit.Dp = 10.dp)
 @Composable
 private fun QualityDot(q: MoveQuality, size: androidx.compose.ui.unit.Dp) {
     Box(Modifier.size(size).background(Color(q.color), RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
-        Text(q.symbol, color = Color.White, fontSize = (size.value * 0.5f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(q.symbol, color = MrTokens.OnAccentDark, fontSize = (size.value * 0.5f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
-/** White or dark rounded badge, like Chess.com's accuracy / rating chips. */
+/** Ivory (White) or walnut (Black) rounded badge for ratings and accuracies. */
 @Composable
 private fun RatingPill(text: String, side: Side, modifier: Modifier) {
     Box(modifier) {
         Surface(
-            color = if (side == Side.WHITE) Color(0xFFF2F2F2) else Color(0xFF2B2B2B),
-            contentColor = if (side == Side.WHITE) Color(0xFF202020) else Color.White,
+            color = if (side == Side.WHITE) MrTokens.WhiteChip else MrTokens.BlackChip,
+            contentColor = if (side == Side.WHITE) MrTokens.WhiteChipText else MrTokens.BlackChipText,
             shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, CardBorder),
-        ) { Text(text, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)) }
+        ) { Text(text, fontWeight = FontWeight.Bold, style = LocalTextStyle.current.copy(fontFeatureSettings = TNUM), modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)) }
+    }
+}
+
+/**
+ * Headline accuracy for one side: big tabular percentage over a rounded progress bar, Warm Ivory
+ * for White and Amber-Bronze for Black.
+ */
+@Composable
+internal fun AccuracyCard(name: String, side: Side, accuracy: Double?, modifier: Modifier = Modifier) {
+    val accent = if (side == Side.WHITE) MrTokens.WhiteSideAccent else MrTokens.BlackSideAccent
+    Surface(
+        color = Color.Transparent, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+        modifier = modifier,
+    ) {
+        Column(Modifier.background(MrTokens.CardGradient).padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).background(if (side == Side.WHITE) MrTokens.WhiteChip else MrTokens.BlackChip, RoundedCornerShape(3.dp)).border(1.dp, accent, RoundedCornerShape(3.dp)))
+                Spacer(Modifier.width(6.dp))
+                Text("${side.label} accuracy", style = MaterialTheme.typography.labelMedium, color = MrTokens.TextSecondary, maxLines = 1)
+            }
+            Text(name, style = MaterialTheme.typography.labelSmall, color = MrTokens.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                accuracy?.let { "%.1f%%".format(it) } ?: "–",
+                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = TNUM),
+                fontWeight = FontWeight.Bold, color = accent,
+            )
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = { ((accuracy ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(6.dp),
+                color = accent, trackColor = accent.copy(alpha = 0.15f), strokeCap = StrokeCap.Round, gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
+        }
     }
 }
 
@@ -1087,8 +1042,6 @@ private fun shareText(st: WorkspaceState): String {
         com.mrchess.core.review.OpeningTracker.ofGame(t)?.let { appendLine("Opening: ${it.eco} ${it.name}") }
         appendLine("Accuracy: $w ${sum.accuracyWhite?.let { "%.1f%%".format(it) } ?: "–"} · $b ${sum.accuracyBlack?.let { "%.1f%%".format(it) } ?: "–"}")
         appendLine("Game rating: $w ${sum.gameRating(Side.WHITE, ratingBase(t, Side.WHITE)) ?: "–"} · $b ${sum.gameRating(Side.BLACK, ratingBase(t, Side.BLACK)) ?: "–"}")
-        val pw = t.points.white; val pb = t.points.black
-        appendLine("Total points: $w ${MovePoints.signed(pw.total)} · $b ${MovePoints.signed(pb.total)} (prediction bonus +${pw.bonus} / +${pb.bonus})")
         for (q in MoveQuality.SUMMARY) {
             val nw = sum.count(Side.WHITE, q); val nb = sum.count(Side.BLACK, q)
             if (nw + nb > 0) appendLine("${q.symbol} ${q.label}: $nw / $nb")
@@ -1123,7 +1076,10 @@ fun NewGameDialog(initialElo: Int, initialColor: SideChoice, onDismiss: () -> Un
                 }
             }
         },
-        confirmButton = { Button(onClick = { onStart(color, elo, saveDefault) }) { Text("Start") } },
+        confirmButton = {
+            val start = com.mrchess.app.ui.theme.rememberDebounced { onStart(color, elo, saveDefault) }
+            Button(onClick = start, shape = RoundedCornerShape(14.dp)) { Text("Start Match", fontWeight = FontWeight.Bold) }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
@@ -1157,7 +1113,10 @@ fun TwoPlayerNewGameDialog(current: SideChoice, onDismiss: () -> Unit, onStart: 
                 }
             }
         },
-        confirmButton = { Button(onClick = { onStart(color) }) { Text("Start") } },
+        confirmButton = {
+            val start = com.mrchess.app.ui.theme.rememberDebounced { onStart(color) }
+            Button(onClick = start, shape = RoundedCornerShape(14.dp)) { Text("Start Match", fontWeight = FontWeight.Bold) }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

@@ -1,5 +1,6 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.MrTokens
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedTextField
 import android.os.SystemClock
@@ -122,7 +123,7 @@ private fun Lobby(st: OnlineUiState, c: OnlineController, username: String, onSi
         if (!searching) {
             Button(
                 onClick = c::findMatch, modifier = Modifier.fillMaxWidth().height(52.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF81B64C), contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = MrTokens.AccentGold, contentColor = MrTokens.OnAccentDark),
             ) { Text("Find Match", fontWeight = FontWeight.Bold) }
             if (onSignIn != null) TextButton(onClick = onSignIn) { Text("Sign in to keep your rating across phones") }
             Spacer(Modifier.height(12.dp))
@@ -201,7 +202,7 @@ private fun LiveGame(st: OnlineUiState, c: OnlineController) {
 @Composable
 private fun PlayerBar(name: String, rating: Int, side: Side, st: OnlineUiState) {
     Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Surface(color = if (side == Side.WHITE) Color(0xFFF2F2F2) else Color(0xFF2B2B2B), shape = RoundedCornerShape(4.dp), modifier = Modifier.size(14.dp)) {}
+        Surface(color = if (side == Side.WHITE) MrTokens.WhiteChip else MrTokens.BlackChip, shape = RoundedCornerShape(4.dp), border = androidx.compose.foundation.BorderStroke(1.dp, MrTokens.BorderSubtle), modifier = Modifier.size(14.dp)) {}
         Spacer(Modifier.width(8.dp))
         Text(name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         Text("  ($rating)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -222,8 +223,8 @@ private fun Clock(st: OnlineUiState, side: Side) {
     val ms = st.clockMs(side, now)
     val low = ms < 20_000
     Surface(
-        color = when { running && low -> Color(0xFFCA3431); running -> MaterialTheme.colorScheme.primary; else -> MaterialTheme.colorScheme.surfaceVariant },
-        contentColor = if (running) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = when { running && low -> MrTokens.SemanticCrimson; running -> MrTokens.AccentGold; else -> MrTokens.BgElevated },
+        contentColor = if (running) MrTokens.OnAccentDark else MaterialTheme.colorScheme.onSurfaceVariant,
         shape = RoundedCornerShape(6.dp),
     ) {
         Text(formatClock(ms), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.width(76.dp).padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 1)
@@ -295,7 +296,7 @@ private fun FinishedBar(st: OnlineUiState, c: OnlineController) {
             g.termination?.let { Text("  · $it", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)) }
                 ?: Spacer(Modifier.weight(1f))
             st.ratingChange?.let { d ->
-                Text("${st.rating} (${if (d >= 0) "+" else "−"}${kotlin.math.abs(d)})", fontWeight = FontWeight.Bold, color = if (d >= 0) Color(0xFF81B64C) else Color(0xFFCA3431))
+                Text("${st.rating} (${if (d >= 0) "+" else "−"}${kotlin.math.abs(d)})", fontWeight = FontWeight.Bold, color = if (d >= 0) MrTokens.SemanticEmerald else MrTokens.SemanticCrimson)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {

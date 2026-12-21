@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BoardThemeSheet(current: BoardTheme, onPick: (BoardTheme) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = com.mrchess.app.ui.theme.MrTokens.BgElevated) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("Board theme", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(12.dp))
@@ -70,7 +70,7 @@ fun BoardThemeSheet(current: BoardTheme, onPick: (BoardTheme) -> Unit, onDismiss
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SoundPackSheet(current: com.mrchess.app.audio.SoundPack, onPick: (com.mrchess.app.audio.SoundPack) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = com.mrchess.app.ui.theme.MrTokens.BgElevated) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("Board sounds", style = MaterialTheme.typography.titleMedium)
             Text("Tap a pack to hear it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -32,19 +32,25 @@ class Coach(
     fun invalidate() { currentStrength = null }
 
     private suspend fun ensure(strength: EngineStrength) {
-        if (currentStrength != strength) {
+        // Think time is a search parameter, not an engine option: only re-configure (setoption +
+        // isready) when the options themselves change.
+        val options = strength.copy(label = "", moveTimeMs = 0)
+        if (currentStrength != options) {
             engine.configure(strength, threads, hashMb)
-            currentStrength = strength
+            currentStrength = options
         }
     }
 
-    /** Applies threads and hash ahead of the first move, so the first reply isn't delayed. */
-    suspend fun warmUp() = lock.withLock { if (currentStrength == null) ensure(EngineStrength.FULL) }
+    /**
+     * Applies threads, hash and (optionally) the bot's strength ahead of the first move, so the
+     * first reply isn't delayed by engine set-up.
+     */
+    suspend fun warmUp(strength: EngineStrength = EngineStrength.FULL) = lock.withLock { ensure(strength) }
 
-    suspend fun opponentMove(pos: Position, strength: EngineStrength): Move? {
+    suspend fun opponentMove(pos: Position, strength: EngineStrength, moveTimeMs: Long = strength.moveTimeMs): Move? {
         val r = lock.withLock {
             ensure(strength)
-            engine.search(pos.toFen(), SearchLimit.MoveTime(strength.moveTimeMs))
+            engine.search(pos.toFen(), SearchLimit.MoveTime(moveTimeMs))
         }
         return r.bestMove?.let { Move.fromUci(it) }?.takeIf { pos.isLegal(it) }
     }

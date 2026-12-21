@@ -1,5 +1,6 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.MrTokens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -56,10 +57,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val WelcomeTop = Color(0xFF1E1B2E)
-private val WelcomeBottom = Color(0xFF2E2647)
-private val Accent = Color(0xFF81B64C)
-private val Muted = Color(0xFFB4ADC9)
+private val WelcomeTop = MrTokens.BgCanvas
+private val WelcomeBottom = MrTokens.BgElevated
+private val Accent = MrTokens.AccentGold
+private val Muted = MrTokens.TextSecondary
 
 /**
  * First-launch screen (also opened later from ⋮ or the Review tab). Signing in only backs up the
@@ -82,7 +83,7 @@ fun WelcomeScreen(
     ) {
         if (dismissible) {
             IconButton(onClick = onGuest, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
-                Icon(Icons.Filled.Close, "Close", tint = Color.White)
+                Icon(Icons.Filled.Close, "Close", tint = MrTokens.TextPrimary)
             }
         }
         Column(
@@ -91,11 +92,11 @@ fun WelcomeScreen(
         ) {
             Spacer(Modifier.height(72.dp))
             Box(
-                Modifier.size(112.dp).background(Brush.linearGradient(listOf(Accent, Color(0xFF5C8BB0))), RoundedCornerShape(28.dp)),
+                Modifier.size(112.dp).background(Brush.linearGradient(listOf(MrTokens.AccentGoldPressed, Accent, MrTokens.AccentCoral)), RoundedCornerShape(28.dp)),
                 contentAlignment = Alignment.Center,
-            ) { Text("♞︎", fontSize = 72.sp, color = Color.White) }
+            ) { Text("♞︎", fontSize = 72.sp, color = MrTokens.OnAccentDark) }
             Spacer(Modifier.height(24.dp))
-            Text("MrChess", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Text("MrChess", color = MrTokens.TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text("Play. Analyze. Master Chess.", color = Muted, fontSize = 17.sp)
             Spacer(Modifier.height(20.dp))
@@ -103,11 +104,11 @@ fun WelcomeScreen(
                 "A chess engine up to 3200 Elo, fully offline",
                 "Best move + why, live coach and Engine Review",
                 "Grandmaster puzzles with your Elo estimate",
-            ).forEach { Text("•  $it", color = Color(0xFFE6E1F2), fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) }
+            ).forEach { Text("•  $it", color = MrTokens.TextPrimary, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) }
             Spacer(Modifier.height(40.dp))
             Button(
                 onClick = onGoogle, enabled = !busy && cloudAvailable,
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF1F1F1F)),
+                colors = ButtonDefaults.buttonColors(containerColor = MrTokens.TextPrimary, contentColor = MrTokens.OnAccentDark),
                 shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
                 GoogleG(20.dp); Spacer(Modifier.width(12.dp))
@@ -117,18 +118,19 @@ fun WelcomeScreen(
             OutlinedButton(
                 onClick = { showEmail = true }, enabled = !busy && cloudAvailable,
                 shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(52.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MrTokens.AccentGold),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MrTokens.AccentGold.copy(alpha = 0.5f)),
             ) {
                 Icon(Icons.Filled.Email, null); Spacer(Modifier.width(12.dp))
                 Text("Continue with Email", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
             Spacer(Modifier.height(8.dp))
             if (busy) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
-                CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                CircularProgressIndicator(Modifier.size(18.dp), color = MrTokens.AccentGold, strokeWidth = 2.dp)
                 Text("  Signing in…", color = Muted)
             }
             TextButton(onClick = onGuest, enabled = !busy) {
-                Text(if (dismissible) "Not now" else "Play as Guest", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (dismissible) "Not now" else "Play as Guest", color = MrTokens.AccentGold, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
             Text(
                 "Every feature works as a guest. Signing in only backs up your game history so you can review it on any phone.",
@@ -200,6 +202,7 @@ fun GoogleG(size: Dp) {
         val topLeft = Offset(inset, inset)
         fun arc(color: Color, start: Float, sweep: Float) =
             drawArc(color, start, sweep, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(stroke))
+        // Google's "G" mark keeps Google's brand colours (a media asset, exempt from the app palette).
         arc(Color(0xFF4285F4), -5f, 50f)    // blue, right
         arc(Color(0xFF34A853), 45f, 90f)    // green, bottom
         arc(Color(0xFFFBBC05), 135f, 70f)   // yellow, left

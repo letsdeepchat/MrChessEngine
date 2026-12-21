@@ -385,8 +385,6 @@ class ProfileController(
                 opponent = e.opponentLabel, opponentRating = e.opponentRating, userRating = e.userRating,
                 eco = e.eco, openingName = e.openingName, whiteAccuracy = e.whiteAccuracy, blackAccuracy = e.blackAccuracy,
                 qualities = qualities, whiteMovesFirst = e.initialFen.split(' ').getOrNull(1) != "b",
-                whitePoints = e.whitePoints, blackPoints = e.blackPoints, whiteBonus = e.whiteBonus, blackBonus = e.blackBonus,
-                whiteGuesses = e.whiteGuesses, whiteCorrect = e.whiteCorrect, blackGuesses = e.blackGuesses, blackCorrect = e.blackCorrect,
                 skills = skills,
             )
         }

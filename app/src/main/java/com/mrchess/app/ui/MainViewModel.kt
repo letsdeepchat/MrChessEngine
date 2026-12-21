@@ -106,9 +106,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** ⋮ "Timer Preset" (Blitz / Standard / Deep Thinking); persisted. */
     val timerPreset: StateFlow<com.mrchess.core.learn.TimerPreset> get() = mrApp.settings.timerPreset
     fun setTimerPreset(p: com.mrchess.core.learn.TimerPreset) = mrApp.settings.setTimerPreset(p)
-    /** ⋮ "Move predictions" (pre-move quality tags); persisted. */
-    val movePredictions: StateFlow<Boolean> get() = mrApp.settings.movePredictions
-    fun setMovePredictions(on: Boolean) = mrApp.settings.setMovePredictions(on)
     fun setMoveTimer(on: Boolean) = mrApp.settings.setMoveTimer(on)
 
     /** ⋮ "Show Move Accuracy" (live accuracy chips, move badges, per-move accuracy); persisted. */
@@ -386,9 +383,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun newGameOpened() { _pendingNewGame.value = false }
 
+    private val _signingOut = MutableStateFlow(false)
+    /** True while a sign-out runs: the Sign Out button shows a spinner and repeated taps are ignored. */
+    val signingOut: StateFlow<Boolean> = _signingOut
+
     fun signOut() {
-        _showProfile.value = false
-        viewModelScope.launch { history.cloud.signOut() }
+        if (_signingOut.value) return // debounce: one sign-out at a time
+        _signingOut.value = true
+        viewModelScope.launch {
+            val ok = runCatching { kotlinx.coroutines.withTimeout(10_000) { history.cloud.signOut() } }.isSuccess
+            _signingOut.value = false
+            if (ok) _showProfile.value = false
+            else _message.value = "Sign out did not finish. Check your connection and try again."
+        }
     }
 
     fun syncNow() {
@@ -589,5 +596,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         visionInstance?.close()
+        // Cancel bot searches and analysis of every board session (the shared engine process stays up).
+        play.dispose()
+        twoPlayer.dispose()
+        if (learnStarted) learn.practice.dispose()
+        _importWs.value?.dispose()
+        _reviewWs.value?.dispose()
     }
 }
