@@ -78,15 +78,15 @@ fun TonalPill(text: String, accent: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** Primary call to action: Royal Amber Gold with espresso text and a soft press scale. */
+/** Primary call to action: Teal-Aqua accent with dark text (6.8:1) and a soft press scale. */
 @Composable
-fun GoldButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: (@Composable () -> Unit)? = null) {
+fun AccentButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: (@Composable () -> Unit)? = null) {
     val interaction = remember { MutableInteractionSource() }
     Button(
         onClick = onClick, enabled = enabled, interactionSource = interaction, shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = MrTokens.AccentGold, contentColor = MrTokens.OnAccentDark,
-            disabledContainerColor = MrTokens.AccentGold.copy(alpha = 0.35f), disabledContentColor = MrTokens.OnAccentDark.copy(alpha = 0.6f),
+            containerColor = MrTokens.AccentPrimary, contentColor = MrTokens.OnAccentDark,
+            disabledContainerColor = MrTokens.AccentPrimary.copy(alpha = 0.35f), disabledContentColor = MrTokens.OnAccentDark.copy(alpha = 0.6f),
         ),
         modifier = modifier.heightIn(min = 48.dp).pressScale(interaction),
     ) {

@@ -4,7 +4,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.StrokeCap
 import com.mrchess.app.ui.theme.tabular
-import com.mrchess.app.ui.theme.GoldButton
+import com.mrchess.app.ui.theme.AccentButton
 import com.mrchess.app.ui.theme.WalnutCard
 import com.mrchess.app.ui.theme.MrTokens
 import androidx.compose.foundation.layout.Arrangement
@@ -78,9 +78,9 @@ import com.mrchess.core.rules.Position
 import com.mrchess.core.rules.Side
 
 private val Green = MrTokens.SemanticEmerald
-private val Gold = MrTokens.AccentGold
+private val Accent = MrTokens.AccentPrimary
 
-/** Category accent for card [i]: Amber Gold, Warm Coral, Berry Rose, Meadow Emerald in turn. */
+/** Category accent for card [i]: Teal-Aqua, Warm Coral, Berry Rose, Meadow Emerald in turn. */
 private fun accentFor(i: Int): Color = MrTokens.CategoryAccents[i.mod(MrTokens.CategoryAccents.size)]
 
 /**
@@ -143,7 +143,7 @@ private fun LearnHome(st: LearnUiState, c: LearnController) {
 
 @Composable
 private fun DifficultyBadge(d: Difficulty) {
-    val color = when (d) { Difficulty.BEGINNER -> Green; Difficulty.INTERMEDIATE -> MrTokens.AccentGold; Difficulty.ADVANCED -> MrTokens.AccentCoral }
+    val color = when (d) { Difficulty.BEGINNER -> Green; Difficulty.INTERMEDIATE -> MrTokens.AccentPrimary; Difficulty.ADVANCED -> MrTokens.AccentCoral }
     Surface(color = MrTokens.tonal(color), contentColor = color, shape = RoundedCornerShape(50), border = MrTokens.tonalBorder(color)) {
         Text(d.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
     }
@@ -166,23 +166,23 @@ private fun ProgressRow(done: Int, total: Int, color: Color = Green) {
 private fun Journey(track: LearnTrack, p: LearnProgress, c: LearnController) {
     val (done, total) = p.trackDone(track)
     val next = p.nextLesson(track)
-    WalnutCard(Modifier.fillMaxWidth().padding(12.dp), accent = Gold, padding = 14.dp) {
+    WalnutCard(Modifier.fillMaxWidth().padding(12.dp), accent = Accent, padding = 14.dp) {
         Column {
             Text(if (track == LearnTrack.FUNDAMENTALS) "Fundamentals journey" else "Endgames journey", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("Beginner → Intermediate → Advanced", style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(8.dp))
-            ProgressRow(done, total, Gold)
+            ProgressRow(done, total, Accent)
             Spacer(Modifier.height(10.dp))
             if (next != null) {
                 val (ch, l) = next
-                GoldButton(
+                AccentButton(
                     (if (done == 0) "Start: " else "Continue: ") + "${ch.title} · ${ch.lessons.indexOf(l) + 1}. ${l.title}",
                     onClick = { c.continueTrack(track) }, modifier = Modifier.fillMaxWidth(),
                     icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)) },
                 )
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.EmojiEvents, null, tint = Gold); Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Filled.EmojiEvents, null, tint = Accent); Spacer(Modifier.width(6.dp))
                     Text("Journey complete! Replay any lesson below.", fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -203,7 +203,7 @@ private fun Journey(track: LearnTrack, p: LearnProgress, c: LearnController) {
                     }
                     Spacer(Modifier.width(10.dp))
                     Text(ch.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    if (chDone == ch.lessons.size) Icon(Icons.Filled.EmojiEvents, "Chapter complete", tint = Gold, modifier = Modifier.size(22.dp))
+                    if (chDone == ch.lessons.size) Icon(Icons.Filled.EmojiEvents, "Chapter complete", tint = Accent, modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -299,7 +299,7 @@ private fun GroupTitle(t: String) =
 
 @Composable
 private fun Mastery(stars: Int) {
-    Row { repeat(3) { i -> Icon(if (i < stars) Icons.Filled.Star else Icons.Filled.StarBorder, null, Modifier.size(16.dp), tint = Gold) } }
+    Row { repeat(3) { i -> Icon(if (i < stars) Icons.Filled.Star else Icons.Filled.StarBorder, null, Modifier.size(16.dp), tint = Accent) } }
 }
 
 @Composable

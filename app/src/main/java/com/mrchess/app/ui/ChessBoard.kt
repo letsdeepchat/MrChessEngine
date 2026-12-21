@@ -50,10 +50,10 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
 
-// Board overlays: warm accents only (no blue), see MrTokens.
+// Board overlays use MrTokens; move badges keep their fixed Chess.com-style colours (MoveQuality).
 private val CheckTint = MrTokens.SemanticCrimson.copy(alpha = 0.67f)
 private val ArrowColor = MrTokens.SemanticEmerald.copy(alpha = 0.85f)
-private val AltArrowColor = MrTokens.AccentGold.copy(alpha = 0.65f)
+private val AltArrowColor = MrTokens.AccentPrimary.copy(alpha = 0.65f)
 private val TargetDot = MrTokens.BgCanvas.copy(alpha = 0.33f)
 private val HoverRing = MrTokens.TextPrimary.copy(alpha = 0.8f)
 /** Calm "not a legal move" feedback: a soft crimson square that fades out. Nothing moves. */
@@ -186,7 +186,7 @@ fun ChessBoard(
             (0..7).map { measurer.measure("${'1' + it}", style) } + (0..7).map { measurer.measure("${'a' + it}", style) }
         }
         val badgeTexts: List<TextLayoutResult> = remember(badges.map { it.second }, cellPx, measurer) {
-            val style = TextStyle(color = MrTokens.OnAccentDark, fontWeight = FontWeight.Bold, fontSize = with(density) { (cellPx * 0.2f).toSp() })
+            val style = TextStyle(color = Color(MoveQuality.GLYPH_COLOR), fontWeight = FontWeight.Bold, fontSize = with(density) { (cellPx * 0.2f).toSp() })
             badges.map { b -> measurer.measure(b.second.symbol, style) }
         }
         val outlineStroke = remember { Stroke(width = 4f) }

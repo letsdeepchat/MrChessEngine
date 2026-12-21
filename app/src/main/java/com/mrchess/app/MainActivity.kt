@@ -9,7 +9,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -84,7 +88,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
-            // Dark "Obsidian Espresso & Royal Amber" theme on every launch (see ui/theme/MrChessTheme.kt).
+            // Dark "Obsidian Espresso & Teal-Aqua" theme on every launch (see ui/theme/MrChessTheme.kt).
             MrChessTheme {
               val boardTheme by vm.boardTheme.collectAsStateWithLifecycle()
               CompositionLocalProvider(LocalBoardTheme provides boardTheme) {
@@ -186,13 +190,19 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = screen != Screen.PLAY) { if (!vm.onBack()) finish() }
                 Scaffold(
                     bottomBar = {
-                        // Espresso nav surface with a 1 dp bronze top divider; the active tab sits in a gold pill.
-                        Column {
+                        // Espresso nav surface with a 1 dp bronze top divider; the active tab sits in a teal pill.
+                        // The bar paints under the system navigation bar and pads its items above it
+                        // (edge-to-edge is enforced from API 35): a fixed 64 dp NavigationBar with its
+                        // default insets used to squeeze the icons under 3-button navigation.
+                        Column(Modifier.background(MrTokens.BgNavSurface).navigationBarsPadding()) {
                             HorizontalDivider(thickness = 1.dp, color = MrTokens.BorderSubtle)
-                            NavigationBar(Modifier.height(64.dp), containerColor = MrTokens.BgNavSurface, tonalElevation = 0.dp) {
+                            NavigationBar(
+                                Modifier.heightIn(min = 64.dp), containerColor = MrTokens.BgNavSurface, tonalElevation = 0.dp,
+                                windowInsets = WindowInsets(0, 0, 0, 0),
+                            ) {
                                 val navColors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MrTokens.OnAccentDark, selectedTextColor = MrTokens.AccentGold,
-                                    indicatorColor = MrTokens.AccentGold,
+                                    selectedIconColor = MrTokens.OnAccentDark, selectedTextColor = MrTokens.AccentPrimaryLight,
+                                    indicatorColor = MrTokens.AccentPrimary,
                                     unselectedIconColor = MrTokens.TextSecondary, unselectedTextColor = MrTokens.TextSecondary,
                                 )
                                 NavigationBarItem(screen == Screen.PLAY, { vm.go(Screen.PLAY) }, { Icon(Icons.Filled.SportsEsports, null) }, label = { NavLabel("Play") }, colors = navColors)

@@ -14,7 +14,9 @@ import com.mrchess.core.rules.Move
 import com.mrchess.core.rules.Position
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -44,12 +46,20 @@ class BotMoveControllerTest {
         val hangInit: Boolean = false,
         val hangSearch: Boolean = false,
         val failSearch: Boolean = false,
+        /** Start-up that ignores cancellation, like the app's real Stockfish start (NonCancellable). */
+        val uncancellableInitMs: Long = 0,
+        /** The first N start-ups throw. */
+        val failInits: Int = 0,
+        /** The first N searches throw. */
+        val failSearches: Int = 0,
     ) : BotEngine {
         var inits = 0
         var searches = 0
         var cancelledSearches = 0
         override suspend fun init() {
             inits++
+            if (inits <= failInits) error("binary missing")
+            if (uncancellableInitMs > 0) withContext(NonCancellable) { delay(uncancellableInitMs) }
             if (hangInit) awaitCancellation()
             delay(initMs)
         }
@@ -61,7 +71,7 @@ class BotMoveControllerTest {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 cancelledSearches++; throw e
             }
-            if (failSearch) error("engine crashed")
+            if (failSearch || searches <= failSearches) error("engine crashed")
             return position.legalMoves().first()
         }
     }
@@ -212,5 +222,87 @@ class BotMoveControllerTest {
         assertNotNull(BotOpenings.pick(start, 0))
         assertTrue(BotOpenings.pick(afterE4, 1)!!.uci in setOf("e7e5", "c7c5", "e7e6", "c7c6"))
         assertNull(BotOpenings.pick(afterE4.play(Move.fromUci("e7e5")), 2))
+    }
+    // Root cause of the 1.14 first-move freeze: Stockfish's start-up is non-cancellable, so the old
+    // controller's start-up timeout could not fire and the bot's first move (a book move that needs
+    // no engine at all) waited for the whole cold start.
+    @Test fun slowUncancellableColdStartDoesNotDelayTheBotsFirstMoveAsWhite() = runTest {
+        val engine = FakeEngine(uncancellableInitMs = 30_000)
+        val bot = controller(engine, book = { p, ply -> BotOpenings.pick(p, ply, Random(1)) })
+        var at = -1L
+        var got: BotMove? = null
+        bot.submit(BotRequest(1, start, 0, strength)) { at = testScheduler.currentTime; got = it }
+        advanceTimeBy(1_000); runCurrent()
+        assertNotNull("bot's move 1 as White must not wait for Stockfish", got)
+        assertEquals(BotMoveSource.BOOK, got!!.source)
+        assertTrue("took $at", at <= 600)
+    }
+
+    @Test fun slowUncancellableColdStartDoesNotDelayTheBotsFirstReplyAsBlack() = runTest {
+        val engine = FakeEngine(uncancellableInitMs = 30_000)
+        val bot = controller(engine, book = { p, ply -> BotOpenings.pick(p, ply, Random(1)) })
+        var got: BotMove? = null
+        bot.submit(BotRequest(1, afterE4, 1, strength)) { got = it }
+        advanceTimeBy(1_000); runCurrent()
+        assertNotNull(got)
+        assertTrue(got!!.move in afterE4.legalMoves())
+    }
+
+    // Off-book first move (1.b3) during a cold start that cannot be interrupted: bounded by the
+    // start-up budget, then the engine takes over once it is up.
+    @Test fun offBookFirstMoveDuringUncancellableStartIsBounded() = runTest {
+        val engine = FakeEngine(uncancellableInitMs = 30_000)
+        val bot = controller(engine)
+        val afterB3 = start.play(Move.fromUci("b2b3"))
+        var at = -1L
+        var got: BotMove? = null
+        bot.submit(BotRequest(1, afterB3, 1, strength)) { at = testScheduler.currentTime; got = it }
+        advanceTimeBy(BotPacing().initTimeoutMs + 1_000); runCurrent()
+        assertNotNull(got)
+        assertEquals(BotMoveSource.FALLBACK, got!!.source)
+        assertTrue("took $at", at <= BotPacing().initTimeoutMs + 500)
+    }
+
+    // ERROR is no longer final: the next request after the backoff starts the engine again.
+    @Test fun failedStartIsRetriedWithBackoff() = runTest {
+        val engine = FakeEngine(failInits = 1)
+        val bot = controller(engine)
+        val sources = mutableListOf<BotMoveSource>()
+        bot.submit(BotRequest(1, afterE4, 1, strength)) { sources += it.source }
+        settle()
+        assertEquals(EngineState.ERROR, bot.state.value)
+        assertEquals(listOf(BotMoveSource.FALLBACK), sources)
+        advanceTimeBy(30_000) // past the longest first backoff
+        bot.submit(BotRequest(2, afterE4, 1, strength)) { sources += it.source }
+        settle()
+        assertEquals(2, engine.inits)
+        assertEquals(EngineState.READY, bot.state.value)
+        assertEquals(BotMoveSource.ENGINE, sources.last())
+    }
+
+    @Test fun failedFirstSearchIsRetriedOnce() = runTest {
+        val engine = FakeEngine(failSearches = 1)
+        val bot = controller(engine)
+        var got: BotMove? = null
+        bot.submit(BotRequest(1, afterE4, 1, strength)) { got = it }
+        settle()
+        assertEquals(BotMoveSource.ENGINE, got!!.source)
+        assertEquals(2, engine.searches)
+    }
+
+    // New Game back-to-back as White then Black, both answered once with no stale delivery.
+    @Test fun backToBackNewGamesBothColours() = runTest {
+        val engine = FakeEngine(initMs = 500)
+        val bot = controller(engine, book = { p, ply -> BotOpenings.pick(p, ply, Random(1)) })
+        val delivered = mutableListOf<Long>()
+        bot.submit(BotRequest(1, afterE4, 1, strength)) { delivered += it.sessionId }
+        bot.cancel()
+        bot.submit(BotRequest(2, start, 0, strength)) { delivered += it.sessionId }
+        settle()
+        bot.cancel()
+        bot.submit(BotRequest(3, start, 0, strength)) { delivered += it.sessionId }
+        settle()
+        assertEquals(listOf(2L, 3L), delivered)
+        assertEquals(1, engine.inits)
     }
 }

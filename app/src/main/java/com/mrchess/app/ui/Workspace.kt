@@ -95,6 +95,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -276,40 +281,42 @@ fun UnifiedChessWorkspace(
         )
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val boardSize = maxWidth
-        val slack = maxHeight - HeaderH - StripH - boardSize - ActionH - GameBarH - ModeH
-        Column(Modifier.fillMaxSize()) {
+        // Narrow phones (or large font scales) get the short "Best move" label.
+        val compact = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.15f
+        val hint = st.currentHint
+        BoardScreenLayout(Modifier.fillMaxSize()) {
             Header(st, c, menu)
             MoveStrip(st, c, hooks.showAccuracy)
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                val hint = st.currentHint
-                // Strict stack above the board, nothing positioned on top of anything else:
-                // hub tabs, then the White / Black accuracy strip, then the move timer in its own row
-                // (a fixed-height slot, so switching it on/off or Time's up never moves anything).
-                Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    hooks.topSlot?.let { slot -> Box(Modifier.fillMaxWidth().padding(top = 4.dp)) { slot() } }
-                    LiveScore(st, hooks.showAccuracy, Modifier.fillMaxWidth().padding(top = if (hooks.topSlot == null) 6.dp else 0.dp))
-                    if (st.mode == SessionMode.PLAY_AI || st.mode == SessionMode.TWO_PLAYER) {
-                        Box(Modifier.fillMaxWidth().heightIn(min = TimerRowH), contentAlignment = Alignment.Center) { ThinkTimer(st, c, Modifier) }
+            // Slack zone, top: hub tabs, then the White / Black accuracy strip, then the move timer
+            // in its own row (a fixed-height slot, so switching it on/off never moves anything).
+            Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                hooks.topSlot?.let { slot -> Box(Modifier.fillMaxWidth().padding(top = 4.dp)) { slot() } }
+                LiveScore(st, hooks.showAccuracy, Modifier.fillMaxWidth().padding(top = if (hooks.topSlot == null) 6.dp else 0.dp))
+                if (st.mode == SessionMode.PLAY_AI || st.mode == SessionMode.TWO_PLAYER) {
+                    Box(Modifier.fillMaxWidth().heightIn(min = TimerRowH), contentAlignment = Alignment.Center) { ThinkTimer(st, c, Modifier) }
+                }
+            }
+            // Slack zone, bottom: status on the left, "Show coach" on the right, in one row (never
+            // stacked on top of each other), then the eval bar.
+            Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    StatusBadge(st, Modifier.weight(1f))
+                    val hasCard = hint != null || st.inspecting
+                    if (!st.cardOpen && hasCard) {
+                        Surface(
+                            onClick = c::showCard, shape = RoundedCornerShape(50), color = CardBg, border = BorderStroke(1.dp, CardBorder),
+                            modifier = Modifier.padding(start = 8.dp),
+                        ) { Text("Show coach", color = CardText, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }
                     }
                 }
-                ThrottledEvalBar(c, st.flipped, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(6.dp))
-                StatusBadge(st, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 10.dp))
-                if (st.tabletop) TabletopTurn(st, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp))
-                val hasCard = hint != null || st.inspecting
-                if (!st.cardOpen && hasCard) {
-                    Surface(
-                        onClick = c::showCard, shape = RoundedCornerShape(50), color = CardBg, border = BorderStroke(1.dp, CardBorder),
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 10.dp),
-                    ) { Text("Show coach", color = CardText, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }
-                }
+                ThrottledEvalBar(c, st.flipped, Modifier.fillMaxWidth().height(6.dp))
             }
             val badgeNode = st.timeline.currentNode
             val badges = if (hooks.showAccuracy) boardBadges(st.timeline) else emptyList()
             val inspectNode = if (st.inspecting) st.timeline.nodes[st.insightIndex!!] else null
             ChessBoard(
                 position = st.position,
-                modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                modifier = Modifier.fillMaxSize(),
                 flipped = st.flipped,
                 lastMove = badgeNode?.move,
                 selected = st.selected,
@@ -322,14 +329,14 @@ fun UnifiedChessWorkspace(
                 whiteRotation = st.whitePieceRotation,
                 blackRotation = st.blackPieceRotation,
             )
-            ActionBar(st, c)
+            ActionBar(st, c, compact)
             GameActionBar(actions)
             ModeBar(st, c)
         }
 
         // ---- overlay layer (never affects layout) ----
         if (st.cardOpen) {
-            val maxCard = maxOf(slack - 12.dp, 220.dp)
+            val maxCard = maxOf(maxHeight * 0.42f, 220.dp)
             Box(Modifier.fillMaxWidth().padding(top = HeaderH + StripH + 6.dp, start = 10.dp, end = 10.dp)) {
                 CoachCard(st, c, narrator, speaking, Modifier.heightIn(max = maxCard))
             }
@@ -371,23 +378,41 @@ fun UnifiedChessWorkspace(
     st.error?.let { err -> AlertDialog(onDismissRequest = c::clearError, confirmButton = { TextButton(onClick = c::clearError) { Text("OK") } }, text = { Text(err) }) }
 }
 
-/** Turn label at the board's top edge; upside down on Player 2's turn so the opposite player can read it. */
+/**
+ * Two Player turn and last-move badge, in its own slot at the left of the mode bar (never on top
+ * of the board, the timer, the move arrows or the game buttons): the side-to-move's king glyph,
+ * "P1 to move" and what the other player just played ("P2 Nf3"). In the tabletop seatings it
+ * turns 180° on Player 2's turn, in place, so the player opposite can read it.
+ */
 @Composable
-private fun TabletopTurn(st: WorkspaceState, modifier: Modifier) {
-    val black = st.position.sideToMove == Side.BLACK
-    val player = if (st.topPlayerToMove) "Player 2" else "Player 1"
+private fun TwoPlayerTurnBadge(st: WorkspaceState, modifier: Modifier) {
+    val toMove = st.position.sideToMove
+    val black = toMove == Side.BLACK
+    fun player(side: Side) = if (side == st.player1Side) "P1" else "P2"
+    val last = st.timeline.currentNode
     val text = when {
-        st.gameOver -> st.status ?: "Game over"
-        else -> "$player (${st.position.sideToMove.label}) to move"
+        st.gameOver -> "Game over"
+        else -> "${player(toMove)} to move"
     }
+    val lastText = last?.let { "${player(toMove.opposite)} ${it.san}" }
     Surface(
         shape = RoundedCornerShape(50),
         color = if (black) MrTokens.BlackChip else MrTokens.WhiteChip,
-        border = BorderStroke(1.dp, MrTokens.BorderSubtle),
-        modifier = modifier.graphicsLayer { rotationZ = if (st.topPlayerToMove && !st.gameOver) 180f else 0f },
+        contentColor = if (black) MrTokens.BlackChipText else MrTokens.WhiteChipText,
+        border = BorderStroke(1.dp, if (st.gameOver) MrTokens.BorderSubtle else MrTokens.AccentPrimary.copy(alpha = 0.7f)),
+        modifier = modifier
+            .semantics(mergeDescendants = true) { contentDescription = "$text${lastText?.let { ", last move $it" } ?: ""}" }
+            .graphicsLayer { rotationZ = if (st.tabletop && st.topPlayerToMove && !st.gameOver) 180f else 0f },
     ) {
-        Text(text, color = if (black) MrTokens.BlackChipText else MrTokens.WhiteChipText, style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (black) "♚" else "♔", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Spacer(Modifier.width(4.dp))
+            Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            if (lastText != null && !st.gameOver) Text(
+                " · $lastText", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.alpha(0.75f),
+            )
+        }
     }
 }
 
@@ -404,7 +429,7 @@ private fun StatusBadge(st: WorkspaceState, modifier: Modifier) {
     val text = when {
         st.engineThinking -> "Thinking…"
         st.hintLoading -> "Coach is analysing…"
-        st.status != null && !st.tabletop -> st.status
+        st.status != null -> st.status
         else -> ""
     }
     Row(modifier.height(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -473,7 +498,7 @@ private fun LiveScore(st: WorkspaceState, showAccuracy: Boolean, modifier: Modif
                         Box(Modifier.size(12.dp).alpha(if (st.engineThinking) 1f else 0f), contentAlignment = Alignment.Center) {
                             if (st.engineThinking) CircularProgressIndicator(
                                 Modifier.size(11.dp), strokeWidth = 1.5.dp,
-                                color = if (white) MrTokens.WhiteChipText else MrTokens.AccentGold,
+                                color = if (white) MrTokens.WhiteChipText else MrTokens.AccentPrimary,
                             )
                         }
                     }
@@ -498,7 +523,7 @@ private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Mod
     val fg = MrTokens.OnAccentDark
     Surface(
         shape = RoundedCornerShape(50),
-        color = if (urgent) MrTokens.SemanticCrimson else MrTokens.SemanticAmber,
+        color = if (urgent) MrTokens.SemanticCrimson else MrTokens.AccentPrimary,
         contentColor = fg,
         modifier = modifier.graphicsLayer {
             rotationZ = if (st.tabletop && st.topPlayerToMove) 180f else 0f
@@ -619,7 +644,7 @@ private fun MovePill(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
         color = if (active) MaterialTheme.colorScheme.primaryContainer else MrTokens.BgSurface,
-        border = BorderStroke(1.dp, if (active) MrTokens.AccentGold.copy(alpha = 0.5f) else MrTokens.BorderSubtle),
+        border = BorderStroke(1.dp, if (active) MrTokens.AccentPrimary.copy(alpha = 0.5f) else MrTokens.BorderSubtle),
         modifier = Modifier.height(30.dp),
     ) {
         Row(Modifier.padding(start = 8.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -640,18 +665,64 @@ private fun MovePill(
     }
 }
 
+// ---------------------------------------------------------------------------- layout
+
+/** Smallest board before the slack zone may be squeezed (tiny windows, split screen). */
+private val MinBoard = 160.dp
+
+/**
+ * The board screen's column: header, move strip, slack-zone top, slack-zone bottom, board, then
+ * the three control bars. Every bar is measured at its real height first (so a 1.3× font scale
+ * makes a bar taller instead of clipping it), the slack zone gets the room its content needs, and
+ * the board takes what is left, up to the full width. On short screens the board shrinks and is
+ * centred, so every button below it stays on screen; nothing is ever pushed off the bottom.
+ */
+@Composable
+private fun BoardScreenLayout(modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { ms, cons ->
+        check(ms.size == 8) { "BoardScreenLayout expects 8 children" }
+        val w = cons.maxWidth
+        val h = if (cons.hasBoundedHeight) cons.maxHeight else w * 2
+        val loose = Constraints(minWidth = w, maxWidth = w)
+        val header = ms[0].measure(loose)
+        val strip = ms[1].measure(loose)
+        val top = ms[2].measure(loose)
+        val bottom = ms[3].measure(loose)
+        val bars = listOf(ms[5].measure(loose), ms[6].measure(loose), ms[7].measure(loose))
+        val fixed = header.height + strip.height + bars.sumOf { it.height }
+        val room = (h - fixed).coerceAtLeast(0)
+        val needed = top.height + bottom.height
+        val boardPx = minOf(w, maxOf(room - needed, MinBoard.roundToPx()), room)
+        val board = ms[4].measure(Constraints.fixed(boardPx, boardPx))
+        layout(w, h) {
+            // Bottom-up: the bars always sit on the bottom edge, the board right above them and the
+            // status row above the board. Only in a window too short for even a [MinBoard] board
+            // does the top stack (tabs, chips, timer) get partly covered; buttons never do.
+            header.place(0, 0)
+            strip.place(0, header.height)
+            top.place(0, header.height + strip.height)
+            val barsY = h - bars.sumOf { it.height }
+            val boardY = barsY - boardPx
+            bottom.place(0, boardY - bottom.height)
+            board.place((w - boardPx) / 2, boardY)
+            var y = barsY
+            for (b in bars) { b.place(0, y); y += b.height }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------- bars
 
 @Composable
-private fun ActionBar(st: WorkspaceState, c: WorkspaceController) {
+private fun ActionBar(st: WorkspaceState, c: WorkspaceController, compact: Boolean) {
     val t = st.timeline
-    Row(Modifier.fillMaxWidth().height(ActionH).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = ActionH).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(
             onClick = c::requestHint, enabled = !st.gameOver, contentPadding = PaddingValues(horizontal = 10.dp),
-            modifier = Modifier.weight(1f).height(40.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 40.dp),
         ) {
             Icon(Icons.Filled.Lightbulb, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-            Text("Best move + why", maxLines = 1, fontSize = 13.sp)
+            Text(if (compact) "Best move" else "Best move + why", maxLines = 1, fontSize = 13.sp, overflow = TextOverflow.Ellipsis)
         }
         NavButton(Icons.Filled.FirstPage, "Start", t.canBack, c::toStart)
         NavButton(Icons.Filled.ChevronLeft, "Back", t.canBack, c::back)
@@ -664,18 +735,19 @@ private fun ActionBar(st: WorkspaceState, c: WorkspaceController) {
 @Composable
 private fun GameActionBar(actions: List<BarAction>) {
     Row(
-        Modifier.fillMaxWidth().height(GameBarH).padding(horizontal = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = GameBarH).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         actions.forEach { a ->
             Column(
-                Modifier.weight(1f).padding(horizontal = 2.dp).clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = a.enabled, onClick = a.onClick)
+                Modifier.weight(1f).heightIn(min = 48.dp).padding(horizontal = 2.dp).clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = a.enabled, onClickLabel = a.label, onClick = a.onClick)
                     .alpha(if (a.enabled) 1f else 0.38f).padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Icon(a.icon, null, Modifier.size(22.dp))
-                Text(a.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                Text(a.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -683,23 +755,21 @@ private fun GameActionBar(actions: List<BarAction>) {
 
 @Composable
 private fun NavButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(44.dp).alpha(if (enabled) 1f else 0.38f)) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp).alpha(if (enabled) 1f else 0.38f)) {
         Icon(icon, label)
     }
 }
 
 @Composable
 private fun ModeBar(st: WorkspaceState, c: WorkspaceController) {
-    Row(Modifier.fillMaxWidth().height(ModeH).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = ModeH).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         when (st.mode) {
             SessionMode.PLAY_AI -> FilterChip(selected = st.analysisMode, onClick = c::toggleAnalysisMode, label = { Text("Analysis mode") })
-            SessionMode.TWO_PLAYER -> Text(
-                "${st.position.sideToMove.label} to move", style = MaterialTheme.typography.labelLarge,
-            )
+            SessionMode.TWO_PLAYER -> TwoPlayerTurnBadge(st, Modifier.weight(4f, fill = false))
             else -> Text("Analysis board", style = MaterialTheme.typography.labelLarge)
         }
-        Spacer(Modifier.weight(1f))
-        Text("Live coach", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
+        Text("Live coach", style = MaterialTheme.typography.labelLarge, maxLines = 1)
         Spacer(Modifier.width(8.dp))
         Switch(checked = st.liveCoach, onCheckedChange = { c.toggleLiveCoach() })
     }
@@ -793,7 +863,7 @@ private fun HintBody(e: Explanation, pos: Position, onPlay: (Move) -> Unit, canP
             style = MaterialTheme.typography.bodySmall, color = CardMuted,
         )
     }
-    if (canPlay) TextButton(onClick = { onPlay(e.move) }, contentPadding = PaddingValues(0.dp)) { Text("Play ${e.san}", color = MrTokens.AccentGold, fontWeight = FontWeight.Bold) }
+    if (canPlay) TextButton(onClick = { onPlay(e.move) }, contentPadding = PaddingValues(0.dp)) { Text("Play ${e.san}", color = MrTokens.AccentPrimary, fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -801,7 +871,7 @@ private fun InsightBody(a: com.mrchess.core.review.MoveAnnotation?, san: String)
     if (a == null) { Text("Classifying $san…", color = CardMuted); return }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Surface(color = Color(a.quality.color), shape = RoundedCornerShape(6.dp)) {
-            Text("${a.quality.symbol} ${a.quality.label}", color = MrTokens.OnAccentDark, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+            Text("${a.quality.symbol} ${a.quality.label}", color = Color(MoveQuality.GLYPH_COLOR), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
         }
         Spacer(Modifier.width(8.dp))
         Text("${a.evalBeforeWhite.display()} → ${a.evalAfterWhite.display()}", color = CardMuted, style = MaterialTheme.typography.bodySmall)
@@ -810,14 +880,14 @@ private fun InsightBody(a: com.mrchess.core.review.MoveAnnotation?, san: String)
     Text(a.rationale, style = MaterialTheme.typography.bodyMedium)
     a.bestExplanation?.let { b ->
         Spacer(Modifier.height(6.dp))
-        Text("Green arrow: ${b.san} (best). Gold arrow: $san (played).", style = MaterialTheme.typography.bodySmall, color = CardMuted)
+        Text("Green arrow: ${b.san} (best). Teal arrow: $san (played).", style = MaterialTheme.typography.bodySmall, color = CardMuted)
         if (b.line.size > 1) Text("Best line: ${b.line.take(4).joinToString(" ")}", style = MaterialTheme.typography.bodySmall, color = CardMuted)
     }
 }
 
 @Composable
 private fun TagChip(text: String) {
-    Surface(color = MrTokens.tonal(MrTokens.AccentGold), shape = RoundedCornerShape(50), border = MrTokens.tonalBorder(MrTokens.AccentGold)) {
+    Surface(color = MrTokens.tonal(MrTokens.AccentPrimary), shape = RoundedCornerShape(50), border = MrTokens.tonalBorder(MrTokens.AccentPrimary)) {
         Text(text, style = MaterialTheme.typography.labelMedium, color = CardText, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
     }
 }
@@ -842,7 +912,7 @@ private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: (
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                 // ---- summary header
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.QueryStats, null, Modifier.size(20.dp), tint = MrTokens.AccentGold)
+                    Icon(Icons.Filled.QueryStats, null, Modifier.size(20.dp), tint = MrTokens.AccentPrimary)
                     Spacer(Modifier.width(6.dp))
                     Text("Engine Review", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     IconButton(onClick = c::closeSummary) { Icon(Icons.Filled.Close, "Close", tint = CardText) }
@@ -953,7 +1023,7 @@ private fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: (
                 Button(
                     onClick = onStartReview, modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MrTokens.AccentGold, contentColor = MrTokens.OnAccentDark),
+                    colors = ButtonDefaults.buttonColors(containerColor = MrTokens.AccentPrimary, contentColor = MrTokens.OnAccentDark),
                 ) { Text("Start Review", fontWeight = FontWeight.Bold) }
             }
         }
@@ -969,7 +1039,7 @@ private fun SectionTitle(text: String, top: androidx.compose.ui.unit.Dp = 10.dp)
 @Composable
 private fun QualityDot(q: MoveQuality, size: androidx.compose.ui.unit.Dp) {
     Box(Modifier.size(size).background(Color(q.color), RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
-        Text(q.symbol, color = MrTokens.OnAccentDark, fontSize = (size.value * 0.5f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(q.symbol, color = Color(MoveQuality.GLYPH_COLOR), fontSize = (size.value * 0.5f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -987,7 +1057,7 @@ private fun RatingPill(text: String, side: Side, modifier: Modifier) {
 
 /**
  * Headline accuracy for one side: big tabular percentage over a rounded progress bar, Warm Ivory
- * for White and Amber-Bronze for Black.
+ * for White and Amber-Bronze (the black pieces' outline colour) for Black.
  */
 @Composable
 internal fun AccuracyCard(name: String, side: Side, accuracy: Double?, modifier: Modifier = Modifier) {
@@ -1053,6 +1123,7 @@ private fun shareText(st: WorkspaceState): String {
 
 // ---------------------------------------------------------------------------- dialogs
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NewGameDialog(initialElo: Int, initialColor: SideChoice, onDismiss: () -> Unit, onStart: (SideChoice, Int, Boolean) -> Unit) {
     var elo by remember { mutableIntStateOf(initialElo) }
@@ -1062,7 +1133,8 @@ fun NewGameDialog(initialElo: Int, initialColor: SideChoice, onDismiss: () -> Un
         onDismissRequest = onDismiss,
         title = { Text("New game") },
         text = {
-            Column {
+            // Scrolls on short screens / large fonts so Start Match and Cancel always stay visible.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Opponent: ${WorkspaceController.eloLabel(elo)}")
                 Slider(value = elo.toFloat(), onValueChange = { elo = (it / 50).roundToInt() * 50 }, valueRange = 800f..3200f, steps = (3200 - 800) / 50 - 1)
                 Text("Slide fully right for the full-strength engine (3200+).", style = MaterialTheme.typography.bodySmall)
@@ -1071,8 +1143,8 @@ fun NewGameDialog(initialElo: Int, initialColor: SideChoice, onDismiss: () -> Un
                     Text("Set as default Elo level and colour", style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SideChoice.entries.forEach { ch -> FilterChip(color == ch, { color = ch }, { Text(ch.label) }) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SideChoice.entries.forEach { ch -> FilterChip(color == ch, { color = ch }, { Text(ch.label, maxLines = 1) }, Modifier.heightIn(min = 48.dp)) }
                 }
             }
         },
@@ -1092,7 +1164,7 @@ fun TwoPlayerNewGameDialog(current: SideChoice, onDismiss: () -> Unit, onStart: 
         onDismissRequest = onDismiss,
         title = { Text("New 2 Player game") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Player 1 sits at the bottom edge. Player 2 sits opposite.", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
                 SideChoice.entries.forEach { ch ->

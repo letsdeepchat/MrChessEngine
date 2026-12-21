@@ -27,12 +27,16 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 /**
- * "Obsidian Espresso & Royal Amber": the single source of truth for every colour of the app's
+ * "Obsidian Espresso & Teal-Aqua": the single source of truth for every colour of the app's
  * chrome. Screens read these tokens (or the Material colour scheme built from them); no screen
- * defines its own hex colours. The user-selectable board themes ([com.mrchess.app.ui.BoardTheme])
- * are the only exception and stay independent inside a framed board border.
+ * defines its own hex colours. Three palettes are deliberately independent of the accent:
+ * the user-selectable board themes ([com.mrchess.app.ui.BoardTheme]), the move-classification
+ * colours ([com.mrchess.core.review.MoveQuality.color], Chess.com-style and fixed), and the
+ * Google "G" logo on the sign-in button.
  *
- * Hard rules: no blue, navy, slate, cyan or indigo, and no flat neutral grey surfaces.
+ * Since 1.15 the one accent is Balanced Teal-Aqua #2BB3A3 (pressed #249A8C, tonal fills at 16 %,
+ * text on it #0E1A18 at 6.8:1). No yellow / gold anywhere in the chrome; no dark blue, dark red
+ * or dark green accents; no flat neutral grey surfaces.
  */
 object MrTokens {
     val BgCanvas = Color(0xFF140F0C)
@@ -43,19 +47,27 @@ object MrTokens {
     val BgElevated = Color(0xFF2E221B)
     val BorderSubtle = Color(0xFF463428)
 
-    val AccentGold = Color(0xFFF5A623)
-    val AccentGoldPressed = Color(0xFFFFBE4F)
+    /** The single accent: primary buttons, active tab / nav pill, selected states, progress. */
+    val AccentPrimary = Color(0xFF2BB3A3)
+    /** Hover / pressed shade of [AccentPrimary]. */
+    val AccentPrimaryPressed = Color(0xFF249A8C)
+    /** Lighter tint for text and icons drawn *on dark surfaces* in the accent's hue (about 10:1 on the canvas). */
+    val AccentPrimaryLight = Color(0xFF6FD3C6)
+    /** Opaque equivalent of the accent at 16 % over the canvas (Material primaryContainer). */
+    val AccentPrimaryContainer = Color(0xFF182924)
     val AccentCoral = Color(0xFFFF6E54)
     val AccentBerry = Color(0xFFE06C9F)
 
     val SemanticEmerald = Color(0xFF3ECF72)
-    val SemanticAmber = Color(0xFFF7B731)
+    /** Pending / offline / attention: warm coral-orange, never yellow. */
+    val SemanticWarning = Color(0xFFF08A5D)
     val SemanticCrimson = Color(0xFFF05454)
 
     val TextPrimary = Color(0xFFFBF5EB)
     val TextSecondary = Color(0xFFCEBDA9)
     val TextMuted = Color(0xFF94806D)
-    val OnAccentDark = Color(0xFF140F0C)
+    /** Text and icons on [AccentPrimary] (6.8:1) and on the other bright accents. */
+    val OnAccentDark = Color(0xFF0E1A18)
 
     /** Accuracy accents: White = warm ivory, Black = amber-bronze. */
     val WhiteSideAccent = TextPrimary
@@ -76,7 +88,7 @@ object MrTokens {
     val EvalBlack = Color(0xFF2A1E16)
 
     /** Category accents rotated over Learn / Puzzle cards. */
-    val CategoryAccents = listOf(AccentGold, AccentCoral, AccentBerry, SemanticEmerald)
+    val CategoryAccents = listOf(AccentPrimary, AccentCoral, AccentBerry, SemanticEmerald)
 
     /** Card fill: subtle vertical walnut gradient. */
     val CardGradient: Brush get() = Brush.verticalGradient(listOf(BgSurfaceGradientTop, BgSurfaceGradientBot))
@@ -98,11 +110,11 @@ val MrShapes = Shapes(
 )
 
 private val MrColorScheme = darkColorScheme(
-    primary = MrTokens.AccentGold,
+    primary = MrTokens.AccentPrimary,
     onPrimary = MrTokens.OnAccentDark,
-    primaryContainer = Color(0xFF4A3317),
-    onPrimaryContainer = MrTokens.AccentGoldPressed,
-    inversePrimary = Color(0xFF8A5A10),
+    primaryContainer = MrTokens.AccentPrimaryContainer,
+    onPrimaryContainer = MrTokens.AccentPrimaryLight,
+    inversePrimary = MrTokens.AccentPrimaryPressed,
     secondary = MrTokens.AccentCoral,
     onSecondary = MrTokens.OnAccentDark,
     secondaryContainer = Color(0xFF4A2A22),
@@ -117,7 +129,7 @@ private val MrColorScheme = darkColorScheme(
     onSurface = MrTokens.TextPrimary,
     surfaceVariant = MrTokens.BgElevated,
     onSurfaceVariant = MrTokens.TextSecondary,
-    surfaceTint = MrTokens.AccentGold,
+    surfaceTint = MrTokens.AccentPrimary,
     inverseSurface = MrTokens.TextPrimary,
     inverseOnSurface = MrTokens.BgCanvas,
     error = MrTokens.SemanticCrimson,

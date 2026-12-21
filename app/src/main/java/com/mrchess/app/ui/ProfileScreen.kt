@@ -239,8 +239,8 @@ private fun HeroHeader(
     SectionCard(null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.clickable(onClick = onEdit)) {
-                // Warm Amber Gold avatar ring.
-                ProfileAvatar(d, photo, googlePhoto, name, 88.dp, Modifier.border(BorderStroke(3.dp, MrTokens.AccentGold), CircleShape).padding(3.dp))
+                // Teal-Aqua avatar ring.
+                ProfileAvatar(d, photo, googlePhoto, name, 88.dp, Modifier.border(BorderStroke(3.dp, MrTokens.AccentPrimary), CircleShape).padding(3.dp))
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.BottomEnd).size(28.dp)) {
                     Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Edit, "Edit profile", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary) }
                 }
@@ -284,8 +284,8 @@ private fun MiniBadge(text: String) {
 private fun SyncPill(sync: SyncStatus, signedIn: Boolean) {
     val (label, color) = when (sync) {
         is SyncStatus.Synced -> "☁ Synced" to MrTokens.SemanticEmerald
-        is SyncStatus.Syncing -> "⟳ Syncing…" to MrTokens.AccentGold
-        is SyncStatus.OfflineQueue -> "⏸ Offline queue (${sync.pending})" to MrTokens.SemanticAmber
+        is SyncStatus.Syncing -> "⟳ Syncing…" to MrTokens.AccentPrimary
+        is SyncStatus.OfflineQueue -> "⏸ Offline queue (${sync.pending})" to MrTokens.SemanticWarning
         is SyncStatus.Failed -> "⚠ Sync paused" to MrTokens.SemanticCrimson
         SyncStatus.SignedOut -> (if (signedIn) "☁ Connecting…" else "📱 On this phone") to MrTokens.TextSecondary
     }
@@ -311,7 +311,7 @@ private fun StatGrid(r: ProfileReport, stats: ProfileStats) {
             AccuracyTile("Avg Black Accuracy", r.averageBlackAccuracy, MrTokens.BlackSideAccent, Modifier.weight(1f))
         }
         Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GridTile("Games played", r.played.toString(), "${stats.gamesPlayed} saved", Modifier.weight(1f), MrTokens.AccentGold)
+            GridTile("Games played", r.played.toString(), "${stats.gamesPlayed} saved", Modifier.weight(1f), MrTokens.AccentPrimary)
             GridTile("Puzzles solved", r.puzzles.solved.toString(), "Rating ${stats.puzzleRating}${if (stats.puzzleProvisional) "?" else ""}", Modifier.weight(1f), MrTokens.AccentBerry)
             GridTile("Best streak", maxOf(r.bestWinStreak, r.puzzles.bestStreak).toString(), "wins · puzzles", Modifier.weight(1f), MrTokens.AccentCoral)
         }
@@ -344,7 +344,7 @@ private fun AccuracyTile(label: String, value: Double?, accent: Color, modifier:
 }
 
 @Composable
-private fun GridTile(label: String, value: String, caption: String, modifier: Modifier, accent: Color = MrTokens.AccentGold, extra: @Composable () -> Unit = {}) {
+private fun GridTile(label: String, value: String, caption: String, modifier: Modifier, accent: Color = MrTokens.AccentPrimary, extra: @Composable () -> Unit = {}) {
     WalnutCard(modifier.fillMaxHeight(), padding = 14.dp) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MrTokens.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(value, style = MaterialTheme.typography.headlineSmall.tabular(), fontWeight = FontWeight.Bold, color = accent, maxLines = 1)
@@ -382,7 +382,7 @@ private fun AccountCard(cloud: CloudUi, email: String?) {
                 Icon(Icons.Filled.Cloud, null, Modifier.size(20.dp), tint = MrTokens.SemanticEmerald)
                 Spacer(Modifier.width(10.dp))
                 Text(email ?: cloud.account, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                TextButton(onClick = cloud.onSync) { Text("Sync now", color = MrTokens.AccentGold) }
+                TextButton(onClick = cloud.onSync) { Text("Sync now", color = MrTokens.AccentPrimary) }
             }
             HorizontalDivider(color = MrTokens.BorderSubtle)
             SignOutButton(cloud.onSignOut, cloud.signingOut)
@@ -475,7 +475,7 @@ private fun Classifications(r: ProfileReport, selected: MoveQuality?, onSelect: 
             ) {
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(26.dp).background(Color(q.color), CircleShape), contentAlignment = Alignment.Center) {
-                        Text(q.symbol, color = MrTokens.OnAccentDark, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(q.symbol, color = Color(MoveQuality.GLYPH_COLOR), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                     Spacer(Modifier.width(10.dp))
                     Text(q.label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (highlight || on) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.width(92.dp), maxLines = 1)
@@ -603,7 +603,7 @@ private fun statusColor(s: ShareStatus) = when (s) {
     ShareStatus.ACCEPTED, ShareStatus.COMPLETED -> MrTokens.SemanticEmerald
     ShareStatus.DECLINED -> MrTokens.SemanticCrimson
     ShareStatus.EXPIRED -> MrTokens.TextMuted
-    ShareStatus.PENDING -> MrTokens.SemanticAmber
+    ShareStatus.PENDING -> MrTokens.SemanticWarning
 }
 
 @Composable
@@ -627,7 +627,7 @@ private fun GameRow(g: GameStat, q: MoveQuality?, onClick: () -> Unit) {
         Outcome.WIN -> "Win" to WinColor
         Outcome.LOSS -> "Loss" to LossColor
         Outcome.DRAW -> "Draw" to DrawColor
-        null -> "–" to MrTokens.AccentGold
+        null -> "–" to MrTokens.AccentPrimary
     }
     Card(
         onClick = onClick, shape = RoundedCornerShape(14.dp), border = MrTokens.CardBorder,
@@ -640,7 +640,7 @@ private fun GameRow(g: GameStat, q: MoveQuality?, onClick: () -> Unit) {
                     Text("vs ${g.opponent}${g.opponentRating?.let { " ($it)" } ?: ""}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         g.eco?.let { e ->
-                            Surface(color = MrTokens.tonal(MrTokens.AccentGold), shape = RoundedCornerShape(4.dp)) {
+                            Surface(color = MrTokens.tonal(MrTokens.AccentPrimary), shape = RoundedCornerShape(4.dp)) {
                                 Text(e, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
                             }
                             Spacer(Modifier.width(6.dp))

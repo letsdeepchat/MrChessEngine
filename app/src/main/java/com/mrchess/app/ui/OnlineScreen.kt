@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -65,7 +66,8 @@ import kotlinx.coroutines.delay
 @Composable
 fun PlayHubTabs(mode: PlayMode, onChange: (PlayMode) -> Unit, modifier: Modifier = Modifier) {
     val modes = PlayMode.entries
-    SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth().height(36.dp)) {
+    // 48 dp: the Play / Two Player / Online tabs are full-size touch targets at every font scale.
+    SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         modes.forEachIndexed { i, m ->
             SegmentedButton(
                 selected = mode == m, onClick = { onChange(m) }, shape = SegmentedButtonDefaults.itemShape(i, modes.size),
@@ -123,7 +125,7 @@ private fun Lobby(st: OnlineUiState, c: OnlineController, username: String, onSi
         if (!searching) {
             Button(
                 onClick = c::findMatch, modifier = Modifier.fillMaxWidth().height(52.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MrTokens.AccentGold, contentColor = MrTokens.OnAccentDark),
+                colors = ButtonDefaults.buttonColors(containerColor = MrTokens.AccentPrimary, contentColor = MrTokens.OnAccentDark),
             ) { Text("Find Match", fontWeight = FontWeight.Bold) }
             if (onSignIn != null) TextButton(onClick = onSignIn) { Text("Sign in to keep your rating across phones") }
             Spacer(Modifier.height(12.dp))
@@ -223,7 +225,7 @@ private fun Clock(st: OnlineUiState, side: Side) {
     val ms = st.clockMs(side, now)
     val low = ms < 20_000
     Surface(
-        color = when { running && low -> MrTokens.SemanticCrimson; running -> MrTokens.AccentGold; else -> MrTokens.BgElevated },
+        color = when { running && low -> MrTokens.SemanticCrimson; running -> MrTokens.AccentPrimary; else -> MrTokens.BgElevated },
         contentColor = if (running) MrTokens.OnAccentDark else MaterialTheme.colorScheme.onSurfaceVariant,
         shape = RoundedCornerShape(6.dp),
     ) {
