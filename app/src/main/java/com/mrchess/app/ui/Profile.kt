@@ -169,7 +169,7 @@ fun ProfileCard(
                 Stat("Accuracy", stats.averageAccuracy?.let { "%.1f%%".format(it) } ?: "–", Modifier.weight(1f))
             }
             onOpenProfile?.let { open ->
-                FilledTonalButton(onClick = open, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("View full profile, stats & friends") }
+                FilledTonalButton(onClick = open, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("View full profile, stats & friends", maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
             Spacer(Modifier.height(8.dp))
             when {
@@ -192,8 +192,8 @@ fun ProfileCard(
 private fun Stat(label: String, value: String, modifier: Modifier) {
     Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(10.dp), modifier = modifier) {
         Column(Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
         }
     }
 }

@@ -117,8 +117,10 @@ private val MrColorScheme = darkColorScheme(
     inversePrimary = MrTokens.AccentPrimaryPressed,
     secondary = MrTokens.AccentCoral,
     onSecondary = MrTokens.OnAccentDark,
-    secondaryContainer = Color(0xFF4A2A22),
-    onSecondaryContainer = Color(0xFFFFC7BB),
+    // Tonal buttons, selected filter chips and the selected Play tab use the teal tonal fill
+    // (the 1.14 coral-brown container read as a leftover of the old palette).
+    secondaryContainer = Color(0xFF1D3B36),
+    onSecondaryContainer = MrTokens.AccentPrimaryLight,
     tertiary = MrTokens.SemanticEmerald,
     onTertiary = MrTokens.OnAccentDark,
     tertiaryContainer = Color(0xFF1F3A27),

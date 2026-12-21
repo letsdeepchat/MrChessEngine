@@ -287,30 +287,28 @@ fun UnifiedChessWorkspace(
         BoardScreenLayout(Modifier.fillMaxSize()) {
             Header(st, c, menu)
             MoveStrip(st, c, hooks.showAccuracy)
-            // Slack zone, top: hub tabs, then the White / Black accuracy strip, then the move timer
-            // in its own row (a fixed-height slot, so switching it on/off never moves anything).
+            // Slack zone, top: hub tabs, the White / Black accuracy strip, then one status row:
+            // engine status on the left, the move timer in the middle, "Show coach" on the right.
+            // Three fixed slots in one row (1.15 stacked a mostly empty timer row on a mostly
+            // empty status row, which left a gap above the board and cost it 40 dp).
             Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 hooks.topSlot?.let { slot -> Box(Modifier.fillMaxWidth().padding(top = 4.dp)) { slot() } }
                 LiveScore(st, hooks.showAccuracy, Modifier.fillMaxWidth().padding(top = if (hooks.topSlot == null) 6.dp else 0.dp))
-                if (st.mode == SessionMode.PLAY_AI || st.mode == SessionMode.TWO_PLAYER) {
-                    Box(Modifier.fillMaxWidth().heightIn(min = TimerRowH), contentAlignment = Alignment.Center) { ThinkTimer(st, c, Modifier) }
-                }
-            }
-            // Slack zone, bottom: status on the left, "Show coach" on the right, in one row (never
-            // stacked on top of each other), then the eval bar.
-            Column(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    StatusBadge(st, Modifier.weight(1f))
-                    val hasCard = hint != null || st.inspecting
-                    if (!st.cardOpen && hasCard) {
-                        Surface(
-                            onClick = c::showCard, shape = RoundedCornerShape(50), color = CardBg, border = BorderStroke(1.dp, CardBorder),
-                            modifier = Modifier.padding(start = 8.dp),
-                        ) { Text("Show coach", color = CardText, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }
+                Row(Modifier.fillMaxWidth().heightIn(min = TimerRowH), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { StatusBadge(st, Modifier) }
+                    if (st.mode == SessionMode.PLAY_AI || st.mode == SessionMode.TWO_PLAYER) ThinkTimer(st, c, Modifier)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        val hasCard = hint != null || st.inspecting
+                        if (!st.cardOpen && hasCard) {
+                            Surface(
+                                onClick = c::showCard, shape = RoundedCornerShape(50), color = CardBg, border = BorderStroke(1.dp, CardBorder),
+                            ) { Text("Show coach", color = CardText, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium) }
+                        }
                     }
                 }
-                ThrottledEvalBar(c, st.flipped, Modifier.fillMaxWidth().height(6.dp))
             }
+            // Slack zone, bottom: the eval bar, right on top of the board.
+            ThrottledEvalBar(c, st.flipped, Modifier.fillMaxWidth().padding(top = 4.dp).height(6.dp))
             val badgeNode = st.timeline.currentNode
             val badges = if (hooks.showAccuracy) boardBadges(st.timeline) else emptyList()
             val inspectNode = if (st.inspecting) st.timeline.nodes[st.insightIndex!!] else null
@@ -700,7 +698,10 @@ private fun BoardScreenLayout(modifier: Modifier, content: @Composable () -> Uni
             // does the top stack (tabs, chips, timer) get partly covered; buttons never do.
             header.place(0, 0)
             strip.place(0, header.height)
-            top.place(0, header.height + strip.height)
+            // Spare height (tall phones) is split evenly above and below the top stack, so it sits
+            // in the middle of the free space instead of leaving one big gap over the board.
+            val spare = (room - boardPx - needed).coerceAtLeast(0)
+            top.place(0, header.height + strip.height + spare / 2)
             val barsY = h - bars.sumOf { it.height }
             val boardY = barsY - boardPx
             bottom.place(0, boardY - bottom.height)
@@ -714,21 +715,32 @@ private fun BoardScreenLayout(modifier: Modifier, content: @Composable () -> Uni
 // ---------------------------------------------------------------------------- bars
 
 @Composable
-private fun ActionBar(st: WorkspaceState, c: WorkspaceController, compact: Boolean) {
+private fun ActionBar(st: WorkspaceState, c: WorkspaceController, @Suppress("UNUSED_PARAMETER") compact: Boolean) {
     val t = st.timeline
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    // The hint button gets what the five 48 dp arrows leave and picks the longest label that
+    // fits at the current font scale (never an ellipsised "Best mo…").
+    val room = maxWidth - 12.dp - 48.dp * 5 - 20.dp - 22.dp
+    val fs = LocalDensity.current.fontScale
+    val label = when {
+        room >= 104.dp * fs -> "Best move + why"
+        room >= 64.dp * fs -> "Best move"
+        else -> "Hint"
+    }
     Row(Modifier.fillMaxWidth().heightIn(min = ActionH).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(
             onClick = c::requestHint, enabled = !st.gameOver, contentPadding = PaddingValues(horizontal = 10.dp),
             modifier = Modifier.weight(1f).heightIn(min = 40.dp),
         ) {
             Icon(Icons.Filled.Lightbulb, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-            Text(if (compact) "Best move" else "Best move + why", maxLines = 1, fontSize = 13.sp, overflow = TextOverflow.Ellipsis)
+            Text(label, maxLines = 1, softWrap = false, fontSize = 13.sp)
         }
         NavButton(Icons.Filled.FirstPage, "Start", t.canBack, c::toStart)
         NavButton(Icons.Filled.ChevronLeft, "Back", t.canBack, c::back)
         NavButton(Icons.Filled.ChevronRight, "Next", t.canForward, c::forward)
         NavButton(Icons.Filled.LastPage, "Latest", t.canForward, c::toEnd)
         NavButton(Icons.Filled.SwapVert, "Flip board", true, c::flip)
+    }
     }
 }
 

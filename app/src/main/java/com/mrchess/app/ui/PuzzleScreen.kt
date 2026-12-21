@@ -2,6 +2,15 @@ package com.mrchess.app.ui
 
 import com.mrchess.app.ui.theme.MrTokens
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,6 +71,15 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
     var confirmReset by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     if (showHistory) PuzzleHistoryDialog(st.history, onOpen = { showHistory = false; c.open(it) }, onDismiss = { showHistory = false })
+    // The board is sized so that it and the Hint / Solution / Retry row fit on screen under
+    // everything above it (1.15 drew it full width, so rank 1 and the buttons sat under the bottom
+    // bar). Only the setup notes and the credit below the buttons need scrolling.
+    var boardTop by remember { mutableIntStateOf(0) }
+    var actionsH by remember { mutableIntStateOf(0) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val viewport = maxHeight
+    val fullWidth = maxWidth
+    val density = LocalDensity.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // ---- header: Elo estimate
         Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -107,11 +125,12 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
                 (if (stats.played < PuzzleRating.PROVISIONAL) " · provisional until ${PuzzleRating.PROVISIONAL} puzzles" else "") +
                 (tierLine?.let { " · $it" } ?: ""),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 12.dp),
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         PuzzleProgress(st, c, onHistory = { showHistory = true })
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
 
         if (st.tierComplete) {
             TierComplete(st, c)
@@ -135,7 +154,7 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 44.dp),
         ) {
-            Text(status, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp))
+            Text(status, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
         }
         // ---- setting: the opening and phase the tactic comes from
         val context = remember(ses.puzzle.id) { PuzzleContext.of(ses.puzzle) }
@@ -145,33 +164,48 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
             Text(
                 context.opening?.let { "From the $it" } ?: "${context.phase} position (opening not recorded)",
                 style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
-                maxLines = 2, modifier = Modifier.weight(1f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
-            Text("${context.phase} · move ${context.moveNumber}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
+            Text("${context.phase} · move ${context.moveNumber}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
 
         // ---- board
+        val boardSize = if (boardTop == 0) fullWidth else with(density) {
+            (viewport - (boardTop + actionsH).toDp()).coerceIn(minOf(220.dp, fullWidth), fullWidth)
+        }
+        Box(
+            Modifier.fillMaxWidth().onGloballyPositioned { boardTop = it.positionInParent().y.roundToInt() },
+            contentAlignment = Alignment.Center,
+        ) {
         ChessBoard(
             position = ses.position,
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+            modifier = Modifier.size(boardSize),
             flipped = yourSide == Side.BLACK,
             lastMove = ses.lastMove,
             selected = st.selected ?: st.hintSquare,
             targets = st.targets,
             onTap = c::onSquareTap,
         )
+        }
 
-        // ---- actions
-        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // ---- actions: icons only drop out when the labels would otherwise be cut ("Soluti").
+        val perButton = (fullWidth - 28.dp) / 3
+        val showIcons = perButton >= 112.dp * density.fontScale
+        val pad = PaddingValues(horizontal = 6.dp)
+        Row(Modifier.fillMaxWidth().padding(8.dp).onSizeChanged { actionsH = it.height + with(density) { 16.dp.roundToPx() } }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val playing = ses.state == PuzzleSession.State.YOUR_TURN || ses.state == PuzzleSession.State.OPPONENT_TURN
-            OutlinedButton(onClick = c::hint, enabled = ses.state == PuzzleSession.State.YOUR_TURN && st.hintSquare == null, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Filled.Lightbulb, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Hint", maxLines = 1)
+            OutlinedButton(onClick = c::hint, enabled = ses.state == PuzzleSession.State.YOUR_TURN && st.hintSquare == null, modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = pad) {
+                if (showIcons) { Icon(Icons.Filled.Lightbulb, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
+                Text("Hint", maxLines = 1, softWrap = false)
             }
-            OutlinedButton(onClick = c::showSolution, enabled = playing || ses.state == PuzzleSession.State.FAILED && ses.ply < ses.puzzle.moves.size, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Filled.Visibility, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Solution", maxLines = 1)
+            OutlinedButton(onClick = c::showSolution, enabled = playing || ses.state == PuzzleSession.State.FAILED && ses.ply < ses.puzzle.moves.size, modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = pad) {
+                if (showIcons) { Icon(Icons.Filled.Visibility, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
+                Text("Solution", maxLines = 1, softWrap = false)
             }
-            OutlinedButton(onClick = c::retry, enabled = ses.state != PuzzleSession.State.SETUP, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Filled.Replay, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Retry", maxLines = 1)
+            OutlinedButton(onClick = c::retry, enabled = ses.state != PuzzleSession.State.SETUP, modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = pad) {
+                if (showIcons) { Icon(Icons.Filled.Replay, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
+                Text("Retry", maxLines = 1, softWrap = false)
             }
         }
         val done = ses.finished
@@ -204,6 +238,7 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
+    }
     if (confirmReset) AlertDialog(
         onDismissRequest = { confirmReset = false },
         title = { Text("Reset puzzle rating?") },
@@ -222,14 +257,14 @@ private fun PuzzleProgress(st: PuzzleUiState, c: PuzzleController, onHistory: ()
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         PuzzleStat("Solved", h.solved.size.toString(), Modifier.weight(1f))
         PuzzleStat("To retry", toRetry.toString(), Modifier.weight(1f))
-        PuzzleStat("Streak", "${h.streak} (best ${h.bestStreak})", Modifier.weight(1.3f))
+        PuzzleStat("Streak · best ${h.bestStreak}", h.streak.toString(), Modifier.weight(1.2f))
         PuzzleStat("Accuracy", h.solveAccuracy?.let { "${it.roundToInt()}%" } ?: "–", Modifier.weight(1f))
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         FilterChip(selected = st.retryMode, onClick = { c.setRetryMode(!st.retryMode) }, enabled = toRetry > 0 || st.retryMode,
             label = { Text("Retry failed ($toRetry)") })
         val (solvedInTier, inTier) = remember(st.tier, h.solved) { PuzzleSet.progress(st.tier, h) }
-        Text("${st.tier?.label ?: "All tiers"}: $solvedInTier / $inTier", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+        Text("${st.tier?.label ?: "All tiers"}: $solvedInTier / $inTier", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         TextButton(onClick = onHistory, enabled = h.records.isNotEmpty()) { Text("History") }
     }
 }
@@ -238,8 +273,8 @@ private fun PuzzleProgress(st: PuzzleUiState, c: PuzzleController, onHistory: ()
 private fun PuzzleStat(label: String, value: String, modifier: Modifier) {
     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp), modifier = modifier) {
         Column(Modifier.padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
         }
     }
 }

@@ -92,7 +92,7 @@ fun WelcomeScreen(
         ) {
             Spacer(Modifier.height(72.dp))
             Box(
-                Modifier.size(112.dp).background(Brush.linearGradient(listOf(MrTokens.AccentPrimaryPressed, Accent, MrTokens.AccentCoral)), RoundedCornerShape(28.dp)),
+                Modifier.size(112.dp).background(Brush.linearGradient(listOf(MrTokens.AccentPrimaryLight, Accent, MrTokens.AccentPrimaryPressed)), RoundedCornerShape(28.dp)),
                 contentAlignment = Alignment.Center,
             ) { Text("♞︎", fontSize = 72.sp, color = MrTokens.OnAccentDark) }
             Spacer(Modifier.height(24.dp))
