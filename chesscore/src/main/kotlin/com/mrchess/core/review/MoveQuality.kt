@@ -13,24 +13,28 @@ import kotlin.math.roundToInt
 
 /** Move quality badges in Chess.com order, best to worst. Colours are ARGB. */
 enum class MoveQuality(val label: String, val symbol: String, val color: Long) {
-    // Warm "Obsidian Espresso & Royal Amber" badge palette: no blue, cyan or grey.
-    BRILLIANT("Brilliant", "!!", 0xFFE06C9F),
-    GREAT("Great", "!", 0xFFFF6E54),
-    BEST("Best", "★", 0xFF3ECF72),
-    EXCELLENT("Excellent", "👍", 0xFF6FD08C),
-    GOOD("Good", "✓", 0xFFA3C98A),
-    BOOK("Book", "📖", 0xFFC98A4B),
-    INACCURACY("Inaccuracy", "?!", 0xFFF7B731),
-    MISTAKE("Mistake", "?", 0xFFFF9248),
-    MISS("Miss", "❌", 0xFFD9475B),
-    BLUNDER("Blunder", "??", 0xFFF05454),
-    FORCED("Forced", "□", 0xFFB59C84);
+    // Standard Chess.com-style classification symbols and colours, restored in 1.15 after the
+    // 1.14 warm re-tint. They are semantic and fixed: never derived from the app's accent theme.
+    // Locked by MoveQualityStyleTest.
+    BRILLIANT("Brilliant", "!!", 0xFF1BACA6),   // cyan / teal
+    GREAT("Great", "!", 0xFF5C8BB0),            // blue
+    BEST("Best", "★", 0xFF81B64C),              // green
+    EXCELLENT("Excellent", "👍", 0xFF96BC4B),   // light green
+    GOOD("Good", "✓", 0xFF96AF8B),              // muted green
+    BOOK("Book", "📖", 0xFFA88865),             // tan / brown
+    INACCURACY("Inaccuracy", "?!", 0xFFF7C631), // yellow / amber
+    MISTAKE("Mistake", "?", 0xFFE58F2A),        // orange
+    MISS("Miss", "❌", 0xFFFF7769),             // red-orange / coral
+    BLUNDER("Blunder", "??", 0xFFCA3431),       // red
+    FORCED("Forced", "□", 0xFF9E9E9E);          // grey
 
     val isError: Boolean get() = this == INACCURACY || this == MISTAKE || this == MISS || this == BLUNDER
 
     companion object {
         /** Order used by the summary table. */
         val SUMMARY = listOf(BRILLIANT, GREAT, BEST, EXCELLENT, GOOD, BOOK, INACCURACY, MISTAKE, MISS, BLUNDER)
+        /** Symbols are drawn in white on the classification colour, as on Chess.com. */
+        const val GLYPH_COLOR: Long = 0xFFFFFFFF
     }
 }
 

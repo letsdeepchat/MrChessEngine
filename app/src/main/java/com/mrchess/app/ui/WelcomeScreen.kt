@@ -59,7 +59,7 @@ import androidx.compose.ui.unit.sp
 
 private val WelcomeTop = MrTokens.BgCanvas
 private val WelcomeBottom = MrTokens.BgElevated
-private val Accent = MrTokens.AccentGold
+private val Accent = MrTokens.AccentPrimary
 private val Muted = MrTokens.TextSecondary
 
 /**
@@ -92,7 +92,7 @@ fun WelcomeScreen(
         ) {
             Spacer(Modifier.height(72.dp))
             Box(
-                Modifier.size(112.dp).background(Brush.linearGradient(listOf(MrTokens.AccentGoldPressed, Accent, MrTokens.AccentCoral)), RoundedCornerShape(28.dp)),
+                Modifier.size(112.dp).background(Brush.linearGradient(listOf(MrTokens.AccentPrimaryPressed, Accent, MrTokens.AccentCoral)), RoundedCornerShape(28.dp)),
                 contentAlignment = Alignment.Center,
             ) { Text("♞︎", fontSize = 72.sp, color = MrTokens.OnAccentDark) }
             Spacer(Modifier.height(24.dp))
@@ -118,19 +118,19 @@ fun WelcomeScreen(
             OutlinedButton(
                 onClick = { showEmail = true }, enabled = !busy && cloudAvailable,
                 shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(52.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MrTokens.AccentGold),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MrTokens.AccentGold.copy(alpha = 0.5f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MrTokens.AccentPrimary),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MrTokens.AccentPrimary.copy(alpha = 0.5f)),
             ) {
                 Icon(Icons.Filled.Email, null); Spacer(Modifier.width(12.dp))
                 Text("Continue with Email", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
             Spacer(Modifier.height(8.dp))
             if (busy) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
-                CircularProgressIndicator(Modifier.size(18.dp), color = MrTokens.AccentGold, strokeWidth = 2.dp)
+                CircularProgressIndicator(Modifier.size(18.dp), color = MrTokens.AccentPrimary, strokeWidth = 2.dp)
                 Text("  Signing in…", color = Muted)
             }
             TextButton(onClick = onGuest, enabled = !busy) {
-                Text(if (dismissible) "Not now" else "Play as Guest", color = MrTokens.AccentGold, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (dismissible) "Not now" else "Play as Guest", color = MrTokens.AccentPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
             Text(
                 "Every feature works as a guest. Signing in only backs up your game history so you can review it on any phone.",

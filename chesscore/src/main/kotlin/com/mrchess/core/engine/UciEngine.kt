@@ -56,20 +56,33 @@ class UciEngine(
         process = p
         writer = p.outputStream.bufferedWriter()
         readerJob = scope.launch {
-            p.inputStream.bufferedReader().useLines { seq -> seq.forEach { lines.send(it) } }
-        }
-        send("uci")
-        withTimeout(10_000) {
-            while (true) {
-                val l = lines.receive()
-                when {
-                    l.startsWith("id name ") -> engineName = l.removePrefix("id name ")
-                    l.startsWith("option name ") -> parseOption(l)
-                    l == "uciok" -> break
-                }
+            // End of output means the process is gone: close the channel so every waiter fails at
+            // once instead of sitting out its timeout.
+            try {
+                p.inputStream.bufferedReader().useLines { seq -> seq.forEach { lines.send(it) } }
+                lines.close(java.io.IOException("Engine process exited"))
+            } catch (e: Exception) {
+                lines.close(e)
             }
         }
-        isReady()
+        try {
+            send("uci")
+            withTimeout(10_000) {
+                while (true) {
+                    val l = lines.receive()
+                    when {
+                        l.startsWith("id name ") -> engineName = l.removePrefix("id name ")
+                        l.startsWith("option name ") -> parseOption(l)
+                        l == "uciok" -> break
+                    }
+                }
+            }
+            isReady()
+        } catch (e: Throwable) {
+            // A half-started process is never left behind.
+            close()
+            throw e
+        }
         this@UciEngine
     }
 
@@ -166,7 +179,7 @@ class UciEngine(
                 // next search does not read a stale result.
                 withContext(NonCancellable) {
                     stop()
-                    withTimeoutOrNull(5_000) { while (!lines.receive().startsWith("bestmove")) Unit }
+                    runCatching { withTimeoutOrNull(5_000) { while (!lines.receive().startsWith("bestmove")) Unit } }
                 }
                 throw c
             }

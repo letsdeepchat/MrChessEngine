@@ -3,9 +3,13 @@ package com.mrchess.core.engine
 import com.mrchess.core.rules.Move
 import com.mrchess.core.rules.PieceType
 import com.mrchess.core.rules.Position
+import com.mrchess.core.sync.Backoff
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,15 +68,25 @@ data class BotPacing(
  * Plays the bot's moves for one board session.
  *
  * State machine: `IDLE → INITIALIZING → READY ⇄ THINKING`, with `ERROR` when the engine cannot
- * start (moves then come from the book or [BotFallback]) and `STOPPED` after [shutdown].
+ * start (moves then come from the book or [BotFallback], and start-up is retried with backoff on
+ * the next request) and `STOPPED` after [shutdown]. A delivered move is the "move applied" step:
+ * the state returns to READY before [submit]'s callback runs.
  *
- * - A request made while the engine is still initialising is kept as a single coalesced pending
- *   request (a newer one replaces it) and fires as soon as the engine is READY.
+ * - A request never waits for the engine when it does not need it: the bot's book move (its very
+ *   first move of a standard game) is played straight away, even while Stockfish is still
+ *   starting. Before 1.14.3 every request, the book move included, was parked until start-up
+ *   finished, and since Stockfish's start-up is deliberately non-cancellable the start-up timeout
+ *   could not cut that wait short: on a cold start the first move hung for as long as Stockfish
+ *   took to load (and then the whole game ran on fallback moves because ERROR was final).
+ * - Waiting for start-up is bounded by [BotPacing.initTimeoutMs] with a *cancellable* await, so
+ *   the bound holds even when the start-up itself cannot be interrupted. Past it the move comes
+ *   from [BotFallback] and the engine keeps starting in the background.
  * - Every request gets a monotonic id. [cancel] (new game, restart, side flip, leaving the screen)
- *   invalidates all earlier ids and cancels the in-flight search, so a stale result is never
- *   delivered.
- * - Searches are bounded by [BotPacing.hardTimeoutMs]; on timeout or engine fault the bot plays a
- *   book move (opening) or a fast legal fallback, so the game never waits indefinitely.
+ *   invalidates all earlier ids and cancels the in-flight work, so a stale result is never
+ *   delivered. A newer [submit] supersedes the older one the same way.
+ * - Searches are bounded by [BotPacing.hardTimeoutMs]; a search that fails outright is retried
+ *   once within that budget, then the bot plays a fast legal fallback, so the game never waits
+ *   indefinitely.
  */
 class BotMoveController(
     private val scope: CoroutineScope,
@@ -81,9 +95,9 @@ class BotMoveController(
     private val book: (Position, Int) -> Move? = BotOpenings::pick,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val random: Random = Random.Default,
+    /** Diagnostics (the app routes this to logcat). */
+    private val log: (String) -> Unit = {},
 ) {
-    private class Pending(val id: Long, val request: BotRequest, val onResult: suspend (BotMove) -> Unit)
-
     private val lock = Any()
     private val _state = MutableStateFlow(EngineState.IDLE)
     val state: StateFlow<EngineState> = _state
@@ -91,14 +105,14 @@ class BotMoveController(
     private var nextId = 0L
     /** Only the result of this request id may be delivered. */
     private var latestId = 0L
-    private var pending: Pending? = null
     private var inflight: Job? = null
-    private var initJob: Job? = null
+    private var initJob: Deferred<Boolean>? = null
+    /** Failed or timed-out start-ups in a row, and the earliest time the next attempt may run. */
+    private var initFailures = 0
+    private var retryAt = 0L
 
     /** Start the engine ahead of the first move (e.g. when the Play Bot screen opens). Cheap if already running. */
-    fun prewarm() = synchronized(lock) {
-        if (_state.value == EngineState.IDLE || _state.value == EngineState.STOPPED) startInitLocked()
-    }
+    fun prewarm() { synchronized(lock) { ensureInitLocked() } }
 
     /**
      * Asks for the bot's move; [onResult] runs once with it unless a newer request or [cancel]
@@ -108,20 +122,15 @@ class BotMoveController(
         val id = ++nextId
         latestId = id
         inflight?.cancel()
-        inflight = null
-        pending = Pending(id, request, onResult)
-        when (_state.value) {
-            EngineState.IDLE, EngineState.STOPPED -> startInitLocked()
-            EngineState.INITIALIZING -> Unit // coalesced: fires when READY
-            EngineState.READY, EngineState.THINKING, EngineState.ERROR -> launchPendingLocked()
-        }
+        if (_state.value == EngineState.STOPPED) _state.value = EngineState.IDLE
+        ensureInitLocked()
+        inflight = scope.launch { run(id, request, onResult) }
         id
     }
 
-    /** Drops the pending request and cancels the running search; earlier ids are never delivered. */
+    /** Cancels the running request; earlier ids are never delivered. */
     fun cancel() = synchronized(lock) {
         latestId = ++nextId
-        pending = null
         inflight?.cancel()
         inflight = null
         if (_state.value == EngineState.THINKING) _state.value = EngineState.READY
@@ -134,77 +143,135 @@ class BotMoveController(
         _state.value = EngineState.STOPPED
     }
 
-    val busy: Boolean get() = synchronized(lock) { pending != null || inflight?.isActive == true }
+    val busy: Boolean get() = synchronized(lock) { inflight?.isActive == true }
 
-    private fun startInitLocked() {
-        if (initJob?.isActive == true) return
+    /** Starts the engine unless it is ready, already starting, stopped, or a failed start is still backing off. */
+    private fun ensureInitLocked() {
+        when (_state.value) {
+            EngineState.READY, EngineState.THINKING, EngineState.STOPPED -> return
+            EngineState.INITIALIZING -> if (initJob?.isActive == true) return
+            EngineState.ERROR -> if (now() < retryAt) return
+            EngineState.IDLE -> Unit
+        }
         _state.value = EngineState.INITIALIZING
-        initJob = scope.launch {
+        val started = now()
+        log("engine init: attempt ${initFailures + 1}")
+        lateinit var job: Deferred<Boolean>
+        job = scope.async(start = CoroutineStart.LAZY) {
             val ok = try {
-                withTimeoutOrNull(pacing.initTimeoutMs) { engine.init(); true } ?: false
+                engine.init(); true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                log("engine init failed: ${e::class.simpleName}: ${e.message}")
                 false
             }
             synchronized(lock) {
-                if (_state.value == EngineState.STOPPED) return@launch
-                _state.value = if (ok) EngineState.READY else EngineState.ERROR
-                launchPendingLocked()
+                if (initJob === job && _state.value != EngineState.STOPPED) {
+                    if (ok) {
+                        initFailures = 0
+                        log("engine ready after ${now() - started} ms")
+                        _state.value = EngineState.READY
+                    } else {
+                        markInitFailedLocked()
+                    }
+                }
+            }
+            ok
+        }
+        initJob = job
+        job.start()
+    }
+
+    private fun markInitFailedLocked() {
+        initJob = null
+        retryAt = now() + Backoff.delayMs(initFailures, random, base = 1_000, cap = 30_000)
+        initFailures++
+        _state.value = EngineState.ERROR
+        log("engine unavailable (failure $initFailures); next start-up attempt in ${retryAt - now()} ms")
+    }
+
+    /**
+     * True once the engine is ready, waiting at most [budgetMs] for a start-up in progress. The
+     * wait itself is cancellable, so it is bounded even if the start-up is not.
+     */
+    private suspend fun awaitEngine(budgetMs: Long): Boolean {
+        val job = synchronized(lock) {
+            ensureInitLocked()
+            when (_state.value) {
+                EngineState.READY, EngineState.THINKING -> return true
+                EngineState.INITIALIZING -> initJob
+                else -> null
+            }
+        } ?: return false
+        val ok = withTimeoutOrNull(budgetMs) { job.await() } ?: false
+        if (!ok) synchronized(lock) {
+            // Timed out: give up on this start-up (a non-cancellable one finishes on its own and the
+            // next attempt picks up the running process) and back off before trying again.
+            if (initJob === job && job.isActive) {
+                log("engine init timed out after $budgetMs ms")
+                job.cancel()
+                markInitFailedLocked()
             }
         }
+        return ok
     }
 
-    private fun launchPendingLocked() {
-        val p = pending ?: return
-        pending = null
-        if (_state.value == EngineState.READY) _state.value = EngineState.THINKING
-        inflight = scope.launch { run(p) }
-    }
-
-    private suspend fun run(p: Pending) {
-        val req = p.request
+    private suspend fun run(id: Long, req: BotRequest, onResult: suspend (BotMove) -> Unit) {
         val pos = req.position
         val legal = pos.legalMoves()
-        if (legal.isEmpty()) { finish(p.id); return }
+        if (legal.isEmpty()) { finish(id); return }
         val start = now()
         var source = BotMoveSource.BOOK
+        // 1. Book: needs no engine, so it never waits for start-up.
         var move: Move? = runCatching { book(pos, req.ply) }.getOrNull()?.takeIf { it in legal }
-        if (move == null && _state.value != EngineState.ERROR) {
+        // 2. Engine, if it is (or becomes, within the start-up budget) ready.
+        if (move == null && awaitEngine(pacing.initTimeoutMs)) {
             source = BotMoveSource.ENGINE
-            move = try {
-                withTimeoutOrNull(pacing.hardTimeoutMs(req.strength)) {
-                    engine.bestMove(pos, req.strength, pacing.searchTimeMs(req.strength, req.ply))
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
-            }?.takeIf { it in legal }
+            move = searchWithRetry(id, req, legal)
         }
+        // 3. Instant legal fallback.
         if (move == null) {
             source = BotMoveSource.FALLBACK
-            move = BotFallback.move(pos, random) ?: run { finish(p.id); return }
+            move = BotFallback.move(pos, random) ?: run { finish(id); return }
+            log("request $id: fallback move ${move.uci}")
         }
         val elapsed = now() - start
         val beat = pacing.minBeatMs(req.ply)
         if (elapsed < beat) delay(beat - elapsed)
-        val deliver = synchronized(lock) {
-            val current = p.id == latestId
-            if (current) {
-                inflight = null
-                if (_state.value == EngineState.THINKING) _state.value = EngineState.READY
-            }
-            current
-        }
-        if (deliver) p.onResult(BotMove(p.id, req.sessionId, move, source, now() - start))
+        if (finish(id)) onResult(BotMove(id, req.sessionId, move, source, now() - start))
     }
 
-    private fun finish(id: Long) = synchronized(lock) {
-        if (id == latestId) {
+    /** Engine move within the hard timeout; a failed search is retried once while time remains. */
+    private suspend fun searchWithRetry(id: Long, req: BotRequest, legal: List<Move>): Move? {
+        val deadline = now() + pacing.hardTimeoutMs(req.strength)
+        for (attempt in 1..2) {
+            val left = deadline - now()
+            if (left <= 0) break
+            synchronized(lock) { if (id == latestId && _state.value == EngineState.READY) _state.value = EngineState.THINKING }
+            val m = try {
+                withTimeoutOrNull(left) { engine.bestMove(req.position, req.strength, pacing.searchTimeMs(req.strength, req.ply)) }
+                    .also { if (it == null) log("request $id: search attempt $attempt gave no move") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("request $id: search attempt $attempt failed: ${e::class.simpleName}: ${e.message}")
+                null
+            }
+            if (m != null && m in legal) return m
+            if (m != null) log("request $id: engine returned illegal move ${m.uci}")
+        }
+        return null
+    }
+
+    /** Ends request [id]; true if it is still the newest one (its move may be delivered). */
+    private fun finish(id: Long): Boolean = synchronized(lock) {
+        val current = id == latestId
+        if (current) {
             inflight = null
             if (_state.value == EngineState.THINKING) _state.value = EngineState.READY
         }
+        current
     }
 }
 

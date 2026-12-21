@@ -167,7 +167,7 @@ class WorkspaceController(
      * hints and move badges can never delay or cancel the bot's reply.
      */
     private val bot: BotMoveController? =
-        if (mode == SessionMode.PLAY_AI) BotMoveController(scope, EngineProvider.botEngine(context)) else null
+        if (mode == SessionMode.PLAY_AI) BotMoveController(scope, EngineProvider.botEngine(context), log = EngineProvider.botLog) else null
     /** Engine lifecycle for the thinking indicator. */
     val botEngineState: StateFlow<EngineState> = bot?.state ?: MutableStateFlow(EngineState.IDLE)
     /** Bumped on every new game, restart, side change, take-back and when the board leaves the screen. */
@@ -466,7 +466,14 @@ class WorkspaceController(
     }
 
     /** Same settings, fresh board. */
-    fun restart() = if (s.mode == SessionMode.TWO_PLAYER) newTwoPlayerGame() else newGame(s.userSide, s.elo)
+    fun restart() {
+        // Debounce: a double tap on Restart starts one game, not two back-to-back bot requests.
+        val t = now()
+        if (t - lastRestartAt < RESTART_DEBOUNCE_MS) return
+        lastRestartAt = t
+        if (s.mode == SessionMode.TWO_PLAYER) newTwoPlayerGame() else newGame(s.userSide, s.elo)
+    }
+    private var lastRestartAt = 0L
 
     fun toggleAnalysisMode() {
         if (s.mode != SessionMode.PLAY_AI) return
@@ -610,7 +617,14 @@ class WorkspaceController(
                 return@submit
             }
             val next = withContext(Dispatchers.Default) { timeline.play(r.move).also { it.position.legalMoves(); it.result } }
-            if (botKey != null || s.timeline !== timeline) return@submit
+            if (botKey != null) return@submit // a newer request owns the thinking indicator
+            if (s.timeline !== timeline) {
+                // The line changed while the move was being applied: never leave "thinking" on
+                // with nobody asking again (a silent return here used to stall the game).
+                _state.update { it.copy(engineThinking = false) }
+                reschedule()
+                return@submit
+            }
             _state.update { it.copy(engineThinking = false) }
             applyTimeline(next, playSound = true)
             if (s.gameOver) onGameOver()
@@ -661,6 +675,7 @@ class WorkspaceController(
 
     companion object {
         private const val EVAL_THROTTLE_MS = 250L
+        private const val RESTART_DEBOUNCE_MS = 500L
 
         fun engineLabel(elo: Int) = if (elo >= 3200) "Engine (full)" else "Engine $elo"
 
