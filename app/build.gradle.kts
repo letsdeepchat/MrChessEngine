@@ -30,8 +30,8 @@ android {
         applicationId = "com.mrchess.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 24
-        versionName = "1.15.4"
+        versionCode = 25
+        versionName = "1.15.5"
         buildConfigField("boolean", "CLOUD_SYNC", cloudSyncEnabled.toString())
         buildConfigField("String", "WEB_CLIENT_ID", "\"$webClientId\"")
         // Stockfish is built for arm64 only (see scripts/build_stockfish_android.sh).
@@ -72,6 +72,13 @@ android {
     }
 
     androidResources { noCompress += "tflite" }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // One process per test class, like a real app start: AndroidX's view-model factory, DataStore and
+        // the engine are process-wide singletons that would otherwise keep the previous test's Application.
+        unitTests.all { it.setForkEvery(1) }
+    }
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
@@ -101,6 +108,12 @@ dependencies {
     ksp(libs.room.compiler)
     implementation(libs.datastore.preferences)
     if (cloudSyncEnabled) implementation(project(":cloudsync"))
+    // JVM tests of the real activity, board sessions and board gestures (Robolectric, test-only).
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 }
 
 // Fail early with a helpful message if the engine binary has not been built yet.

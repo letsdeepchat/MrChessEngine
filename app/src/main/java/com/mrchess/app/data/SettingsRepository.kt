@@ -119,6 +119,11 @@ class SettingsRepository(private val context: Context) {
     val showMoveAccuracy: StateFlow<Boolean> = _showMoveAccuracy
     fun setShowMoveAccuracy(on: Boolean) { prefs.edit().putBoolean(KEY_SHOW_ACCURACY, on).commit(); _showMoveAccuracy.value = on }
 
+    private val _showMoveHints = MutableStateFlow(prefs.getBoolean(KEY_SHOW_HINTS, true))
+    /** ⋮ "Show Move Hints": legal-move dots for the picked-up piece in Play Bot and Two Player (on by default). */
+    val showMoveHints: StateFlow<Boolean> = _showMoveHints
+    fun setShowMoveHints(on: Boolean) { prefs.edit().putBoolean(KEY_SHOW_HINTS, on).commit(); _showMoveHints.value = on }
+
     /** Last Live TV time-control channel (key of [com.mrchess.core.tv.TvChannel]). */
     var tvChannel: String?
         get() = prefs.getString(KEY_TV_CHANNEL, null)
@@ -185,6 +190,7 @@ class SettingsRepository(private val context: Context) {
         private const val KEY_TV_CHANNEL = "tv_channel"
         private const val KEY_MOVE_TIMER = "move_timer_enabled"
         private const val KEY_SHOW_ACCURACY = "show_move_accuracy"
+        private const val KEY_SHOW_HINTS = "show_move_hints"
         private const val KEY_TIMER_PRESET = "move_timer_preset"
         /** Retired in 1.14 (move points); only removed on upgrade. */
         private const val KEY_LEGACY_PREDICTIONS = "move_predictions_enabled"
