@@ -45,8 +45,9 @@ enum class SessionMode { PLAY_AI, TWO_PLAYER, IMPORT_ANALYSIS, POST_GAME_REVIEW 
 
 /**
  * Move countdown for the side to move: [total] seconds for their [moveNumber]-th move, [left] of
- * them remaining. Purely visual: reaching 0 only shows "Time's up" and plays an alert sound; it
- * never plays, blocks or forfeits a move. It runs from each side's first move.
+ * them remaining. The mover's pieces are locked until it reaches 0 ([WorkspaceController.moveLocked]);
+ * then "Time's up" shows, an alert sound plays and the pieces are free. It never plays or forfeits
+ * a move. It runs from each side's first move.
  */
 @Immutable
 data class ThinkClock(val moveNumber: Int, val total: Int, val left: Int, val book: Boolean = false) {
@@ -167,7 +168,7 @@ class WorkspaceController(
      * hints and move badges can never delay or cancel the bot's reply.
      */
     private val bot: BotMoveController? =
-        if (mode == SessionMode.PLAY_AI) BotMoveController(scope, EngineProvider.botEngine(context), log = EngineProvider.botLog) else null
+        if (mode == SessionMode.PLAY_AI) BotMoveController(scope, EngineProvider.botEngine(context), compute = Dispatchers.Default, log = EngineProvider.botLog) else null
     /** Engine lifecycle for the thinking indicator. */
     val botEngineState: StateFlow<EngineState> = bot?.state ?: MutableStateFlow(EngineState.IDLE)
     /** Bumped on every new game, restart, side change, take-back and when the board leaves the screen. */
@@ -200,11 +201,17 @@ class WorkspaceController(
     private val _think = MutableStateFlow<ThinkClock?>(null)
     /** Move countdown for the side to move; null when no move is due from a player. */
     val think: StateFlow<ThinkClock?> = _think
+    private val _lockNudge = MutableStateFlow(false)
+    /** True for a moment after the player tried to move while the countdown still locks the pieces. */
+    val lockNudge: StateFlow<Boolean> = _lockNudge
+    private var nudgeJob: Job? = null
+    /** Bumped whenever the deadlines are cleared, so the running badge restarts together with the lock. */
+    private val clockEpoch = MutableStateFlow(0)
     /** Deadline (elapsed-realtime ms) per position of this game, so browsing back and forth never resets a clock. */
     private val thinkDeadlines = MoveDeadlines(::now)
 
     /** [total] 0 = no countdown for this move (only within [ThinkTime.BOOK_MOVES], 0 since 1.13). */
-    private data class ThinkKey(val id: String, val moveNumber: Int, val total: Int)
+    private data class ThinkKey(val id: String, val moveNumber: Int, val total: Int, val epoch: Int)
 
     /**
      * The clock runs only for a player's move at the end of the line, while the board is on
@@ -217,12 +224,39 @@ class WorkspaceController(
         val ply = st.timeline.currentPly
         val n = ThinkTime.moveNumberAtPly(ply)
         val total = preset.secondsFor(n) ?: 0
-        return ThinkKey("$ply|${st.fen}|$total", n, total)
+        return ThinkKey("$ply|${st.fen}|$total", n, total, clockEpoch.value)
     }
 
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
     private fun deadline(k: ThinkKey): Long = thinkDeadlines.deadline(k.id, k.total * 1000L)
+
+    /**
+     * True while the move countdown is running for the player to move (Play Bot and Two Player):
+     * no human move is accepted until it reaches 0. Read from the clock itself, not from the badge,
+     * so a tap can never slip in between a new turn and the badge's first tick, and nothing has to
+     * be "released": no countdown (timer off, game over, new game, other screen) means no lock.
+     */
+    fun moveLocked(): Boolean {
+        val k = thinkKey(s, onScreen.value) ?: return false
+        return k.total > 0 && thinkDeadlines.remaining(k.id, k.total * 1000L) > 0
+    }
+
+    /** The player tried to move while locked: the timer badge says so for a moment. */
+    fun nudgeLocked() {
+        nudgeJob?.cancel()
+        nudgeJob = scope.launch {
+            _lockNudge.value = true
+            delay(NUDGE_MS)
+            _lockNudge.value = false
+        }
+    }
+
+    /** Every move gets its full countdown again. Call it once the new position is in the state. */
+    private fun resetClock() {
+        thinkDeadlines.clear()
+        clockEpoch.value++
+    }
 
     init {
         scope.launch {
@@ -240,12 +274,13 @@ class WorkspaceController(
         }
         scope.launch {
             // Switching the timer off and on again gives the current move its full time.
-            timerEnabled.collect { on -> if (!on) thinkDeadlines.clear() }
+            timerEnabled.collect { on -> if (!on) resetClock() }
         }
         scope.launch {
-            // The countdown only ever updates this badge. It is never connected to the engine
-            // worker or to play(): running out of time cannot make a move for anyone.
-            combine(_state, timerEnabled, timerPreset, onScreen) { st, _, preset, shown -> thinkKey(st, shown, preset) }.distinctUntilChanged().collectLatest { k ->
+            // The countdown only ever updates this badge (and, through the same deadlines, the
+            // piece lock). It is never connected to the engine worker: running out of time cannot
+            // make a move for anyone.
+            combine(_state, timerEnabled, timerPreset, onScreen, clockEpoch) { st, _, preset, shown, _ -> thinkKey(st, shown, preset) }.distinctUntilChanged().collectLatest { k ->
                 if (k == null) { _think.value = null; return@collectLatest }
                 if (k.total == 0) { _think.value = null; return@collectLatest }
                 val end = deadline(k)
@@ -291,7 +326,7 @@ class WorkspaceController(
         when {
             !a -> { worker?.cancel(); if (changed) cancelBot() }
             // Already on screen: a repeated call must not cancel and restart a running search.
-            !changed && (worker?.isActive == true || botKey != null) -> Unit
+            !changed && (worker?.isActive == true || bot?.busy == true) -> Unit
             else -> { bot?.prewarm(); reschedule() }
         }
     }
@@ -305,7 +340,7 @@ class WorkspaceController(
             )
         }
         this.recordId = recordId
-        thinkDeadlines.clear()
+        resetClock()
         cancelBot()
         summaryWhenDone = s.mode == SessionMode.POST_GAME_REVIEW
         reschedule()
@@ -319,7 +354,7 @@ class WorkspaceController(
             liveCoach = s.liveCoach, cardOpen = s.liveCoach, twoPlayerView = s.twoPlayerView, title = defaultTitle(s.mode, elo),
         )
         recordId = null
-        thinkDeadlines.clear()
+        resetClock()
         summaryWhenDone = false
         // No separate "ucinewgame" coroutine any more: it raced the first search for the engine.
         cancelBot()
@@ -338,7 +373,7 @@ class WorkspaceController(
             liveCoach = s.liveCoach, cardOpen = s.liveCoach, title = "Two Player",
         )
         recordId = null
-        thinkDeadlines.clear()
+        resetClock()
         cancelBot()
         reschedule()
     }
@@ -351,6 +386,8 @@ class WorkspaceController(
         val pos = st.position
         val sel = st.selected
         if (sel != null && sq in st.targets) {
+            // Locked: keep the piece selected, so one tap plays the move once the countdown is over.
+            if (moveLocked()) { nudgeLocked(); return }
             val piece = pos[sel]!!
             val promoRank = if (piece.side == Side.WHITE) 7 else 0
             if (piece.type == PieceType.PAWN && sq / 8 == promoRank) _state.update { it.copy(pendingPromotion = sel to sq) }
@@ -374,8 +411,13 @@ class WorkspaceController(
         if (s.canMovePieces && s.position.isLegal(m)) play(m)
     }
 
-    /** Plays a move at the current ply; earlier plies branch (later moves are dropped). */
+    /**
+     * Plays the player's move at the current ply; earlier plies branch (later moves are dropped).
+     * Every human move (tap, drag, promotion, the coach's "Play" button) comes through here, so
+     * this check is what enforces the countdown. The bot's moves are applied in [dispatchBot].
+     */
     private fun play(m: Move) {
+        if (moveLocked()) { nudgeLocked(); return }
         val t = s.timeline.play(m)
         applyTimeline(t, playSound = true)
         if (s.mode == SessionMode.TWO_PLAYER && s.autoFlip) {
@@ -445,12 +487,12 @@ class WorkspaceController(
             while (target > 0 && t0.positionAt(target).sideToMove != s.userSide) target--
         }
         val t = t0.copy(nodes = t0.nodes.take(target), currentPly = target)
-        thinkDeadlines.clear() // after a take-back the move gets its full time again
         cancelBot()
         _state.update {
             it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null,
                 flipped = if (it.autoFlip) t.position.sideToMove == Side.BLACK else it.flipped)
         }
+        resetClock() // after a take-back the move gets its full time again
         reschedule()
     }
 
@@ -604,7 +646,7 @@ class WorkspaceController(
         val b = bot ?: return
         val sid = sessionId
         val key = "$sid|${st.timeline.currentPly}|${st.fen}"
-        if (key == botKey) return
+        if (key == botKey && b.busy) return
         botKey = key
         _state.update { it.copy(engineThinking = true) }
         val timeline = st.timeline
@@ -618,6 +660,7 @@ class WorkspaceController(
             }
             val next = withContext(Dispatchers.Default) { timeline.play(r.move).also { it.position.legalMoves(); it.result } }
             if (botKey != null) return@submit // a newer request owns the thinking indicator
+            if (sid != sessionId) return@submit // cancelled meanwhile (analysis mode, left the screen): asked again if still due
             if (s.timeline !== timeline) {
                 // The line changed while the move was being applied: never leave "thinking" on
                 // with nobody asking again (a silent return here used to stall the game).
@@ -676,6 +719,7 @@ class WorkspaceController(
     companion object {
         private const val EVAL_THROTTLE_MS = 250L
         private const val RESTART_DEBOUNCE_MS = 500L
+        private const val NUDGE_MS = 1_200L
 
         fun engineLabel(elo: Int) = if (elo >= 3200) "Engine (full)" else "Engine $elo"
 

@@ -112,6 +112,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val showMoveAccuracy: StateFlow<Boolean> get() = mrApp.settings.showMoveAccuracy
     fun setShowMoveAccuracy(on: Boolean) = mrApp.settings.setShowMoveAccuracy(on)
 
+    /** ⋮ "Show Move Hints" (legal-move dots in Play Bot and Two Player); persisted. */
+    val showMoveHints: StateFlow<Boolean> get() = mrApp.settings.showMoveHints
+    fun setShowMoveHints(on: Boolean) = mrApp.settings.setShowMoveHints(on)
+
     val puzzles by lazy { PuzzleController(viewModelScope, mrApp.settings, sounds, onHistoryChanged = { }) }
 
     /** Lichess Live TV (streams only while the TV tab is visible). */
@@ -250,6 +254,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _reviewWs = MutableStateFlow<WorkspaceController?>(null)
     val reviewWorkspace: StateFlow<WorkspaceController?> = _reviewWs
 
+    // Read by activate(), so they must be initialised before the init block below runs it. They used
+    // to be declared after it: on a cold start activate() saw appVisible = false, onStart then found
+    // it already true, and the Play board stayed inactive (no bot move, no move timer) until the
+    // player changed tab or left the app and came back.
+    private var learnStarted = false
+    private var appVisible = true
+
     init {
         // Cold start: the saved default bot (SharedPreferences, read synchronously) is set up
         // before the first frame, so the header, the engine strength and the New Game slider all
@@ -272,8 +283,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { soundPack.collect { sounds.pack = it } }
     }
 
-    private var learnStarted = false
-
     fun go(s: Screen) {
         if (s == Screen.LEARN) learnStarted = true
         val was = _screen.value
@@ -294,7 +303,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _reviewWs.value?.setActive(visible && s == Screen.REVIEW)
     }
 
-    private var appVisible = true
     /** MainActivity onStart / onStop: boards (engine and Play think-timers) pause while the app is in the background. */
     fun setAppVisible(v: Boolean) {
         if (appVisible == v) return

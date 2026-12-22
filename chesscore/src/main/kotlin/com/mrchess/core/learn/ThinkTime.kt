@@ -5,8 +5,8 @@ package com.mrchess.core.learn
  * full-move number (White's and Black's first moves are both move 1), see [ThinkTime.moveNumberAtPly].
  *
  * Since 1.13 the clock runs from each side's first move (the first band covers moves 1–10).
- * The countdown is visual only: reaching 0 shows a "Time's up" alert and never plays, blocks or
- * forfeits a move.
+ * It is a think-first timer: the player's pieces stay locked until it reaches 0, then they move
+ * by hand. It never plays or forfeits a move for anyone.
  *
  * [id] is persisted, so never rename it.
  */

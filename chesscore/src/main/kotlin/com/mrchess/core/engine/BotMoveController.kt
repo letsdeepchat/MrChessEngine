@@ -10,11 +10,16 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.random.Random
 
 /** Lifecycle of the bot's engine, as seen by one board session. */
@@ -86,7 +91,10 @@ data class BotPacing(
  *   delivered. A newer [submit] supersedes the older one the same way.
  * - Searches are bounded by [BotPacing.hardTimeoutMs]; a search that fails outright is retried
  *   once within that budget, then the bot plays a fast legal fallback, so the game never waits
- *   indefinitely.
+ *   indefinitely. The bound holds even for a search that ignores cancellation.
+ * - Only [cancel], [shutdown] or a newer [submit] may end a request without a move. The engine
+ *   layer's own timeouts and a closed process also surface as [CancellationException]; those count
+ *   as engine failures here (they used to end the request silently, with nobody asking again).
  */
 class BotMoveController(
     private val scope: CoroutineScope,
@@ -95,6 +103,8 @@ class BotMoveController(
     private val book: (Position, Int) -> Move? = BotOpenings::pick,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val random: Random = Random.Default,
+    /** Where move generation, the book and the fallback run (the app keeps them off the main thread). */
+    private val compute: CoroutineContext = EmptyCoroutineContext,
     /** Diagnostics (the app routes this to logcat). */
     private val log: (String) -> Unit = {},
 ) {
@@ -161,7 +171,9 @@ class BotMoveController(
             val ok = try {
                 engine.init(); true
             } catch (e: CancellationException) {
-                throw e
+                currentCoroutineContext().ensureActive() // really cancelled: stop here
+                log("engine init failed: ${e::class.simpleName}: ${e.message}")
+                false
             } catch (e: Exception) {
                 log("engine init failed: ${e::class.simpleName}: ${e.message}")
                 false
@@ -204,7 +216,12 @@ class BotMoveController(
                 else -> null
             }
         } ?: return false
-        val ok = withTimeoutOrNull(budgetMs) { job.await() } ?: false
+        val ok = try {
+            withTimeoutOrNull(budgetMs) { job.await() } ?: false
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive() // this request was cancelled
+            false // only the start-up was
+        }
         if (!ok) synchronized(lock) {
             // Timed out: give up on this start-up (a non-cancellable one finishes on its own and the
             // next attempt picks up the running process) and back off before trying again.
@@ -219,12 +236,12 @@ class BotMoveController(
 
     private suspend fun run(id: Long, req: BotRequest, onResult: suspend (BotMove) -> Unit) {
         val pos = req.position
-        val legal = pos.legalMoves()
-        if (legal.isEmpty()) { finish(id); return }
         val start = now()
+        val legal = withContext(compute) { pos.legalMoves() }
+        if (legal.isEmpty()) { finish(id); return }
         var source = BotMoveSource.BOOK
         // 1. Book: needs no engine, so it never waits for start-up.
-        var move: Move? = runCatching { book(pos, req.ply) }.getOrNull()?.takeIf { it in legal }
+        var move: Move? = withContext(compute) { runCatching { book(pos, req.ply) }.getOrNull() }?.takeIf { it in legal }
         // 2. Engine, if it is (or becomes, within the start-up budget) ready.
         if (move == null && awaitEngine(pacing.initTimeoutMs)) {
             source = BotMoveSource.ENGINE
@@ -233,7 +250,7 @@ class BotMoveController(
         // 3. Instant legal fallback.
         if (move == null) {
             source = BotMoveSource.FALLBACK
-            move = BotFallback.move(pos, random) ?: run { finish(id); return }
+            move = withContext(compute) { BotFallback.move(pos, random) } ?: run { finish(id); return }
             log("request $id: fallback move ${move.uci}")
         }
         val elapsed = now() - start
@@ -249,15 +266,26 @@ class BotMoveController(
             val left = deadline - now()
             if (left <= 0) break
             synchronized(lock) { if (id == latestId && _state.value == EngineState.READY) _state.value = EngineState.THINKING }
-            val m = try {
-                withTimeoutOrNull(left) { engine.bestMove(req.position, req.strength, pacing.searchTimeMs(req.strength, req.ply)) }
-                    .also { if (it == null) log("request $id: search attempt $attempt gave no move") }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                log("request $id: search attempt $attempt failed: ${e::class.simpleName}: ${e.message}")
-                null
+            // The search runs beside this request, so the wait for it can always be cut short, even
+            // while the engine call is stuck in a clean-up that ignores cancellation.
+            val search = scope.async {
+                try {
+                    engine.bestMove(req.position, req.strength, pacing.searchTimeMs(req.strength, req.ply))
+                } catch (e: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    log("request $id: search attempt $attempt failed: ${e::class.simpleName}: ${e.message}")
+                    null
+                } catch (e: Exception) {
+                    log("request $id: search attempt $attempt failed: ${e::class.simpleName}: ${e.message}")
+                    null
+                }
             }
+            val m = try {
+                withTimeoutOrNull(left) { search.await() }
+            } finally {
+                search.cancel() // timed out, or this request was superseded: stop the engine
+            }
+            if (m == null) log("request $id: search attempt $attempt gave no move")
             if (m != null && m in legal) return m
             if (m != null) log("request $id: engine returned illegal move ${m.uci}")
         }

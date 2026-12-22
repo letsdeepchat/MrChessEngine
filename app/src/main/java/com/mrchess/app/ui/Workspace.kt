@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.LastPage
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapVert
@@ -221,6 +222,8 @@ data class WorkspaceHooks(
     val actionsOverride: List<BarAction>? = null,
     /** ⋮ "Show Move Accuracy": live accuracy chips, board badges and the move strip's badges/scores. */
     val showAccuracy: Boolean = true,
+    /** ⋮ "Show Move Hints": legal-move dots and capture discs for the picked-up piece. */
+    val showMoveHints: Boolean = true,
 )
 
 /**
@@ -319,6 +322,9 @@ fun UnifiedChessWorkspace(
                 lastMove = badgeNode?.move,
                 selected = st.selected,
                 targets = st.targets,
+                showTargets = hooks.showMoveHints,
+                dragLocked = c::moveLocked,
+                onLockedDrag = c::nudgeLocked,
                 arrow = inspectNode?.annotation?.bestMoveUci?.let { runCatching { Move.fromUci(it) }.getOrNull() }
                     ?: st.currentHint?.takeIf { st.cardOpen || st.liveCoach }?.move,
                 altArrow = inspectNode?.move,
@@ -508,14 +514,15 @@ private fun LiveScore(st: WorkspaceState, showAccuracy: Boolean, modifier: Modif
 
 /**
  * Move countdown: "Move 4 · 7s" with a draining ring; red in the last seconds, "Time's up" at 0.
- * Visual only: the player still makes their own move whenever they like. Reads its own flow, so the per-second tick redraws only this
- * badge. In a tabletop Two Player game it turns to face the player at the top edge on their turn.
+ * A lock shows while the countdown keeps the pieces locked, and trying to move then reads
+ * "Think… 7s left" for a moment. Reads its own flow, so the per-second tick redraws only this badge. In a tabletop Two Player game it turns to face the player at the top edge on their turn.
  */
 @Composable
 private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Modifier) {
     val clock by c.think.collectAsState()
     val k = clock ?: return
     if (k.book) return
+    val nudged by c.lockNudge.collectAsState()
     val urgent = k.urgent
     // Steady badge: the colour changes when time runs low, nothing pulses or moves.
     val fg = MrTokens.OnAccentDark
@@ -533,8 +540,13 @@ private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Mod
                 color = fg, trackColor = fg.copy(alpha = 0.2f),
             )
             Spacer(Modifier.width(5.dp))
+            if (!k.timeUp) { Icon(Icons.Filled.Lock, "Pieces locked", Modifier.size(12.dp)); Spacer(Modifier.width(3.dp)) }
             Text(
-                if (k.timeUp) "Move ${k.moveNumber} · Time's up" else "Move ${k.moveNumber} · ${k.left}s",
+                when {
+                    k.timeUp -> "Move ${k.moveNumber} · Time's up"
+                    nudged -> "Think… ${k.left}s left"
+                    else -> "Move ${k.moveNumber} · ${k.left}s"
+                },
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TNUM), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
