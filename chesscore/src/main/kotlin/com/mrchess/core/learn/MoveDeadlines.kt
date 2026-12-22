@@ -7,6 +7,9 @@ package com.mrchess.core.learn
  * Each position of a game (keyed by [id]) keeps its own deadline, so browsing back and forth never
  * resets a clock. [pause] freezes the remaining time of a position when the board leaves the
  * screen (tab switch, app in the background) and [resume] continues from exactly that time.
+ *
+ * The same deadlines drive the countdown badge and the piece lock ([remaining] > 0), so the board
+ * unlocks at the very moment the badge reaches 0.
  */
 class MoveDeadlines(private val now: () -> Long) {
     private val deadlines = HashMap<String, Long>()

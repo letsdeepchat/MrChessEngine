@@ -85,7 +85,8 @@ private class BoardMemory {
 private class Drag(val from: Int, val piece: Piece, val at: Offset)
 
 /** The board's inputs as the gesture handler should see them right now. */
-private class BoardInput(val position: Position, val flipped: Boolean, val selected: Int?, val onTap: ((Int) -> Unit)?, val targets: Set<Int>)
+private class BoardInput(val position: Position, val flipped: Boolean, val selected: Int?, val onTap: ((Int) -> Unit)?, val targets: Set<Int>,
+    val dragLocked: () -> Boolean, val onLockedDrag: () -> Unit)
 
 /** If [after] is [before] with [m] played, the pieces that should slide; otherwise null (jumps, navigation). */
 private fun slideFor(before: Position, after: Position, m: Move): Slide? {
@@ -120,6 +121,11 @@ fun ChessBoard(
     lastMove: Move? = null,
     selected: Int? = null,
     targets: Set<Int> = emptySet(),
+    /** Draw the dots and capture discs on [targets]. Off: a picked-up piece shows no destinations. */
+    showTargets: Boolean = true,
+    /** Asked during a drag: while true the piece stays on its square and [onLockedDrag] is told once. */
+    dragLocked: () -> Boolean = { false },
+    onLockedDrag: () -> Unit = {},
     arrow: Move? = null,
     altArrow: Move? = null,
     /**
@@ -172,7 +178,7 @@ fun ChessBoard(
     }
 
     var drag by remember { mutableStateOf<Drag?>(null) }
-    val input = rememberUpdatedState(BoardInput(position, flipped, selected, onTap, targets))
+    val input = rememberUpdatedState(BoardInput(position, flipped, selected, onTap, targets, dragLocked, onLockedDrag))
 
     BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(1f)) {
         val cellPx = with(density) { maxWidth.toPx() } / 8f
@@ -212,6 +218,7 @@ fun ChessBoard(
                     var selectedOnDown = false
                     if (own != null && now.selected != start) { tap(start); selectedOnDown = true }
                     var dragging = false
+                    var toldLocked = false
                     val slop = viewConfiguration.touchSlop
                     while (true) {
                         val ev = awaitPointerEvent()
@@ -221,7 +228,7 @@ fun ChessBoard(
                                 val to = squareAt(ch.position)
                                 drag = null
                                 if (to != null && to != start) { memory.dropped = to; tap(to) }
-                            } else if (!selectedOnDown) {
+                            } else if (!selectedOnDown && !toldLocked) {
                                 // A piece is selected and this square is neither a legal target nor
                                 // one of the mover's pieces: flash it softly before clearing.
                                 val sel = now.selected
@@ -233,7 +240,13 @@ fun ChessBoard(
                             ch.consume()
                             break
                         }
-                        if (!dragging && own != null && (ch.position - down.position).getDistance() > slop) dragging = true
+                        if (!dragging && own != null && (ch.position - down.position).getDistance() > slop) {
+                            if (!now.dragLocked()) dragging = true
+                            else {
+                                if (!toldLocked) { toldLocked = true; now.onLockedDrag() }
+                                ch.consume()
+                            }
+                        }
                         if (dragging && own != null) { drag = Drag(start, own, ch.position); ch.consume() }
                     }
                     if (dragging) drag = null
@@ -306,7 +319,7 @@ fun ChessBoard(
                 drawPiece(piece, centerOf(sq))
             }
             // Move targets: small dot on empty squares, a shaded disc on captures.
-            for (sq in targets) {
+            if (showTargets) for (sq in targets) {
                 val r = if (position[sq] != null) cell * 0.45f else cell * 0.15f
                 drawCircle(TargetDot, r, centerOf(sq))
             }

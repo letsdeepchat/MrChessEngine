@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
                 val moveTimer by vm.moveTimer.collectAsStateWithLifecycle()
                 val timerPreset by vm.timerPreset.collectAsStateWithLifecycle()
                 val showAccuracy by vm.showMoveAccuracy.collectAsStateWithLifecycle()
+                val showMoveHints by vm.showMoveHints.collectAsStateWithLifecycle()
                 val pendingNewGame by vm.pendingNewGame.collectAsStateWithLifecycle()
                 val playMode by vm.playMode.collectAsStateWithLifecycle()
                 val username by vm.username.collectAsStateWithLifecycle()
@@ -148,6 +149,7 @@ class MainActivity : ComponentActivity() {
                     TimerPreset.entries.forEachIndexed { i, p ->
                         add(HeaderAction("Preset ${i + 1} — ${p.label} (${p.detail})", selected = p == timerPreset) { vm.setTimerPreset(p) })
                     }
+                    add(HeaderAction("Show Move Hints", checked = showMoveHints) { vm.setShowMoveHints(!showMoveHints) })
                     add(accuracyToggle)
                 } + common
                 val analysisMenu = listOf(accuracyToggle) + common
@@ -167,6 +169,8 @@ class MainActivity : ComponentActivity() {
                     },
                     actionsOverride = actions,
                     showAccuracy = showAccuracy,
+                    // Only where the ⋮ switch is: Learn's guided boards and Import / Review keep their dots.
+                    showMoveHints = showMoveHints || (c !== vm.play && c !== vm.twoPlayer),
                 )
                 if (showWelcome == null) return@CompositionLocalProvider // settings still loading: avoid a flash of the wrong screen
                 if (showWelcome == true || showAuth) {

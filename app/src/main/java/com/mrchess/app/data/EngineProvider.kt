@@ -13,10 +13,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.io.IOException
 
 /**
  * Owns the single Stockfish process. The binary is packaged as `libstockfish.so` so Android
@@ -52,9 +54,17 @@ object EngineProvider {
                 startScope.async {
                     check(bin.exists()) { "Engine binary not found at ${bin.path}" }
                     val t0 = System.nanoTime()
-                    UciEngine(listOf(bin.absolutePath), workingDir = app.filesDir).start().also {
-                        Log.i(TAG, "${it.engineName} started in ${(System.nanoTime() - t0) / 1_000_000} ms")
+                    val e = try {
+                        UciEngine(listOf(bin.absolutePath), workingDir = app.filesDir).start()
+                    } catch (t: TimeoutCancellationException) {
+                        // A start-up timeout is a failure, not a cancellation of whoever is waiting.
+                        throw IOException("Stockfish did not answer in time", t)
                     }
+                    Log.i(TAG, "${e.engineName} started in ${(System.nanoTime() - t0) / 1_000_000} ms")
+                    // Published here, not by a waiter: on a slow start every waiter may have given up,
+                    // and the next caller must find this process instead of starting another one.
+                    lock.withLock { engine = e; coach = null }
+                    e
                 }.also { starting = it }
             }
         }
@@ -68,7 +78,7 @@ object EngineProvider {
             throw e
         }
         return lock.withLock {
-            if (starting === pending) { starting = null; engine = started; coach = null }
+            if (starting === pending) starting = null
             engine ?: started
         }
     }
