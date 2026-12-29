@@ -26,7 +26,7 @@ class PlayLayoutTest(private val qualifiers: String, private val font: Float) {
             vm.play.newGame(Side.WHITE, 800)
             app.settle()
             app.assertAboveBoard("Play Online")
-            app.assertAboveBoard("Opening phase · timer starts at move 6")
+            app.assertAboveBoard("Timer from move 6")
             app.assertBelowBoard("New Game")
             app.shot("play-bot")
             val bot = app.board()
@@ -55,8 +55,8 @@ class PlayLayoutTest(private val qualifiers: String, private val font: Float) {
             app.assertAboveBoard("Play Bot")
             app.assertAboveBoard("Online rating 1000")
             app.shot("play-online")
-            assertEquals("same bottom edge as the other modes", bot.bottom, app.board().bottom, 14 * app.density)
-            assertTrue("the board uses the width it has", app.board().width >= minOf(bot.width, 200 * app.density))
+            assertEquals("the board stays where it is", bot, app.board())
+            assertTrue("the board uses the width it has", bot.width >= 200 * app.density)
         }
     }
 

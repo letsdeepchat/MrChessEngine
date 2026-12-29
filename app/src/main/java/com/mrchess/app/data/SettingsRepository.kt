@@ -9,10 +9,12 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.mrchess.app.audio.SoundPack
+import com.mrchess.app.ui.AppLanguage
 import com.mrchess.app.ui.BoardTheme
+import com.mrchess.app.ui.TwoPlayerView
+import com.mrchess.app.ui.theme.ThemeColor
 import com.mrchess.app.ui.BotDefaults
 import com.mrchess.app.ui.SideChoice
-import com.mrchess.core.puzzle.PuzzleRating
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
@@ -124,6 +126,26 @@ class SettingsRepository(private val context: Context) {
     val showMoveHints: StateFlow<Boolean> = _showMoveHints
     fun setShowMoveHints(on: Boolean) { prefs.edit().putBoolean(KEY_SHOW_HINTS, on).commit(); _showMoveHints.value = on }
 
+    private val _liveCoach = MutableStateFlow(prefs.getBoolean(KEY_LIVE_COACH, false))
+    /** "Live coach" on every board (off by default). */
+    val liveCoach: StateFlow<Boolean> = _liveCoach
+    fun setLiveCoach(on: Boolean) { prefs.edit().putBoolean(KEY_LIVE_COACH, on).commit(); _liveCoach.value = on }
+
+    private val _twoPlayerView = MutableStateFlow(TwoPlayerView.entries.firstOrNull { it.name == prefs.getString(KEY_TWO_PLAYER_VIEW, null) } ?: TwoPlayerView.OPPOSITE)
+    /** How the Two Player board faces the players. */
+    val twoPlayerView: StateFlow<TwoPlayerView> = _twoPlayerView
+    fun setTwoPlayerView(v: TwoPlayerView) { prefs.edit().putString(KEY_TWO_PLAYER_VIEW, v.name).commit(); _twoPlayerView.value = v }
+
+    private val _themeColor = MutableStateFlow(ThemeColor.byId(prefs.getString(KEY_THEME_COLOR, null)))
+    /** More → Settings → Theme Color. */
+    val themeColor: StateFlow<ThemeColor> = _themeColor
+    fun setThemeColor(c: ThemeColor) { prefs.edit().putString(KEY_THEME_COLOR, c.id).commit(); _themeColor.value = c }
+
+    private val _language = MutableStateFlow(AppLanguage.byId(prefs.getString(KEY_LANGUAGE, null)))
+    /** More → Settings → Language. */
+    val language: StateFlow<AppLanguage> = _language
+    fun setLanguage(l: AppLanguage) { prefs.edit().putString(KEY_LANGUAGE, l.id).commit(); _language.value = l }
+
     /** Last Live TV time-control channel (key of [com.mrchess.core.tv.TvChannel]). */
     var tvChannel: String?
         get() = prefs.getString(KEY_TV_CHANNEL, null)
@@ -193,6 +215,10 @@ class SettingsRepository(private val context: Context) {
         private const val KEY_SHOW_HINTS = "show_move_hints"
         private const val KEY_TIMER_PRESET = "move_timer_preset"
         private const val KEY_PREDICTIONS = "move_predictions_enabled"
+        private const val KEY_LIVE_COACH = "live_coach_enabled"
+        private const val KEY_TWO_PLAYER_VIEW = "two_player_view"
+        private const val KEY_THEME_COLOR = "theme_color"
+        private const val KEY_LANGUAGE = "app_language"
         private const val KEY_USERNAME = "username"
         private const val KEY_ONLINE_ELO = "online_elo"
         private const val KEY_ONLINE_GAMES = "online_games_played"

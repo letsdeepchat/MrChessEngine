@@ -4,7 +4,6 @@ import com.mrchess.app.audio.BoardSoundManager
 import com.mrchess.app.data.SettingsRepository
 import com.mrchess.core.puzzle.Puzzle
 import com.mrchess.core.puzzle.PuzzleHistory
-import com.mrchess.core.puzzle.PuzzleRating
 import com.mrchess.core.puzzle.PuzzleSession
 import com.mrchess.core.puzzle.PuzzleSet
 import com.mrchess.core.puzzle.PuzzleTier

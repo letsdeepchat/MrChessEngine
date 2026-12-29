@@ -1,5 +1,7 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.GradientButton
+import com.mrchess.app.ui.theme.ButtonLabel
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -10,7 +12,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,11 +22,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Assessment
@@ -40,7 +38,6 @@ import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,7 +45,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -68,8 +64,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Share
+import com.mrchess.app.ui.theme.ButtonIconGap
+import com.mrchess.app.ui.theme.ButtonKind
+import com.mrchess.app.ui.theme.TightButtonPadding
+import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -80,7 +84,6 @@ import androidx.compose.ui.unit.sp
 import com.mrchess.app.audio.ChessVoiceNarrator
 import com.mrchess.app.ui.theme.MrTokens
 import com.mrchess.app.ui.theme.tabular
-import com.mrchess.core.review.MovePoints
 import com.mrchess.core.review.MoveQuality
 import com.mrchess.core.rules.GameTimeline
 import com.mrchess.core.rules.Move
@@ -111,13 +114,14 @@ private fun linePreview(t: GameTimeline, index: Int): LinePreview? {
 private data class Retry(val index: Int, val position: Position, val selected: Int? = null, val solved: Boolean = false, val message: String = "Find a better move.")
 
 /**
- * Game Review: accuracy comparison, the board with its side eval bar, badge and arrows, the coach's
- * insight card, the win-probability graph and the classification grid, over a docked playback bar.
+ * Game Review in the shared [BoardScaffold]: the board with its eval bar, badge and arrows, the
+ * verdict above it, and a scrolling panel under it with the insight, the win-probability graph, the
+ * classification grid and the accuracy card, over a docked playback bar.
  */
 @Composable
 fun ReviewScreen(
     st: WorkspaceState, c: WorkspaceController, narrator: ChessVoiceNarrator, speaking: Boolean,
-    menu: List<HeaderAction>, hooks: WorkspaceHooks,
+    menu: List<MenuGroup>, hooks: WorkspaceHooks,
 ) {
     val t = st.timeline
     val index = t.currentPly - 1
@@ -129,11 +133,11 @@ fun ReviewScreen(
     var preview by remember(t.currentPly, t.nodes.size) { mutableStateOf<LinePreview?>(null) }
     var step by remember(preview) { mutableIntStateOf(0) }
     var retry by remember(t.currentPly, t.nodes.size) { mutableStateOf<Retry?>(null) }
-    val scroll = rememberScrollState()
-    var heroHeight by remember { mutableIntStateOf(0) }
-    val reduced = rememberReducedMotion()
+    val scope = rememberCoroutineScope()
+    val panel = remember { PanelState() }
 
-    fun go(ply: Int) { auto = false; narrator.stop(); c.goTo(ply) }
+    /** Shows [ply] on the board; the panel folds down so the board is in view. */
+    fun go(ply: Int) { auto = false; narrator.stop(); c.goTo(ply); scope.launch { panel.collapse() } }
 
     // Back leaves the side board first, then the review (MainActivity's handler).
     BackHandler(enabled = preview != null || retry != null) { preview = null; retry = null }
@@ -147,65 +151,68 @@ fun ReviewScreen(
         val p = preview ?: return@LaunchedEffect
         while (step < p.moves.size) { delay(850); if (step < p.moves.size) step++ }
     }
-    // Stepping through moves keeps the board in view: the accuracy card scrolls away above it.
-    LaunchedEffect(t.currentPly) {
-        if (t.currentPly > 0 && scroll.value < heroHeight) if (reduced) scroll.scrollTo(heroHeight) else scroll.animateScrollTo(heroHeight)
-    }
-
-    val own = buildList {
-        add(HeaderAction("Game Summary", onClick = c::openSummary))
-        add(HeaderAction("Best move in this position") { if (!st.gameOver) { auto = false; c.requestHint() } })
-        add(HeaderAction("Live coach", checked = st.liveCoach) { c.toggleLiveCoach() })
-        add(HeaderAction("Share review") { hooks.onShare(shareText(st)) })
-    }
-    Column(Modifier.fillMaxSize()) {
-        ShellHeader(opening, t.currentPly == 0, st.title, own, menu, onBack = hooks.onClose)
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            // The whole board fits between the strip and the playback bar, whatever the window.
-            val boardMax = maxOf(minOf(maxWidth - 24.dp, maxHeight - StripH - 8.dp), 160.dp)
-            Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.onSizeChanged { heroHeight = it.height }) { AccuracyHero(st) }
-                MoveStrip(t, hooks.showAccuracy, ::go)
-                ReviewBoard(st, c, hooks, boardMax, eval, preview, step, retry) { retry = it }
-                InsightCard(
-                    st, narrator, speaking, retry, preview, step,
-                    canShowLine = note?.bestExplanation != null,
-                    onShowLine = { auto = false; retry = null; preview = if (preview == null) linePreview(t, index) else null },
-                    onRetry = {
-                        auto = false; preview = null
-                        retry = if (retry == null) Retry(index, t.positionAt(index)) else null
-                    },
-                    onReveal = {
-                        val r = retry; val best = note?.bestMoveUci?.let { Move.fromUci(it) }
-                        if (r != null && best != null) retry = r.copy(position = t.positionAt(r.index).play(best), selected = null, solved = true, message = "The best move was ${note.bestMoveSan}.")
-                    },
-                    onStart = { go(1) },
-                    onPlayHint = { c.playUci(it.uci) },
-                )
-                WinGraph(t, ::go)
-                ClassificationGrid(st, ::go)
-                Spacer(Modifier.height(12.dp))
+    val own = listOf(
+        summaryRow(st, c::openSummary),
+        MenuRow("Best move in this position", "The engine's choice and why", Icons.Filled.Lightbulb) { if (!st.gameOver) { auto = false; c.requestHint() } },
+        MenuRow("Share review", "Accuracy, move quality and the PGN", Icons.Filled.Share) { hooks.onShare(shareText(st)) },
+    )
+    BoardScaffold(
+        header = { ShellHeader(opening, t.currentPly == 0, st.title, menu.withMatchRows(own), onBack = hooks.onClose) },
+        above = {
+            MoveStrip(t, hooks.showAccuracy, ::go)
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().height(StatusRowH).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                LiveAccuracy(st, Modifier)
+                Spacer(Modifier.weight(1f))
+                Text(reviewStatus(st), style = MaterialTheme.typography.labelSmall, color = MrTokens.AccentPrimaryLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }
-        HorizontalDivider(color = MrTokens.BorderSubtle)
-        val p = preview
-        PlaybackBar(
-            canBack = if (p != null) step > 0 else t.canBack,
-            canForward = if (p != null) step < p.moves.size else t.canForward,
-            auto = auto,
-            onFirst = { if (p != null) step = 0 else go(0) },
-            onBack = { if (p != null) step-- else { auto = false; c.back() } },
-            onAuto = {
-                preview = null; retry = null
-                if (!auto && !t.canForward) c.toStart()
-                auto = !auto
-            },
-            onForward = { if (p != null) step++ else { auto = false; c.forward() } },
-            onLast = { if (p != null) step = p.moves.size else { auto = false; c.toEnd() } },
-            onFlip = c::flip,
-            onSummary = { auto = false; c.openSummary() },
-        )
-    }
+            Verdict(st, narrator, speaking)
+        },
+        meter = { EvalBar(eval.toDouble(), st.flipped, Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 4.dp).height(5.dp)) },
+        panelState = panel,
+        panel = {
+            InsightCard(
+                st, retry, preview, step,
+                canShowLine = note?.bestExplanation != null,
+                onShowLine = { auto = false; retry = null; preview = if (preview == null) linePreview(t, index) else null; scope.launch { panel.collapse() } },
+                onRetry = {
+                    auto = false; preview = null
+                    retry = if (retry == null) Retry(index, t.positionAt(index)) else null
+                    scope.launch { panel.collapse() }
+                },
+                onReveal = {
+                    val r = retry; val best = note?.bestMoveUci?.let { Move.fromUci(it) }
+                    if (r != null && best != null) retry = r.copy(position = t.positionAt(r.index).play(best), selected = null, solved = true, message = "The best move was ${note.bestMoveSan}.")
+                },
+                onStart = { go(1) },
+                onPlayHint = { c.playUci(it.uci) },
+            )
+            WinGraph(t) { ply -> auto = false; c.goTo(ply) }
+            ClassificationGrid(st, ::go)
+            AccuracyHero(st)
+            Spacer(Modifier.height(12.dp))
+        },
+        footer = {
+            val p = preview
+            fun fold() { scope.launch { panel.collapse() } }
+            PlaybackBar(
+                canBack = if (p != null) step > 0 else t.canBack,
+                canForward = if (p != null) step < p.moves.size else t.canForward,
+                auto = auto,
+                onFirst = { if (p != null) step = 0 else go(0) },
+                onBack = { fold(); if (p != null) step-- else { auto = false; c.back() } },
+                onAuto = {
+                    fold(); preview = null; retry = null
+                    if (!auto && !t.canForward) c.toStart()
+                    auto = !auto
+                },
+                onForward = { fold(); if (p != null) step++ else { auto = false; c.forward() } },
+                onLast = { fold(); if (p != null) step = p.moves.size else { auto = false; c.toEnd() } },
+                onFlip = c::flip,
+                onSummary = { auto = false; c.openSummary() },
+            )
+        },
+    ) { ReviewBoard(st, c, hooks, preview, step, retry) { retry = it } }
 
     if (st.showSummary) SummaryDialog(
         st, c,
@@ -214,37 +221,31 @@ fun ReviewScreen(
         onStartReview = c::startReview,
     )
     st.pendingPromotion?.let { PromotionDialog(st.position.sideToMove, c::choosePromotion) }
-    st.error?.let { err -> AlertDialog(onDismissRequest = c::clearError, confirmButton = { TextButton(onClick = c::clearError) { Text("OK") } }, text = { Text(err) }) }
+    st.error?.let { err -> AlertDialog(onDismissRequest = c::clearError, confirmButton = { GradientButton(onClick = c::clearError) { ButtonLabel("OK") } }, text = { Text(err) }) }
 }
 
 // ---------------------------------------------------------------------------- accuracy card
 
-/** White against Black at a glance: accuracy, move points and the game's rating estimate. */
-@Composable
-private fun AccuracyHero(st: WorkspaceState) {
+private fun reviewStatus(st: WorkspaceState): String {
     val sum = st.summary
     val t = st.timeline
+    return when {
+        sum.total == 0 -> "No moves"
+        sum.annotated < sum.total -> "Analysing ${sum.annotated}/${sum.total}…"
+        t.tags["Result"].let { it == null || it == "*" } && t.result == com.mrchess.core.rules.GameResult.ONGOING -> "Unfinished game"
+        else -> "Result ${t.toGame().result.pgn}"
+    }
+}
+
+/** White against Black at a glance: accuracy and the game's rating estimate. */
+@Composable
+private fun AccuracyHero(st: WorkspaceState) {
     Surface(
         color = Color.Transparent, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, MrTokens.BorderSubtle),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Column(Modifier.background(MrTokens.CardGradient).padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Game Review", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
-                Text(
-                    when {
-                        sum.total == 0 -> "No moves"
-                        sum.annotated < sum.total -> "Engine Review ${sum.annotated}/${sum.total}…"
-                        t.tags["Result"].let { it == null || it == "*" } && t.result == com.mrchess.core.rules.GameResult.ONGOING -> "Engine Review · unfinished"
-                        else -> "Engine Review · ${t.toGame().result.pgn}"
-                    },
-                    style = MaterialTheme.typography.labelSmall, color = MrTokens.AccentPrimaryLight, maxLines = 1,
-                )
-            }
-            if (sum.total > 0 && sum.annotated < sum.total) LinearProgressIndicator(
-                progress = { sum.annotated / sum.total.toFloat() }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp),
-                color = MrTokens.AccentPrimary, trackColor = MrTokens.BorderSubtle, drawStopIndicator = {},
-            )
+            Text("Accuracy", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (side in Side.entries) HeroSide(st, side, Modifier.weight(1f))
@@ -259,7 +260,6 @@ private fun HeroSide(st: WorkspaceState, side: Side, modifier: Modifier) {
     val accent = if (white) MrTokens.WhiteSideAccent else MrTokens.BlackSideAccent
     val name = st.timeline.tags[side.label] ?: side.label
     val acc = st.summary.accuracy(side)
-    val points = st.timeline.points[side]
     val rating = st.summary.gameRating(side, ratingBase(st.timeline, side))
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -279,10 +279,7 @@ private fun HeroSide(st: WorkspaceState, side: Side, modifier: Modifier) {
             color = accent, trackColor = accent.copy(alpha = 0.15f), gapSize = 0.dp, drawStopIndicator = {},
         )
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            HeroBadge(if (points.byQuality.isEmpty()) "– pts" else "${MovePoints.signed(points.total)} pts", "${side.label} move points", Modifier.weight(1f))
-            HeroBadge(rating?.let { "≈ $it" } ?: "≈ –", "${side.label} rating estimate for this game", Modifier.weight(1f))
-        }
+        HeroBadge(rating?.let { "Game rating ≈ $it" } ?: "Game rating –", "${side.label} rating estimate for this game", Modifier.fillMaxWidth())
     }
 }
 
@@ -297,7 +294,7 @@ private fun HeroBadge(text: String, description: String, modifier: Modifier) {
 
 @Composable
 private fun ReviewBoard(
-    st: WorkspaceState, c: WorkspaceController, hooks: WorkspaceHooks, size: androidx.compose.ui.unit.Dp, eval: Float,
+    st: WorkspaceState, c: WorkspaceController, hooks: WorkspaceHooks,
     preview: LinePreview?, step: Int, retry: Retry?, onRetry: (Retry) -> Unit,
 ) {
     val t = st.timeline
@@ -305,28 +302,25 @@ private fun ReviewBoard(
     val note = node?.annotation
     val hint = st.currentHint?.takeIf { st.cardOpen || st.liveCoach }
     fun move(uci: String?) = uci?.let { runCatching { Move.fromUci(it) }.getOrNull() }
-    Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        VerticalEvalBar(eval, st.flipped, Modifier.width(10.dp).height(size).clip(RoundedCornerShape(4.dp)).semantics { contentDescription = "Evaluation bar" })
-        val mod = Modifier.size(size)
-        when {
-            preview != null -> ChessBoard(preview.positions[step.coerceIn(0, preview.moves.size)], mod, st.flipped, lastMove = preview.moves.getOrNull(step - 1), arrow = preview.moves.getOrNull(step))
-            retry != null -> {
-                val now by rememberUpdatedState(retry)
-                ChessBoard(
-                    retry.position, mod, st.flipped, selected = retry.selected,
-                    targets = retry.selected?.let { s -> retry.position.legalMoves().filter { it.from == s }.map { it.to }.toSet() }.orEmpty(),
-                    onTap = if (retry.solved) null else ({ sq -> onRetry(tapRetry(now, sq, t)) }),
-                )
-            }
-            else -> ChessBoard(
-                st.position, mod, st.flipped, lastMove = node?.move, selected = st.selected, targets = st.targets,
-                // Green: the engine's move. Orange: the move played, when it was a different one.
-                arrow = if (hint != null) hint.move else move(note?.bestMoveUci),
-                altArrow = if (hint == null && note?.bestMoveUci != null && note.bestMoveUci != node.uci) node.move else null,
-                badges = if (hooks.showAccuracy && node != null && note != null) listOf(node.move.to to note.quality) else emptyList(),
-                onTap = c::onSquareTap,
+    val mod = Modifier.fillMaxSize()
+    when {
+        preview != null -> ChessBoard(preview.positions[step.coerceIn(0, preview.moves.size)], mod, st.flipped, lastMove = preview.moves.getOrNull(step - 1), arrow = preview.moves.getOrNull(step))
+        retry != null -> {
+            val now by rememberUpdatedState(retry)
+            ChessBoard(
+                retry.position, mod, st.flipped, selected = retry.selected,
+                targets = retry.selected?.let { s -> retry.position.legalMoves().filter { it.from == s }.map { it.to }.toSet() }.orEmpty(),
+                onTap = if (retry.solved) null else ({ sq -> onRetry(tapRetry(now, sq, t)) }),
             )
         }
+        else -> ChessBoard(
+            st.position, mod, st.flipped, lastMove = node?.move, selected = st.selected, targets = st.targets,
+            // Green: the engine's move. Orange: the move played, when it was a different one.
+            arrow = if (hint != null) hint.move else move(note?.bestMoveUci),
+            altArrow = if (hint == null && note?.bestMoveUci != null && note.bestMoveUci != node.uci) node.move else null,
+            badges = if (hooks.showAccuracy && node != null && note != null) listOf(node.move.to to note.quality) else emptyList(),
+            onTap = c::onSquareTap,
+        )
     }
 }
 
@@ -350,47 +344,45 @@ private fun tapRetry(r: Retry, sq: Int, t: GameTimeline): Retry {
 
 // ---------------------------------------------------------------------------- insight card
 
+/** One line right above the board: the move's class, what the evaluation did, and the voice. */
+@Composable
+private fun Verdict(st: WorkspaceState, narrator: ChessVoiceNarrator, speaking: Boolean) {
+    val node = st.timeline.currentNode
+    val note = node?.annotation
+    val accent = note?.let { Color(it.quality.color) } ?: MrTokens.AccentPrimary
+    Surface(
+        color = accent.copy(alpha = 0.10f).compositeOver(MrTokens.BgSurface), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(40.dp),
+    ) {
+        Row(Modifier.padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (note != null) { QualityDot(note.quality, 24.dp); Spacer(Modifier.width(8.dp)) }
+            Text(
+                when {
+                    node == null -> if (st.timeline.nodes.isEmpty()) "This game has no moves." else "Press Next to go through the game"
+                    note == null -> "${node.san} · analysing…"
+                    else -> "${node.san} is ${article(note.quality)}"
+                },
+                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            if (note != null) {
+                Text("${note.evalBeforeWhite.display()} → ${note.evalAfterWhite.display()}", style = MaterialTheme.typography.labelMedium.tabular(), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                IconButton(onClick = { narrator.toggle(ChessVoiceNarrator.script(note, node.san)) }, modifier = Modifier.size(40.dp)) {
+                    Icon(if (speaking) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp, if (speaking) "Stop reading" else "Read aloud")
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun InsightCard(
-    st: WorkspaceState, narrator: ChessVoiceNarrator, speaking: Boolean, retry: Retry?, preview: LinePreview?, step: Int,
+    st: WorkspaceState, retry: Retry?, preview: LinePreview?, step: Int,
     canShowLine: Boolean, onShowLine: () -> Unit, onRetry: () -> Unit, onReveal: () -> Unit, onStart: () -> Unit, onPlayHint: (Move) -> Unit,
 ) {
     val node = st.timeline.currentNode
     val note = node?.annotation
     val hint = st.currentHint?.takeIf { st.cardOpen || st.liveCoach }
-    val accent = note?.let { Color(it.quality.color) } ?: MrTokens.AccentPrimary
-    Surface(
-        color = MrTokens.BgSurface, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-    ) {
-        // A minimum height keeps the graph below still while stepping through short comments.
-        Column(Modifier.background(accent.copy(alpha = 0.07f)).heightIn(min = 148.dp).padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (note != null) { QualityDot(note.quality, 28.dp); Spacer(Modifier.width(8.dp)) }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        when {
-                            node == null -> "Coach"
-                            note == null -> "${node.san} · analysing…"
-                            else -> "${node.san} is ${article(note.quality)}"
-                        },
-                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2,
-                    )
-                    if (note != null) Text(
-                        "${st.timeline.moveLabel(st.timeline.currentPly - 1).substringBefore(' ')} ${node.mover.label} · ${MovePoints.signed(MovePoints.of(note.quality))} pts",
-                        style = MaterialTheme.typography.labelSmall, color = MrTokens.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (note != null) {
-                    Surface(color = MrTokens.BgElevated, shape = RoundedCornerShape(8.dp)) {
-                        Text("${note.evalBeforeWhite.display()} → ${note.evalAfterWhite.display()}", style = MaterialTheme.typography.labelMedium.tabular(), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
-                    }
-                    IconButton(onClick = { narrator.toggle(ChessVoiceNarrator.script(note, node.san)) }, modifier = Modifier.size(40.dp)) {
-                        Icon(if (speaking) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp, if (speaking) "Stop reading" else "Read aloud")
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
             when {
                 retry != null -> Text(retry.message, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (retry.solved) MrTokens.SemanticEmerald else MrTokens.TextPrimary)
                 preview != null -> Text(
@@ -398,7 +390,7 @@ private fun InsightCard(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 node == null -> Text(
-                    if (st.timeline.nodes.isEmpty()) "This game has no moves." else "Step through the game with the bar below, tap the graph, or tap a move to see what the engine thinks of it.",
+                    if (st.timeline.nodes.isEmpty()) "This game has no moves." else "Tap a move above or a point on the graph to see what the engine thinks of it.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 note == null -> Text("The engine is still looking at this move.", style = MaterialTheme.typography.bodyMedium)
@@ -426,7 +418,6 @@ private fun InsightCard(
                     }
                 }
             }
-        }
     }
 }
 
@@ -443,10 +434,10 @@ internal fun article(q: MoveQuality): String = when (q) {
 
 @Composable
 private fun InsightButton(label: String, icon: ImageVector, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
+    GradientButton(onClick, modifier, enabled, if (label == "Retry Move" || label == "Back to game") ButtonKind.SECONDARY else ButtonKind.PRIMARY, contentPadding = TightButtonPadding) {
         // Two buttons share a 360 dp row: with large fonts the words matter more than the icon.
-        if (androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.2f) { Icon(icon, null, Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)) }
-        Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+        if (androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.2f) { Icon(icon, null, Modifier.size(17.dp)); Spacer(Modifier.width(ButtonIconGap)) }
+        ButtonLabel(label)
     }
 }
 
@@ -554,17 +545,12 @@ private fun PlaybackBar(
     canBack: Boolean, canForward: Boolean, auto: Boolean, onFirst: () -> Unit, onBack: () -> Unit, onAuto: () -> Unit,
     onForward: () -> Unit, onLast: () -> Unit, onFlip: () -> Unit, onSummary: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().background(MrTokens.BgNavSurface).heightIn(min = 54.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().background(MrTokens.BgNavSurface).heightIn(min = 52.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         PlaybackButton(Icons.Filled.FirstPage, "Start", canBack, Modifier.weight(1f), onFirst)
         PlaybackButton(Icons.Filled.ChevronLeft, "Back", canBack, Modifier.weight(1f), onBack)
-        Surface(
-            onClick = onAuto, shape = RoundedCornerShape(50), color = MrTokens.AccentPrimary, contentColor = MrTokens.OnAccentDark,
-            modifier = Modifier.weight(1.45f).heightIn(min = 44.dp),
-        ) {
-            Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (auto) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
-                Text(if (auto) "Stop" else "Auto", fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-            }
+        GradientButton(onAuto, Modifier.weight(1.45f), contentPadding = TightButtonPadding) {
+            if (LocalDensity.current.fontScale <= 1.15f) Icon(if (auto) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
+            Text(tr(if (auto) "Stop" else "Auto"), fontSize = 13.sp, maxLines = 1, softWrap = false)
         }
         PlaybackButton(Icons.Filled.ChevronRight, "Next", canForward, Modifier.weight(1f), onForward)
         PlaybackButton(Icons.Filled.LastPage, "End", canForward, Modifier.weight(1f), onLast)
@@ -580,6 +566,6 @@ private fun PlaybackButton(icon: ImageVector, label: String, enabled: Boolean, m
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Icon(icon, null, Modifier.size(22.dp))
-        Text(label, fontSize = 10.sp, lineHeight = 13.sp, maxLines = 1, softWrap = false)
+        Text(tr(label), fontSize = 10.sp, lineHeight = 13.sp, maxLines = 1, softWrap = false)
     }
 }

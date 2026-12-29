@@ -1,22 +1,19 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.GradientButton
+import com.mrchess.app.ui.theme.SecondaryButton
+import com.mrchess.app.ui.theme.DestructiveButton
+import com.mrchess.app.ui.theme.ButtonLabel
 import com.mrchess.app.ui.theme.MrTokens
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.History
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,31 +29,25 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import com.mrchess.app.ui.theme.ButtonIconGap
+import com.mrchess.app.ui.theme.TightButtonPadding
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mrchess.core.puzzle.PuzzleContext
@@ -68,170 +59,151 @@ import com.mrchess.core.rules.Side
 import kotlin.math.roundToInt
 
 @Composable
-fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<HeaderAction>) {
-    var menuOpen by remember { mutableStateOf(false) }
+fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<MenuGroup>) {
     var confirmReset by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     if (showHistory) PuzzleHistoryDialog(st.history, onOpen = { showHistory = false; c.open(it) }, onDismiss = { showHistory = false })
-    // The board is full width, edge to edge, the same size as Play Bot's. The header above it is
-    // kept to four compact rows (title, tiers, stats, puzzle status) so the board and the
-    // Hint / Solution / Retry row fit above the bottom bar on a normal phone.
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-    val fullWidth = maxWidth
-    val density = LocalDensity.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        // ---- header: Elo estimate
-        Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Puzzles", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(50)) {
-                Text(
-                    "Your Elo ${st.stats.rating.roundToInt()}" + if (st.stats.played < PuzzleRating.PROVISIONAL) "?" else "",
-                    fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
-            IconButton(onClick = { showHistory = true }, enabled = st.history.records.isNotEmpty()) { Icon(Icons.Filled.History, "Puzzle history") }
-            Column {
-                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    (menu + HeaderAction("Reset puzzle rating") { confirmReset = true }).forEach { a ->
-                        HeaderMenuItem(a) { menuOpen = false }
-                    }
-                }
-            }
-        }
-        // ---- skill tiers: "For you" follows the player's Elo across every tier.
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            // A tier first opened shows where "For you" sits, so the help text is no longer needed.
-            FilterChip(selected = st.tier == null, onClick = { c.setTier(null) }, label = { Text("For you", maxLines = 1) })
-            PuzzleTier.entries.forEach { t ->
-                FilterChip(
-                    selected = st.tier == t, onClick = { c.setTier(t) },
-                    label = { Text("${t.label} · ${t.ratingLabel}", maxLines = 1) },
-                )
-            }
-        }
-        Spacer(Modifier.height(2.dp))
-        PuzzleProgress(st, c)
-        Spacer(Modifier.height(4.dp))
-
-        if (st.tierComplete) {
-            TierComplete(st, c)
-            return@Column
-        }
-        val ses = st.session
-        if (ses == null) {
-            Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() }
-            return@Column
-        }
-        // ---- status line
-        val yourSide = ses.puzzle.solverSide
-        val status = st.message ?: when (ses.state) {
-            PuzzleSession.State.SETUP -> "Puzzle rated ${ses.puzzle.rating}: watch the opponent's move…"
-            else -> "Puzzle rated ${ses.puzzle.rating} · ${yourSide.label} to move. Find the best move" +
-                if (ses.puzzle.solverMoves > 1) " (${ses.puzzle.solverMoves} moves)." else "."
-        }
-        val context = remember(ses.puzzle.id) { PuzzleContext.of(ses.puzzle) }
-        Surface(
-            color = when (st.good) { true -> MrTokens.tonal(MrTokens.SemanticEmerald); false -> MrTokens.tonal(MrTokens.SemanticCrimson); null -> MrTokens.BgElevated },
-            contentColor = when (st.good) { true -> MrTokens.SemanticEmerald; false -> MrTokens.SemanticCrimson; null -> MaterialTheme.colorScheme.onSurfaceVariant },
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        ) {
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Text(status, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                // The opening and phase the tactic comes from, as one quiet caption.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(4.dp))
+    val ses = st.session
+    BoardScaffold(
+        header = {
+            ScreenHeader("Puzzles", menu = menu.withMatchRows(listOf(
+                MenuRow("Reset puzzle rating", "Back to 1500, all puzzles new again", Icons.Filled.Replay, destructive = true) { confirmReset = true },
+            ))) {
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(50)) {
                     Text(
-                        (context.opening ?: "${context.phase} position") + " · move ${context.moveNumber}",
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        "Your Elo ${st.stats.rating.roundToInt()}" + if (st.stats.played < PuzzleRating.PROVISIONAL) "?" else "",
+                        fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
+                IconButton(onClick = { showHistory = true }, enabled = st.history.records.isNotEmpty()) { Icon(Icons.Filled.History, "Puzzle history") }
             }
+        },
+        above = {
+            // Skill tiers: "For you" follows the player's Elo across every tier.
+            Row(
+                Modifier.fillMaxWidth().height(TabsH).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(selected = st.tier == null, onClick = { c.setTier(null) }, label = { Text("For you", maxLines = 1) })
+                PuzzleTier.entries.forEach { t -> FilterChip(selected = st.tier == t, onClick = { c.setTier(t) }, label = { Text("${t.label} · ${t.ratingLabel}", maxLines = 1) }) }
+            }
+            Spacer(Modifier.weight(1f))
+            if (ses != null && !st.tierComplete) PuzzleStatus(st, ses)
+        },
+        below = { if (ses != null && !st.tierComplete) PuzzleButtons(st, ses, c) },
+        panel = {
+            PuzzleProgress(st, c)
+            if (ses != null && !st.tierComplete) PuzzleNotes(ses)
+        },
+    ) {
+        when {
+            st.tierComplete -> Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) { TierComplete(st, c) }
+            ses == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            else -> ChessBoard(
+                position = ses.position,
+                modifier = Modifier.fillMaxSize(),
+                flipped = ses.puzzle.solverSide == Side.BLACK,
+                lastMove = ses.lastMove,
+                selected = st.selected ?: st.hintSquare,
+                targets = st.targets,
+                onTap = c::onSquareTap,
+            )
         }
-        Spacer(Modifier.height(6.dp))
-
-        // ---- board
-        ChessBoard(
-            position = ses.position,
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-            flipped = yourSide == Side.BLACK,
-            lastMove = ses.lastMove,
-            selected = st.selected ?: st.hintSquare,
-            targets = st.targets,
-            onTap = c::onSquareTap,
-        )
-
-        // ---- actions: icons only drop out when the labels would otherwise be cut ("Soluti").
-        val perButton = (fullWidth - 28.dp) / 3
-        val showIcons = perButton >= 112.dp * density.fontScale
-        val pad = PaddingValues(horizontal = 6.dp)
-        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val playing = ses.state == PuzzleSession.State.YOUR_TURN || ses.state == PuzzleSession.State.OPPONENT_TURN
-            OutlinedButton(onClick = c::hint, enabled = ses.state == PuzzleSession.State.YOUR_TURN && st.hintSquare == null, modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = pad) {
-                if (showIcons) { Icon(Icons.Filled.Lightbulb, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
-                Text("Hint", maxLines = 1, softWrap = false)
-            }
-            OutlinedButton(onClick = c::showSolution, enabled = playing || ses.state == PuzzleSession.State.FAILED && ses.ply < ses.puzzle.moves.size, modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = pad) {
-                if (showIcons) { Icon(Icons.Filled.Visibility, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
-                Text("Solution", maxLines = 1, softWrap = false)
-            }
-            OutlinedButton(onClick = c::retry, enabled = ses.state != PuzzleSession.State.SETUP, modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = pad) {
-                if (showIcons) { Icon(Icons.Filled.Replay, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
-                Text("Retry", maxLines = 1, softWrap = false)
-            }
-        }
-        val done = ses.finished
-        if (done) {
-            FilledTonalButton(onClick = c::next, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                Text("Next puzzle"); Spacer(Modifier.width(6.dp)); Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp))
-            }
-            // The tactical idea, now that the puzzle is over (shown earlier it would give the answer away).
-            val context = remember(ses.puzzle.id) { PuzzleContext.of(ses.puzzle) }
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                Text("The setup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Text(
-                    (context.opening?.let { "This position arose from the $it, " } ?: "This position arose ") +
-                        "in the ${context.phase.lowercase()} around move ${context.moveNumber}.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                context.themes.forEach { t ->
-                    Text(
-                        "• ${t.name.replaceFirstChar { it.uppercase() }}" + (t.explanation?.let { ": $it" } ?: ""),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        } else {
-            TextButton(onClick = com.mrchess.app.ui.theme.rememberDebounced(action = c::next), modifier = Modifier.padding(horizontal = 4.dp)) { Text("Skip to another puzzle") }
-        }
-        Text(
-            "Puzzle ${ses.puzzle.id} from the Lichess puzzle database (CC0). Only your first try at each puzzle changes your Elo; hints and solutions count as a miss.",
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-        )
-    }
     }
     if (confirmReset) AlertDialog(
         onDismissRequest = { confirmReset = false },
         title = { Text("Reset puzzle rating?") },
         text = { Text("Your Elo estimate goes back to 1500, your history is cleared and all puzzles become new again (also on your other devices).") },
-        confirmButton = { Button(onClick = { confirmReset = false; c.resetRating() }) { Text("Reset") } },
-        dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+        confirmButton = { DestructiveButton(onClick = { confirmReset = false; c.resetRating() }) { ButtonLabel("Reset") } },
+        dismissButton = { SecondaryButton(onClick = { confirmReset = false }) { ButtonLabel("Cancel") } },
     )
 }
 
 
+/** What to do now, over a quiet caption with the opening and phase the tactic comes from. */
+@Composable
+private fun PuzzleStatus(st: PuzzleUiState, ses: PuzzleSession) {
+    val status = st.message ?: when (ses.state) {
+        PuzzleSession.State.SETUP -> "Puzzle rated ${ses.puzzle.rating}: watch the opponent's move…"
+        else -> "Puzzle rated ${ses.puzzle.rating} · ${ses.puzzle.solverSide.label} to move. Find the best move" +
+            if (ses.puzzle.solverMoves > 1) " (${ses.puzzle.solverMoves} moves)." else "."
+    }
+    val context = remember(ses.puzzle.id) { PuzzleContext.of(ses.puzzle) }
+    Surface(
+        color = when (st.good) { true -> MrTokens.tonal(MrTokens.SemanticEmerald); false -> MrTokens.tonal(MrTokens.SemanticCrimson); null -> MrTokens.BgElevated },
+        contentColor = when (st.good) { true -> MrTokens.SemanticEmerald; false -> MrTokens.SemanticCrimson; null -> MaterialTheme.colorScheme.onSurfaceVariant },
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Text(status, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    (context.opening ?: "${context.phase} position") + " · move ${context.moveNumber}",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Hint, Solution, Retry, then the way to the next puzzle: two rows of fixed height. */
+@Composable
+private fun PuzzleButtons(st: PuzzleUiState, ses: PuzzleSession, c: PuzzleController) {
+    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val playing = ses.state == PuzzleSession.State.YOUR_TURN || ses.state == PuzzleSession.State.OPPONENT_TURN
+        // Icons only drop out when the labels would otherwise be cut ("Soluti").
+        val icons = LocalDensity.current.fontScale <= 1.15f
+        @Composable
+        fun action(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean, onClick: () -> Unit) =
+            SecondaryButton(onClick, Modifier.weight(1f), enabled, TightButtonPadding) {
+                if (icons) { Icon(icon, null, Modifier.size(16.dp)); Spacer(Modifier.width(ButtonIconGap)) }
+                ButtonLabel(label)
+            }
+        action("Hint", Icons.Filled.Lightbulb, ses.state == PuzzleSession.State.YOUR_TURN && st.hintSquare == null, c::hint)
+        action("Solution", Icons.Filled.Visibility, playing || ses.state == PuzzleSession.State.FAILED && ses.ply < ses.puzzle.moves.size, c::showSolution)
+        action("Retry", Icons.Filled.Replay, ses.state != PuzzleSession.State.SETUP, c::retry)
+    }
+    Box(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+        if (ses.finished) GradientButton(c::next, Modifier.fillMaxWidth()) {
+            ButtonLabel("Next puzzle"); Spacer(Modifier.width(ButtonIconGap)); Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp))
+        } else SecondaryButton(com.mrchess.app.ui.theme.rememberDebounced(action = c::next), Modifier.fillMaxWidth()) { ButtonLabel("Skip to another puzzle") }
+    }
+}
+
+@Composable
+private fun PuzzleNotes(ses: PuzzleSession) {
+    // The tactical idea, once the puzzle is over (shown earlier it would give the answer away).
+    if (ses.finished) {
+        val context = remember(ses.puzzle.id) { PuzzleContext.of(ses.puzzle) }
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text("The setup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                (context.opening?.let { "This position arose from the $it, " } ?: "This position arose ") +
+                    "in the ${context.phase.lowercase()} around move ${context.moveNumber}.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            context.themes.forEach { t ->
+                Text(
+                    "• ${t.name.replaceFirstChar { it.uppercase() }}" + (t.explanation?.let { ": $it" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    Text(
+        "Puzzle ${ses.puzzle.id} from the Lichess puzzle database (CC0). Only your first try at each puzzle changes your Elo; hints and solutions count as a miss.",
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+    )
+}
+
 /**
  * One compact row: solved in this tier, to retry (tap to practise only those), streak and solve
- * accuracy. History moved to the header icon; the help text and the separate Retry failed row
- * are gone, so the board gets the room.
+ * accuracy.
  */
 @Composable
 private fun PuzzleProgress(st: PuzzleUiState, c: PuzzleController) {
@@ -276,13 +248,13 @@ private fun TierComplete(st: PuzzleUiState, c: PuzzleController) {
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(10.dp))
-            if (t != null && t != PuzzleTier.entries.last()) Button(onClick = c::expandTier, modifier = Modifier.fillMaxWidth()) {
+            if (t != null && t != PuzzleTier.entries.last()) GradientButton(onClick = c::expandTier, modifier = Modifier.fillMaxWidth()) {
                 Text("Go to ${PuzzleTier.entries[t.ordinal + 1].label}")
             }
-            if (st.history.toRetry.isNotEmpty()) OutlinedButton(onClick = { c.setRetryMode(true) }, modifier = Modifier.fillMaxWidth()) {
+            if (st.history.toRetry.isNotEmpty()) SecondaryButton(onClick = { c.setRetryMode(true) }, modifier = Modifier.fillMaxWidth()) {
                 Text("Retry failed puzzles (${st.history.toRetry.size})")
             }
-            if (t != null) TextButton(onClick = c::resetTier, modifier = Modifier.fillMaxWidth()) { Text("Reset ${t.label}'s solved list") }
+            if (t != null) DestructiveButton(onClick = c::resetTier, modifier = Modifier.fillMaxWidth()) { ButtonLabel("Reset ${t.label}'s solved list") }
         }
     }
 }
@@ -316,9 +288,9 @@ private fun PuzzleHistoryDialog(h: com.mrchess.core.puzzle.PuzzleHistory, onOpen
                         }
                     }
                 }
-                if (list.size > page * 30) TextButton(onClick = { page++ }) { Text("Show more") }
+                if (list.size > page * 30) SecondaryButton(onClick = { page++ }) { ButtonLabel("Show more") }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { SecondaryButton(onClick = onDismiss) { ButtonLabel("Close") } },
     )
 }

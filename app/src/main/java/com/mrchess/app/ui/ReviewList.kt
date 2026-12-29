@@ -1,5 +1,9 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.SecondaryButton
+import com.mrchess.app.ui.theme.GradientButton
+import com.mrchess.app.ui.theme.DestructiveButton
+import com.mrchess.app.ui.theme.ButtonLabel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,12 +17,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,15 +53,18 @@ fun ReviewList(
     onClear: (alsoCloud: Boolean) -> Unit,
     /** Profile card at the top (falls back to the plain backup card). */
     header: (@Composable () -> Unit)? = null,
+    onBack: () -> Unit = {},
 ) {
     var confirmClear by remember { mutableStateOf(false) }
+    Column {
+    ScreenHeader("Review", onBack)
     LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         item {
             Spacer(Modifier.height(12.dp))
             if (header != null) header() else CloudCard(cloud)
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Your games (${saved.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                if (saved.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text("Clear history") }
+                if (saved.isNotEmpty()) DestructiveButton(onClick = { confirmClear = true }) { ButtonLabel("Clear history") }
             }
             if (saved.isEmpty()) Text(
                 "Finished games from Play and Two Player, and games you review, are kept here until you delete them.",
@@ -81,10 +85,11 @@ fun ReviewList(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                TextButton(onClick = { onDelete(g) }) { Text("Delete") }
+                DestructiveButton(onClick = { onDelete(g) }) { ButtonLabel("Delete") }
             }
             HorizontalDivider()
         }
+    }
     }
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
@@ -92,11 +97,11 @@ fun ReviewList(
         text = { Text(if (cloud.account != null) "Delete games from this phone only, or from this phone and your cloud backup?" else "Delete all saved games from this phone?") },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { confirmClear = false; onClear(false) }) { Text("This phone") }
-                if (cloud.account != null) TextButton(onClick = { confirmClear = false; onClear(true) }) { Text("Phone + cloud") }
+                DestructiveButton(onClick = { confirmClear = false; onClear(false) }) { ButtonLabel("This phone") }
+                if (cloud.account != null) DestructiveButton(onClick = { confirmClear = false; onClear(true) }) { ButtonLabel("Phone + cloud") }
             }
         },
-        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        dismissButton = { SecondaryButton(onClick = { confirmClear = false }) { ButtonLabel("Cancel") } },
     )
 }
 
@@ -115,12 +120,12 @@ private fun CloudCard(cloud: CloudUi) {
                 cloud.account == null -> {
                     Text("Back up your history", fontWeight = FontWeight.SemiBold)
                     Text("Optional. Sign in with Google to keep your games if you clear the app or change phones.", style = MaterialTheme.typography.bodySmall)
-                    FilledTonalButton(onClick = cloud.onSignIn, modifier = Modifier.padding(top = 6.dp)) { Text("Sign in / Sign up to back up games") }
+                    GradientButton(onClick = cloud.onSignIn, modifier = Modifier.padding(top = 6.dp)) { ButtonLabel("Sign in / Sign up to back up games") }
                 }
                 else -> {
                     Text(cloud.name ?: "Signed in", fontWeight = FontWeight.SemiBold)
                     Text("${cloud.account} · games sync automatically", style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = cloud.onSync, modifier = Modifier.padding(top = 6.dp)) { Text("Sync now") }
+                    SecondaryButton(onClick = cloud.onSync, modifier = Modifier.padding(top = 6.dp)) { ButtonLabel("Sync now") }
                     com.mrchess.app.ui.theme.SignOutButton(cloud.onSignOut, cloud.signingOut, Modifier.padding(top = 8.dp))
                 }
             }

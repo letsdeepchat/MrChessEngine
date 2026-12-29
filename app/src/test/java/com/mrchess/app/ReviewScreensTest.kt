@@ -3,7 +3,6 @@ package com.mrchess.app
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import com.mrchess.app.ui.PlayMode
 import com.mrchess.app.ui.Screen
-import com.mrchess.core.rules.Side
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -58,8 +57,11 @@ class ReviewScreensTest(private val font: Float) {
             app.click("Show answer")
             assertTrue(app.has("The best move was ${note.bestMoveSan}."))
             app.click("Back to game")
-            app.scroll(520)
+            val before = app.board()
+            app.scroll(300)
             app.shot("review-graph")
+            assertEquals("scrolling never moves the board", before, app.board())
+            app.click("Next") // stepping on folds the panel and shows the board again
         }
         c.toStart()
         app.click("Auto")

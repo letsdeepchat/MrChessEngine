@@ -1,5 +1,9 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.GradientButton
+import com.mrchess.app.ui.theme.SecondaryButton
+import com.mrchess.app.ui.theme.DestructiveButton
+import com.mrchess.app.ui.theme.ButtonLabel
 import com.mrchess.core.rules.Side
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,26 +48,19 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -91,7 +88,6 @@ import com.mrchess.core.profile.ModeFilter
 import com.mrchess.core.profile.Outcome
 import com.mrchess.core.profile.ProfileReport
 import com.mrchess.core.profile.TimeRange
-import com.mrchess.core.review.MovePoints
 import com.mrchess.core.review.MoveQuality
 import com.mrchess.core.social.Friend
 import com.mrchess.core.social.ShareRecord
@@ -192,7 +188,7 @@ fun ProfileScreen(
                     if (listed.isEmpty() && !st.loading) item { Text("No games in this range yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(listed.take(st.pageSize), key = { it.id }) { g -> GameRow(g, st.classFilter) { actions.openGame(g, c.plyFor(g.id)) } }
                     if (listed.size > st.pageSize) item {
-                        OutlinedButton(onClick = c::loadMore, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Load more (${listed.size - st.pageSize} left)") }
+                        SecondaryButton(onClick = c::loadMore, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { ButtonLabel("Load more (${listed.size - st.pageSize} left)") }
                     }
                 }
             }
@@ -212,7 +208,7 @@ fun ProfileScreen(
             }
         },
     )
-    st.message?.let { m -> AlertDialog(onDismissRequest = c::clearMessage, confirmButton = { TextButton(onClick = c::clearMessage) { Text("OK") } }, text = { Text(m) }) }
+    st.message?.let { m -> AlertDialog(onDismissRequest = c::clearMessage, confirmButton = { GradientButton(onClick = c::clearMessage) { ButtonLabel("OK") } }, text = { Text(m) }) }
 }
 
 private fun date(ms: Long) = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))
@@ -264,10 +260,10 @@ private fun HeroHeader(
             Pill("${social.friends.size} friends", MrTokens.AccentBerry)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onEdit, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            GradientButton(onClick = onEdit, contentPadding = com.mrchess.app.ui.theme.TightButtonPadding, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Icon(Icons.Filled.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Edit Profile", maxLines = 1)
             }
-            OutlinedButton(onClick = onShare, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            SecondaryButton(onClick = onShare, contentPadding = com.mrchess.app.ui.theme.TightButtonPadding, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Icon(Icons.Filled.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Share / Invite", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -302,7 +298,7 @@ private fun Pill(text: String, color: Color) {
 
 /**
  * Accuracy & Activity: Avg White Accuracy and Avg Black Accuracy (near-white / light violet rings),
- * then games played, puzzles solved and best streak, then move points and predictions.
+ * then games played, puzzles solved and best streak, then predictions.
  */
 @Composable
 private fun StatGrid(r: ProfileReport, stats: ProfileStats) {
@@ -317,8 +313,7 @@ private fun StatGrid(r: ProfileReport, stats: ProfileStats) {
             GridTile("Best streak", maxOf(r.bestWinStreak, r.puzzles.bestStreak).toString(), "wins · puzzles", Modifier.weight(1f), MrTokens.AccentCoral)
         }
         Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GridTile("Avg move points", r.averageMovePoints?.let { "%+.2f".format(it) } ?: "–", "per move, +5 to −4", Modifier.weight(1f), MrTokens.AccentPrimary)
-            GridTile("Predictions", r.predictionAccuracy?.let { "%.0f%%".format(it) } ?: "–", "correct · +${r.predictionBonus} bonus", Modifier.weight(1f), MrTokens.SemanticEmerald)
+            GridTile("Predictions", r.predictionAccuracy?.let { "%.0f%%".format(it) } ?: "–", "of your guesses matched the engine", Modifier.weight(1f), MrTokens.SemanticEmerald)
         }
         if (r.decided > 0) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GridTile("Win rate", "%.0f%%".format(r.pct(r.wins)), "${r.wins}W · ${r.draws}D · ${r.losses}L", Modifier.weight(1f), MrTokens.SemanticEmerald) {
@@ -379,7 +374,7 @@ private fun AccountCard(cloud: CloudUi, email: String?) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Sign in to back up games, puzzles, Learn and your profile.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
-                FilledTonalButton(onClick = cloud.onSignIn) { Text("Sign in") }
+                GradientButton(onClick = cloud.onSignIn) { ButtonLabel("Sign in") }
             }
         }
         else -> SectionCard("Account") {
@@ -387,7 +382,7 @@ private fun AccountCard(cloud: CloudUi, email: String?) {
                 Icon(Icons.Filled.Cloud, null, Modifier.size(20.dp), tint = MrTokens.SemanticEmerald)
                 Spacer(Modifier.width(10.dp))
                 Text(email ?: cloud.account, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                TextButton(onClick = cloud.onSync) { Text("Sync now", color = MrTokens.AccentPrimary) }
+                SecondaryButton(onClick = cloud.onSync) { ButtonLabel("Sync now") }
             }
             HorizontalDivider(color = MrTokens.BorderSubtle)
             SignOutButton(cloud.onSignOut, cloud.signingOut)
@@ -432,7 +427,6 @@ private fun ResultStats(r: ProfileReport, loading: Boolean) {
         StatLine("Win streak", "${r.currentWinStreak} (best ${r.bestWinStreak})")
         StatLine("Avg White accuracy", pct(r.averageWhiteAccuracy))
         StatLine("Avg Black accuracy", pct(r.averageBlackAccuracy))
-        StatLine("Avg move points", r.averageMovePoints?.let { "%+.2f".format(it) } ?: "–")
         StatLine("Prediction accuracy", pct(r.predictionAccuracy))
         r.bestWin?.let { g -> StatLine("🏆 Best win", "${g.opponent}${g.opponentRating?.let { " ($it)" } ?: ""}") }
         r.rating?.let { StatLine("Online rating", it.toString()) }
@@ -496,7 +490,7 @@ private fun Classifications(r: ProfileReport, selected: MoveQuality?, onSelect: 
         }
         if (selected != null) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Showing games with a ${selected.label} move. Tap a game to jump to it.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            TextButton(onClick = { onSelect(selected) }) { Text("Clear") }
+            DestructiveButton(onClick = { onSelect(selected) }) { ButtonLabel("Clear") }
         }
     }
 }
@@ -559,10 +553,10 @@ private fun SocialCard(
     val now = System.currentTimeMillis()
     SectionCard("Friends & challenges") {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(onClick = { onChallenge(null) }, modifier = Modifier.weight(1f)) { Text("Challenge") }
-            FilledTonalButton(onClick = onInvite, modifier = Modifier.weight(1f)) { Text("Invite") }
+            GradientButton(onClick = { onChallenge(null) }, modifier = Modifier.weight(1f)) { ButtonLabel("Challenge") }
+            SecondaryButton(onClick = onInvite, modifier = Modifier.weight(1f)) { ButtonLabel("Invite") }
         }
-        TextButton(onClick = onInviteContact) { Icon(Icons.Filled.PersonAdd, null); Spacer(Modifier.width(6.dp)); Text("Invite a contact…") }
+        SecondaryButton(onClick = onInviteContact) { Icon(Icons.Filled.PersonAdd, null); Spacer(Modifier.width(6.dp)); ButtonLabel("Invite a contact…") }
         Text("Your referral code: ${social.referralCode}", style = MaterialTheme.typography.bodySmall)
         st.incoming.forEach { o -> IncomingChallenge(o, onAccept = { c.acceptOffer(o) }, onDecline = { c.decline(o) }) }
         if (social.friends.isNotEmpty()) {
@@ -576,8 +570,8 @@ private fun SocialCard(
                         Text("@${f.username}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (f.lastPlayedAt > 0) "Played ${date(f.lastPlayedAt)}" else "Added ${date(f.addedAt)}", style = MaterialTheme.typography.labelSmall)
                     }
-                    TextButton(onClick = { onChallenge(f) }) { Text("Challenge") }
-                    TextButton(onClick = { c.removeFriend(f) }) { Text("Remove") }
+                    SecondaryButton(onClick = { onChallenge(f) }) { ButtonLabel("Challenge") }
+                    DestructiveButton(onClick = { c.removeFriend(f) }) { ButtonLabel("Remove") }
                 }
             }
         }
@@ -596,12 +590,12 @@ private fun SocialCard(
                         Text(listOfNotNull(status.label, h.timeControl?.let { TimeControl.byId(it).label }, if (h.kind != com.mrchess.core.social.ShareKind.INVITE) (if (h.rated) "rated" else "casual") else null, h.code, date(h.createdAt)).joinToString(" · "),
                             style = MaterialTheme.typography.labelSmall, color = statusColor(status))
                     }
-                    if (h.kind == com.mrchess.core.social.ShareKind.CHALLENGE) TextButton(onClick = { onRematch(h) }) {
+                    if (h.kind == com.mrchess.core.social.ShareKind.CHALLENGE) SecondaryButton(onClick = { onRematch(h) }) {
                         Text(if (h.effectiveStatus(now) == ShareStatus.COMPLETED) "Rematch" else "Challenge again")
                     }
                 }
             }
-            if (hist.size > 5) TextButton(onClick = { showAllHistory = !showAllHistory }) { Text(if (showAllHistory) "Show less" else "Show all (${hist.size})") }
+            if (hist.size > 5) SecondaryButton(onClick = { showAllHistory = !showAllHistory }) { ButtonLabel(if (showAllHistory) "Show less" else "Show all (${hist.size})") }
         }
     }
 }
@@ -621,8 +615,8 @@ private fun IncomingChallenge(o: ChallengeOffer, onAccept: () -> Unit, onDecline
                 Text("⚔ @${o.fromName} challenges you", fontWeight = FontWeight.Bold)
                 Text("${TimeControl.byId(o.timeControl).label} · ${if (o.rated) "rated" else "casual"}", style = MaterialTheme.typography.labelSmall)
             }
-            TextButton(onClick = onDecline) { Text("Decline") }
-            Button(onClick = onAccept) { Text("Accept") }
+            SecondaryButton(onClick = onDecline) { ButtonLabel("Decline") }
+            GradientButton(onClick = onAccept) { ButtonLabel("Accept") }
         }
     }
 }
@@ -664,12 +658,6 @@ private fun GameRow(g: GameStat, q: MoveQuality?, onClick: () -> Unit) {
                         fontWeight = if (g.userSide == Side.WHITE) FontWeight.Bold else FontWeight.Normal, color = MrTokens.WhiteSideAccent)
                     Text("B " + (g.blackAccuracy?.let { "%.1f%%".format(it) } ?: "–"), style = MaterialTheme.typography.labelMedium.tabular(),
                         fontWeight = if (g.userSide == Side.BLACK) FontWeight.Bold else FontWeight.Normal, color = MrTokens.BlackSideAccent)
-                    val mine = g.userSide
-                    val points = if (mine != null) g.totalOf(mine)?.let { "${MovePoints.signed(it)} pts" to it }
-                    else g.totalOf(Side.WHITE)?.let { w -> "${MovePoints.signed(w)} / ${MovePoints.signed(g.totalOf(Side.BLACK) ?: 0)} pts" to w }
-                    points?.let { (text, p) ->
-                        Text(text, style = MaterialTheme.typography.labelMedium.tabular(), fontWeight = FontWeight.Bold, color = if (p >= 0) WinColor else LossColor, maxLines = 1)
-                    }
                     if (q != null) Text("${q.symbol} jump", style = MaterialTheme.typography.labelSmall, color = Color(q.color), fontWeight = FontWeight.Bold)
                 }
             }
@@ -699,7 +687,7 @@ private fun ChallengeDialog(
                 if (t != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Opponent: @${t.username}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { target = null }) { Text("Change") }
+                        SecondaryButton(onClick = { target = null }) { ButtonLabel("Change") }
                     }
                 } else {
                     OutlinedTextField(st.searchQuery, c::search, label = { Text("Find by @username") }, singleLine = true, prefix = { Text("@") },
@@ -707,8 +695,8 @@ private fun ChallengeDialog(
                     st.searchResults.forEach { p ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("@${p.username} (${p.rating})", modifier = Modifier.weight(1f))
-                            TextButton(onClick = { c.addFriend(p) }) { Text("Add") }
-                            TextButton(onClick = { target = Friend(p.username, p.uid, "search") }) { Text("Pick") }
+                            SecondaryButton(onClick = { c.addFriend(p) }) { ButtonLabel("Add") }
+                            SecondaryButton(onClick = { target = Friend(p.username, p.uid, "search") }) { ButtonLabel("Pick") }
                         }
                     }
                     if (st.searchResults.isEmpty() && social.friends.isNotEmpty()) {
@@ -722,28 +710,23 @@ private fun ChallengeDialog(
                 // Bullet | Blitz | Rapid | Classical (Total 45+30), scrolling sideways in the narrow dialog.
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TimeControl.entries.forEach { x ->
-                        FilterChip(selected = tc == x, onClick = { tc = x }, label = { Text("${x.group.label} · ${x.short}", maxLines = 1, softWrap = false) })
+                        FilterChip(selected = tc == x, onClick = { tc = x }, label = { Text("${x.group.label} · ${x.short}") })
                     }
                 }
                 Text("Your colour", style = MaterialTheme.typography.labelMedium)
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    val cs = listOf("white" to "White", "random" to "Random", "black" to "Black")
-                    cs.forEachIndexed { i, (id, label) ->
-                        SegmentedButton(selected = color == id, onClick = { color = id }, shape = SegmentedButtonDefaults.itemShape(i, cs.size)) { Text(label) }
-                    }
-                }
+                StickyTabs(listOf("white", "random", "black"), color, { it.replaceFirstChar(Char::uppercase) }) { color = it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (rated) "Rated (changes online rating)" else "Casual (no rating change)", modifier = Modifier.weight(1f))
                     Switch(rated, { rated = it })
                 }
-                TextButton(onClick = { onSend(target?.username, target?.uid, tc, color, rated, true) }) { Text("Send to a contact…") }
+                SecondaryButton(onClick = { onSend(target?.username, target?.uid, tc, color, rated, true) }) { ButtonLabel("Send to a contact…") }
             }
         },
         confirmButton = {
-            Button(onClick = { onSend(target?.username, target?.uid, tc, color, rated, false) }) {
+            GradientButton(onClick = { onSend(target?.username, target?.uid, tc, color, rated, false) }) {
                 Text(if (target?.uid != null) "Send & share link" else "Share link")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { SecondaryButton(onClick = onDismiss) { ButtonLabel("Cancel") } },
     )
 }

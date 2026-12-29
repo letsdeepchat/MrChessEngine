@@ -57,13 +57,13 @@ data class ThinkClock(val moveNumber: Int, val total: Int, val left: Int, val bo
 }
 
 /** How the 2 Player board faces the players. The board grid only turns in [SOLO_FLIP]. */
-enum class TwoPlayerView(val label: String, val short: String) {
+enum class TwoPlayerView(val label: String, val short: String, val detail: String) {
     /** Players sit opposite each other: Player 1's ranks stay at the bottom; every piece turns 180° on Player 2's turn. */
-    OPPOSITE("Opposite Players (Piece Flip)", "Opposite"),
+    OPPOSITE("Opposite Players (Piece Flip)", "Opposite", "All pieces turn to the player to move"),
     /** Players sit opposite each other: Player 1's pieces always upright, Player 2's always upside down. */
-    TABLETOP_SPLIT("Tabletop Split", "Tabletop"),
+    TABLETOP_SPLIT("Tabletop Split", "Tabletop", "Each player's pieces face that player"),
     /** One player handing the phone over: the whole board turns 180° to the side to move. */
-    SOLO_FLIP("Solo Pass & Play (Board Flip)", "Board flip"),
+    SOLO_FLIP("Solo Pass & Play (Board Flip)", "Board flip", "The whole board turns after every move"),
 }
 
 /**
@@ -160,6 +160,9 @@ class WorkspaceController(
     private val timerEnabled: StateFlow<Boolean> = MutableStateFlow(true),
     /** The ⋮ "Timer Preset": seconds per move, from move 6. */
     private val timerPreset: StateFlow<TimerPreset> = MutableStateFlow(TimerPreset.DEFAULT),
+    /** The stored "Live coach" switch, shared by every board. */
+    private val coach: StateFlow<Boolean> = MutableStateFlow(false),
+    private val setCoach: (Boolean) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(WorkspaceState(mode, title = defaultTitle(mode, 1500)))
     val state: StateFlow<WorkspaceState> = _state
@@ -264,6 +267,7 @@ class WorkspaceController(
     }
 
     init {
+        scope.launch { coach.collect(::applyLiveCoach) }
         scope.launch {
             _state.map { st -> evalOf(st) }.distinctUntilChanged().conflate().collect { v ->
                 _evalBar.value = v
@@ -347,7 +351,7 @@ class WorkspaceController(
         this.recordId = recordId
         resetClock()
         cancelBot()
-        // Review shows accuracy, points and the classification grid on screen: no summary pop-up over it.
+        // Review shows accuracy and the classification grid on screen: no summary pop-up over it.
         summaryWhenDone = false
         reschedule()
     }
@@ -544,7 +548,14 @@ class WorkspaceController(
     }
 
     fun toggleLiveCoach() {
-        _state.update { it.copy(liveCoach = !it.liveCoach, cardOpen = !it.liveCoach || it.cardOpen) }
+        val on = !s.liveCoach
+        applyLiveCoach(on)
+        setCoach(on)
+    }
+
+    private fun applyLiveCoach(on: Boolean) {
+        if (s.liveCoach == on) return
+        _state.update { it.copy(liveCoach = on, cardOpen = on || it.cardOpen) }
         reschedule()
     }
 

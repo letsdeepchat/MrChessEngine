@@ -12,6 +12,8 @@ import com.mrchess.app.data.GameRecordEntity
 import com.mrchess.app.data.ProgressSync
 import com.mrchess.app.data.SyncStatus
 import com.mrchess.app.vision.ImageToFen
+import com.mrchess.app.ui.theme.MrTokens
+import com.mrchess.app.ui.theme.ThemeColor
 import com.mrchess.app.vision.Recognition
 import com.mrchess.core.rules.GameTimeline
 import com.mrchess.core.rules.Pgn
@@ -29,7 +31,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { PLAY, LEARN, IMPORT, REVIEW, PUZZLES, TV }
+/** PLAY, LEARN, PUZZLES, TV and MORE are the five tabs; IMPORT, REVIEW and SETTINGS open from More. */
+enum class Screen(val inMore: Boolean = false) { PLAY, LEARN, PUZZLES, TV, MORE(true), IMPORT(true), REVIEW(true), SETTINGS(true) }
 
 /** The three tabs at the top of the Play hub. */
 enum class PlayMode(val label: String) { BOT("Play Bot"), TWO_PLAYER("Two Player"), ONLINE("Play Online") }
@@ -99,6 +102,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         WorkspaceController(
             ctx, viewModelScope, mode, sounds, history,
             timerEnabled = mrApp.settings.moveTimer, timerPreset = mrApp.settings.timerPreset,
+            coach = mrApp.settings.liveCoach, setCoach = mrApp.settings::setLiveCoach,
         )
 
     /** ⋮ "Move timer" (Play Bot and Two Player think time); persisted. */
@@ -112,13 +116,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val showMoveAccuracy: StateFlow<Boolean> get() = mrApp.settings.showMoveAccuracy
     fun setShowMoveAccuracy(on: Boolean) = mrApp.settings.setShowMoveAccuracy(on)
 
-    /** ⋮ "Move predictions" (pre-move quality chips, +2 on an exact match); persisted. */
+    /** ⋮ "Move predictions" (pre-move quality chips); persisted. */
     val movePredictions: StateFlow<Boolean> get() = mrApp.settings.movePredictions
     fun setMovePredictions(on: Boolean) = mrApp.settings.setMovePredictions(on)
 
     /** ⋮ "Show Move Hints" (legal-move dots in Play Bot and Two Player); persisted. */
     val showMoveHints: StateFlow<Boolean> get() = mrApp.settings.showMoveHints
     fun setShowMoveHints(on: Boolean) = mrApp.settings.setShowMoveHints(on)
+
+    /** "Live coach" on every board; persisted. */
+    val liveCoach: StateFlow<Boolean> get() = mrApp.settings.liveCoach
+    fun setLiveCoach(on: Boolean) = mrApp.settings.setLiveCoach(on)
+
+    /** How the Two Player board faces the players; persisted. */
+    val twoPlayerView: StateFlow<TwoPlayerView> get() = mrApp.settings.twoPlayerView
+    fun setTwoPlayerView(v: TwoPlayerView) { mrApp.settings.setTwoPlayerView(v); twoPlayer.setTwoPlayerView(v) }
+
+    val themeColor: StateFlow<ThemeColor> get() = mrApp.settings.themeColor
+    fun setThemeColor(c: ThemeColor) { mrApp.settings.setThemeColor(c); MrTokens.themeColor = c }
+    val language: StateFlow<AppLanguage> get() = mrApp.settings.language
+    fun setLanguage(l: AppLanguage) { mrApp.settings.setLanguage(l); AppLanguage.current = l }
+
+    private val _sheet = MutableStateFlow<InfoSheet?>(null)
+    /** Premium, Support & Payment, Help or About, open over any screen. */
+    val sheet: StateFlow<InfoSheet?> = _sheet
+    fun openSheet(s: InfoSheet) { _sheet.value = s }
+    fun closeSheet() { _sheet.value = null }
 
     val puzzles by lazy { PuzzleController(viewModelScope, mrApp.settings, sounds, onHistoryChanged = { }) }
 
@@ -241,13 +264,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         openReview(t.toStart(), title)
     }
     val play = controller(SessionMode.PLAY_AI)
-    val twoPlayer = controller(SessionMode.TWO_PLAYER).also { it.newTwoPlayerGame() }
+    val twoPlayer = controller(SessionMode.TWO_PLAYER).also { it.newTwoPlayerGame(); it.setTwoPlayerView(mrApp.settings.twoPlayerView.value) }
 
     /** Learn tab: Classic Basics, Practice (positions against the bot) and Opening Practice. */
     val learn by lazy {
         LearnController(
             viewModelScope, sounds, mrApp.settings.progress,
-            practice = WorkspaceController(ctx, viewModelScope, SessionMode.PLAY_AI, sounds, history, thinkTime = false),
+            practice = WorkspaceController(ctx, viewModelScope, SessionMode.PLAY_AI, sounds, history, thinkTime = false,
+                coach = mrApp.settings.liveCoach, setCoach = mrApp.settings::setLiveCoach),
             initialTab = LearnTab.byId(mrApp.settings.learnTab),
             onTabChanged = { mrApp.settings.learnTab = it.id },
             onChanged = { activate() },
@@ -269,6 +293,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Cold start: the saved default bot (SharedPreferences, read synchronously) is set up
         // before the first frame, so the header, the engine strength and the New Game slider all
         // start at the saved Elo instead of flashing 1500.
+        MrTokens.themeColor = mrApp.settings.themeColor.value
+        AppLanguage.current = mrApp.settings.language.value
         val d = mrApp.settings.readBotDefaults()
         play.newGame(if (d.saved) d.color.resolve() else Side.WHITE, d.elo)
         activate()
@@ -578,14 +604,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         when (_screen.value) {
             Screen.PLAY -> return false
-            Screen.REVIEW -> if (_reviewWs.value != null) leaveReview() else go(Screen.PLAY)
-            Screen.IMPORT -> if (_importWs.value != null) closeImported() else go(Screen.PLAY)
+            Screen.REVIEW -> if (_reviewWs.value != null) leaveReview() else go(Screen.MORE)
+            Screen.IMPORT -> if (_importWs.value != null) closeImported() else go(Screen.MORE)
             Screen.LEARN -> {
                 val l = learn.state.value
                 if (l.boardOpen) learn.back() else go(Screen.PLAY)
             }
             Screen.TV -> if (!tv.state.value.featured) tv.watchFeatured() else go(Screen.PLAY)
-            Screen.PUZZLES -> go(Screen.PLAY)
+            Screen.SETTINGS -> go(Screen.MORE)
+            Screen.PUZZLES, Screen.MORE -> go(Screen.PLAY)
         }
         return true
     }

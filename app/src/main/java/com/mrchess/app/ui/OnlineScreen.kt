@@ -1,12 +1,15 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.GradientButton
+import com.mrchess.app.ui.theme.SecondaryButton
+import com.mrchess.app.ui.theme.DestructiveButton
+import com.mrchess.app.ui.theme.ButtonLabel
 import com.mrchess.app.ui.theme.MrTokens
 import androidx.compose.material3.OutlinedTextField
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,19 +23,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,7 +47,9 @@ import com.mrchess.core.rules.Side
 import com.mrchess.core.review.OpeningBook
 import com.mrchess.core.review.OpeningTracker
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import com.mrchess.app.ui.theme.TightButtonPadding
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.RadioButton
@@ -65,22 +62,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 
-/** Play hub tabs at the top of the Play tab: Play Bot | Two Player | Play Online. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun PlayHubTabs(mode: PlayMode, onChange: (PlayMode) -> Unit, modifier: Modifier = Modifier) {
-    val modes = PlayMode.entries
-    // 40 dp tall (the touch target still extends to 48 dp), so the Play Bot board keeps its full width.
-    SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth().heightIn(min = 40.dp)) {
-        modes.forEachIndexed { i, m ->
-            SegmentedButton(
-                selected = mode == m, onClick = { onChange(m) }, shape = SegmentedButtonDefaults.itemShape(i, modes.size),
-                icon = {}, // no check mark: three labels must fit a phone's width
-            ) { Text(m.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
-        }
-    }
-}
-
 /**
  * Play Online in the same shell as Play Bot and Two Player: top bar with the opening and ⋮, move
  * strip, mode tabs, status rows, the board in the same place, and three docked rows of the same
@@ -88,7 +69,7 @@ fun PlayHubTabs(mode: PlayMode, onChange: (PlayMode) -> Unit, modifier: Modifier
  */
 @Composable
 fun OnlineScreen(
-    st: OnlineUiState, c: OnlineController, username: String, menu: List<HeaderAction>,
+    st: OnlineUiState, c: OnlineController, username: String, menu: List<MenuGroup>,
     onPlayMode: (PlayMode) -> Unit, onSignIn: (() -> Unit)?,
 ) {
     val t = st.timeline
@@ -96,21 +77,45 @@ fun OnlineScreen(
     val inGame = st.phase == OnlinePhase.PLAYING || st.phase == OnlinePhase.FINISHED
     val g = st.game.takeIf { inGame }
     val opp = st.opponentSide
-    BoardScreenLayout(Modifier.fillMaxSize()) {
-        ShellHeader(opening, t.nodes.isEmpty(), "Play Online" + if (inGame) " · ${TimeControl.byId(g?.timeControl ?: st.timeControl.id).label}" else "", emptyList(), menu)
-        MoveStrip(t, showAccuracy = false, onGoTo = null)
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(StatusGap)) {
-            Box(Modifier.fillMaxWidth()) { PlayHubTabs(PlayMode.ONLINE, onChange = onPlayMode) }
-            if (g != null) PlayerBar("@${g.nameOf(opp)}", g.ratingOf(opp), opp, st)
-            else Row(Modifier.fillMaxWidth().heightIn(min = StatusRowH * 2 + StatusGap), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("@$username", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Online rating ${st.rating}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    BoardScaffold(
+        header = { ShellHeader(opening, t.nodes.isEmpty(), "Play Online" + if (inGame) " · ${TimeControl.byId(g?.timeControl ?: st.timeControl.id).label}" else "", menu) },
+        above = {
+            PlayHubTabs(PlayMode.ONLINE, onPlayMode)
+            MoveStrip(t, showAccuracy = false, onGoTo = null)
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.padding(horizontal = 8.dp)) {
+                if (g != null) PlayerBar("@${g.nameOf(opp)}", g.ratingOf(opp), opp, st)
+                else Row(Modifier.fillMaxWidth().height(StatusRowH * 2), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("@$username", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Online rating ${st.rating}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                    if (onSignIn != null && c.available) SecondaryButton(onClick = onSignIn) { ButtonLabel("Sign in to keep it") }
                 }
-                if (onSignIn != null && c.available) TextButton(onClick = onSignIn) { Text("Sign in to keep it", maxLines = 1) }
             }
-        }
-        Spacer(Modifier.height(12.dp)) // where the other modes have their eval bar
+        },
+        below = {
+            if (g != null) {
+                Box(Modifier.padding(horizontal = 8.dp)) { PlayerBar("@$username", g.ratingOf(st.mySide), st.mySide, st) }
+                if (st.phase == OnlinePhase.FINISHED) FinishedButtons(st, c) else GameButtons(st, c)
+                GameStatusRow(st)
+            } else if (inGame) {
+                WaitRow("Joining the game…", null)
+            } else {
+                val searching = st.phase != OnlinePhase.LOBBY
+                TimeControlRow(st.timeControl, enabled = !searching && c.available, onPick = c::setTimeControl)
+                RatingRow(st, c, enabled = !searching && c.available)
+                when {
+                    !c.available -> Text(
+                        "Online play needs the cloud build (Firebase).", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.height(DockRowH).padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                    searching -> WaitRow(searchText(st), c::cancelSearch)
+                    else -> MatchRow(st, c)
+                }
+            }
+        },
+    ) {
         ChessBoard(
             position = t.position,
             modifier = Modifier.fillMaxSize(),
@@ -120,35 +125,12 @@ fun OnlineScreen(
             targets = st.targets,
             onTap = if (inGame) c::onSquareTap else null,
         )
-        if (g != null) {
-            Box(Modifier.padding(horizontal = 8.dp)) { PlayerBar("@$username", g.ratingOf(st.mySide), st.mySide, st) }
-            if (st.phase == OnlinePhase.FINISHED) FinishedButtons(st, c) else GameButtons(st, c)
-            GameStatusRow(st)
-        } else if (inGame) {
-            WaitRow("Joining the game…", null)
-            Spacer(Modifier.height(GameBarH)); Spacer(Modifier.height(BottomH))
-        } else {
-            val searching = st.phase != OnlinePhase.LOBBY
-            TimeControlRow(st.timeControl, enabled = !searching && c.available, onPick = c::setTimeControl)
-            RatingRow(st, c, enabled = !searching && c.available)
-            when {
-                !c.available -> Text(
-                    "Online play needs the cloud build (Firebase).", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.heightIn(min = BottomH).padding(horizontal = 12.dp, vertical = 10.dp),
-                )
-                searching -> WaitRow(searchText(st), c::cancelSearch)
-                else -> MatchRow(st, c)
-            }
-        }
     }
     st.pendingPromotion?.let { PromotionDialog(st.timeline.position.sideToMove, c::choosePromotion) }
     st.message?.let { m ->
-        AlertDialog(onDismissRequest = c::clearMessage, confirmButton = { TextButton(onClick = c::clearMessage) { Text("OK") } }, text = { Text(m) })
+        AlertDialog(onDismissRequest = c::clearMessage, confirmButton = { GradientButton(onClick = c::clearMessage) { ButtonLabel("OK") } }, text = { Text(m) })
     }
 }
-
-/** The last docked row: as tall as the mode bar, whose switch has a 48 dp touch target. */
-private val BottomH = 48.dp
 
 private fun searchText(st: OnlineUiState): String {
     val r = st.searchRange
@@ -162,11 +144,11 @@ private fun searchText(st: OnlineUiState): String {
 
 @Composable
 private fun WaitRow(text: String, onCancel: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().heightIn(min = BottomH).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
         Spacer(Modifier.width(10.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (onCancel != null) TextButton(onClick = onCancel) { Text("Cancel") }
+        if (onCancel != null) SecondaryButton(onClick = onCancel) { ButtonLabel("Cancel") }
     }
 }
 
@@ -182,13 +164,13 @@ internal fun TimeControlRow(selected: TimeControl, enabled: Boolean, modifier: M
             val total = tc.group == TimeControl.Group.CLASSICAL
             Surface(
                 onClick = { onPick(tc) }, enabled = enabled, selected = on, shape = RoundedCornerShape(10.dp),
-                color = if (on) MrTokens.AccentPrimary else MrTokens.BgSurface,
-                contentColor = if (on) MrTokens.OnAccentDark else MrTokens.TextPrimary,
+                color = MrTokens.BgSurface,
+                contentColor = if (on) MrTokens.OnGradient else MrTokens.TextPrimary,
                 border = BorderStroke(1.dp, if (on) MrTokens.AccentPrimaryLight else MrTokens.BorderSubtle),
                 modifier = Modifier.weight(if (total) 1.5f else 1f).heightIn(min = 42.dp).alpha(if (enabled) 1f else 0.5f)
                     .semantics { contentDescription = tc.label },
             ) {
-                Column(Modifier.padding(horizontal = 1.dp, vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Column((if (on) Modifier.background(androidx.compose.ui.graphics.Brush.horizontalGradient(MrTokens.ButtonGradient)) else Modifier).padding(horizontal = 1.dp, vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Text(tc.group.label, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, softWrap = false)
                     Text(tc.short, fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
@@ -200,7 +182,7 @@ internal fun TimeControlRow(selected: TimeControl, enabled: Boolean, modifier: M
 @Composable
 private fun RatingRow(st: OnlineUiState, c: OnlineController, enabled: Boolean) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = GameBarH).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp),
+        Modifier.fillMaxWidth().height(DockRowH).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Opponent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -211,13 +193,10 @@ private fun RatingRow(st: OnlineUiState, c: OnlineController, enabled: Boolean) 
 @Composable
 private fun MatchRow(st: OnlineUiState, c: OnlineController) {
     var joining by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().heightIn(min = BottomH).padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Button(
-            onClick = c::findMatch, modifier = Modifier.weight(1.3f).heightIn(min = 40.dp), contentPadding = PaddingValues(horizontal = 8.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MrTokens.AccentPrimary, contentColor = MrTokens.OnAccentDark),
-        ) { Text("Find Match", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
-        OutlinedButton(onClick = { joining = true }, modifier = Modifier.weight(1f).heightIn(min = 40.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-            Text("Join with code", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        GradientButton(c::findMatch, Modifier.weight(1.3f)) { ButtonLabel("Find Match") }
+        SecondaryButton(onClick = { joining = true }, modifier = Modifier.weight(1f), contentPadding = TightButtonPadding) {
+            ButtonLabel("Join with code")
         }
     }
     if (joining) {
@@ -243,8 +222,8 @@ private fun MatchRow(st: OnlineUiState, c: OnlineController) {
                     }
                 }
             },
-            confirmButton = { Button(onClick = { joining = false; valid?.let { c.joinRoom(it, tc, null, rated = true) } }, enabled = valid != null) { Text("Join") } },
-            dismissButton = { TextButton(onClick = { joining = false }) { Text("Cancel") } },
+            confirmButton = { GradientButton(onClick = { joining = false; valid?.let { c.joinRoom(it, tc, null, rated = true) } }, enabled = valid != null) { ButtonLabel("Join") } },
+            dismissButton = { SecondaryButton(onClick = { joining = false }) { ButtonLabel("Cancel") } },
         )
     }
 }
@@ -293,17 +272,17 @@ internal fun formatClock(ms: Long): String {
 @Composable
 private fun GameButtons(st: OnlineUiState, c: OnlineController) {
     var confirmResign by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().heightIn(min = GameBarH).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         when {
             st.drawOfferedToMe -> {
-                Button(onClick = c::acceptDraw, modifier = Modifier.weight(1f)) { Text("Accept draw") }
-                OutlinedButton(onClick = c::declineDraw, modifier = Modifier.weight(1f)) { Text("Decline") }
+                GradientButton(onClick = c::acceptDraw, modifier = Modifier.weight(1f)) { ButtonLabel("Accept draw") }
+                SecondaryButton(onClick = c::declineDraw, modifier = Modifier.weight(1f)) { ButtonLabel("Decline") }
             }
-            st.canAbort -> OutlinedButton(onClick = c::abort, modifier = Modifier.weight(1f)) { Text("Abort") }
+            st.canAbort -> DestructiveButton(onClick = c::abort, modifier = Modifier.weight(1f)) { ButtonLabel("Abort") }
             else -> {
-                OutlinedButton(onClick = { confirmResign = true }, modifier = Modifier.weight(1f)) { Text("Resign") }
-                OutlinedButton(onClick = c::offerDraw, enabled = !st.drawOfferedByMe, modifier = Modifier.weight(1f)) {
-                    Text(if (st.drawOfferedByMe) "Draw offered" else "Offer draw")
+                DestructiveButton(onClick = { confirmResign = true }, modifier = Modifier.weight(1f)) { ButtonLabel("Resign") }
+                SecondaryButton(onClick = c::offerDraw, enabled = !st.drawOfferedByMe, modifier = Modifier.weight(1f)) {
+                    ButtonLabel(if (st.drawOfferedByMe) "Draw offered" else "Offer draw")
                 }
             }
         }
@@ -311,18 +290,18 @@ private fun GameButtons(st: OnlineUiState, c: OnlineController) {
     if (confirmResign) AlertDialog(
         onDismissRequest = { confirmResign = false },
         title = { Text("Resign this game?") },
-        confirmButton = { Button(onClick = { confirmResign = false; c.resign() }) { Text("Resign") } },
-        dismissButton = { TextButton(onClick = { confirmResign = false }) { Text("Cancel") } },
+        confirmButton = { DestructiveButton(onClick = { confirmResign = false; c.resign() }) { ButtonLabel("Resign") } },
+        dismissButton = { SecondaryButton(onClick = { confirmResign = false }) { ButtonLabel("Cancel") } },
     )
 }
 
 @Composable
 private fun FinishedButtons(st: OnlineUiState, c: OnlineController) {
-    Row(Modifier.fillMaxWidth().heightIn(min = GameBarH).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        val pad = PaddingValues(horizontal = 6.dp)
-        Button(onClick = c::review, enabled = st.timeline.nodes.isNotEmpty(), contentPadding = pad, modifier = Modifier.weight(1.2f)) { Text("Engine Review", maxLines = 1, softWrap = false) }
-        OutlinedButton(onClick = { c.leaveGame(); c.findMatch() }, contentPadding = pad, modifier = Modifier.weight(1f)) { Text("New match", maxLines = 1, softWrap = false) }
-        TextButton(onClick = c::leaveGame, contentPadding = pad) { Text("Lobby", maxLines = 1) }
+    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val pad = TightButtonPadding
+        GradientButton(onClick = c::review, enabled = st.timeline.nodes.isNotEmpty(), contentPadding = pad, modifier = Modifier.weight(1.2f)) { ButtonLabel("Engine Review") }
+        SecondaryButton(onClick = { c.leaveGame(); c.findMatch() }, contentPadding = pad, modifier = Modifier.weight(1f)) { ButtonLabel("New match") }
+        SecondaryButton(onClick = c::leaveGame, contentPadding = pad) { ButtonLabel("Lobby") }
     }
 }
 
@@ -345,7 +324,7 @@ private fun GameStatusRow(st: OnlineUiState) {
         st.myTurn -> "Your move"
         else -> "Opponent is thinking…"
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = BottomH).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = if (g.finished) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(g.termination?.takeIf { g.finished }?.let { "  · $it" } ?: "", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         st.ratingChange?.takeIf { g.finished }?.let { d ->

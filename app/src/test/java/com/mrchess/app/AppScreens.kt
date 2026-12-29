@@ -46,6 +46,13 @@ class AppScreens(private val rule: ComposeTestRule, private val fontScale: Float
     fun go(s: Screen) { vm.go(s); settle() }
 
     fun boundsOf(text: String): Rect = rule.onAllNodes(hasText(text)).onFirst().fetchSemanticsNode().boundsInRoot
+    /** Where [text] is laid out, even when it is scrolled out of view. */
+    fun boundsOfUnclipped(text: String): Rect = rule.onAllNodes(hasText(text)).onFirst().fetchSemanticsNode().let { Rect(it.positionInRoot, androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())) }
+    /** The switch or radio button of the row [text]. */
+    fun isOn(text: String): Boolean = rule.onAllNodes(hasText(text)).fetchSemanticsNodes().any { n ->
+        n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState) == androidx.compose.ui.state.ToggleableState.On ||
+            n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true
+    }
     fun board(): Rect = rule.onAllNodes(hasTestTag("chessboard")).onFirst().fetchSemanticsNode().boundsInRoot
     fun has(text: String) = rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
     fun click(text: String) = perform(hasText(text))
@@ -56,10 +63,16 @@ class AppScreens(private val rule: ComposeTestRule, private val fontScale: Float
         settle()
     }
 
-    fun shot(name: String) {
+    /** Every text on screen, for "this never appears" checks. */
+    fun texts(): List<String> = rule.onAllNodes(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Text), useUnmergedTree = true)
+        .fetchSemanticsNodes().flatMap { n -> n.config[androidx.compose.ui.semantics.SemanticsProperties.Text].map { it.text } }
+
+    /** The open bottom sheet or dialog. */
+    fun shotDialog(name: String) = shot(name, org.robolectric.shadows.ShadowDialog.getLatestDialog()!!.window!!.decorView)
+
+    fun shot(name: String, v: View = activity.window.decorView) {
         val dir = System.getenv("SCREENSHOT_DIR") ?: return
         rule.waitForIdle()
-        val v = activity.window.decorView as View
         val img = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         rule.runOnUiThread { v.draw(Canvas(img)) }
         val w = (v.width / density).toInt(); val h = (v.height / density).toInt()

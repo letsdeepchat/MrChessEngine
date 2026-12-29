@@ -1,5 +1,9 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.GradientButton
+import com.mrchess.app.ui.theme.SecondaryButton
+import com.mrchess.app.ui.theme.DestructiveButton
+import com.mrchess.app.ui.theme.ButtonLabel
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,7 +18,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,12 +36,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assessment
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.RestartAlt
@@ -50,29 +51,21 @@ import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.LastPage
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -96,11 +89,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -133,51 +124,6 @@ internal val CardBg = MrTokens.BgElevated.copy(alpha = 0.97f)
 internal val CardBorder = MrTokens.BorderSubtle
 internal val CardText = MrTokens.TextPrimary
 internal val CardMuted = MrTokens.TextSecondary
-
-internal val HeaderH = 48.dp
-internal val StripH = 36.dp
-private val ActionH = 48.dp
-internal val ModeH = 44.dp
-internal val GameBarH = 48.dp
-/** Fixed height of each status row above the board (turn bar, accuracy + points, move timer); it grows with the font, the same in every mode. */
-internal val StatusRowH: androidx.compose.ui.unit.Dp @Composable get() = 24.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-/** Gap between the status rows. */
-internal val StatusGap = 3.dp
-
-/** ⋮ menu entries (customisation only: themes, sounds, voice). */
-@Immutable
-data class HeaderAction(
-    val label: String,
-    /** Non-null: an On/Off setting drawn with a switch; tapping it toggles without closing the menu. */
-    val checked: Boolean? = null,
-    /** Non-null: one choice of a group (e.g. board orientation), the chosen one ticked and bold. */
-    val selected: Boolean? = null,
-    /** A non-clickable group caption (e.g. "Board orientation"). */
-    val caption: Boolean = false,
-    val onClick: () -> Unit = {},
-)
-
-/** One ⋮ menu row: a plain action closes the menu, a toggle shows its switch and keeps it open. */
-@Composable
-fun HeaderMenuItem(a: HeaderAction, close: () -> Unit) {
-    val checked = a.checked
-    val selected = a.selected
-    if (a.caption) DropdownMenuItem(
-        text = { Text(a.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) },
-        onClick = {}, enabled = false,
-    )
-    else if (selected != null) DropdownMenuItem(
-        text = { Text(a.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
-        leadingIcon = { Box(Modifier.size(24.dp)) { if (selected) Icon(Icons.Filled.Check, null) } },
-        onClick = { close(); a.onClick() },
-    )
-    else if (checked == null) DropdownMenuItem(text = { Text(a.label) }, onClick = { close(); a.onClick() })
-    else DropdownMenuItem(
-        text = { Text(a.label) },
-        trailingIcon = { Switch(checked = checked, onCheckedChange = { a.onClick() }, modifier = Modifier.scale(0.8f)) },
-        onClick = a.onClick,
-    )
-}
 
 /** A one-tap icon + label button in the bar under the board. */
 @Immutable
@@ -235,9 +181,8 @@ data class WorkspaceHooks(
 )
 
 /**
- * The one board screen used by Play, Two Player, Import and Review. The vertical layout is
- * rigid: header, move strip, a flexible slack zone, the board, then two fixed bars. Pop-ups float
- * in an overlay layer, so the board never moves or resizes.
+ * The board screen of Play Bot, Two Player, Import and Learn practice, in the shared [BoardScaffold]:
+ * pop-ups float in an overlay layer, so the board never moves or resizes.
  */
 @Composable
 fun UnifiedChessWorkspace(
@@ -245,7 +190,7 @@ fun UnifiedChessWorkspace(
     c: WorkspaceController,
     narrator: ChessVoiceNarrator,
     speaking: Boolean,
-    menu: List<HeaderAction>,
+    menu: List<MenuGroup>,
     hooks: WorkspaceHooks = WorkspaceHooks(),
 ) {
     var showNewGame by remember { mutableStateOf(false) }
@@ -292,17 +237,14 @@ fun UnifiedChessWorkspace(
         )
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Narrow phones (or large font scales) get the short "Best move" label.
-        val compact = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.15f
         val hint = st.currentHint
-        BoardScreenLayout(Modifier.fillMaxSize()) {
-            Header(st, c, menu)
-            MoveStrip(st, c, hooks.showAccuracy)
-            // The strict stack above the board: mode switcher, turn bar, accuracy + points, move
-            // timer. Every row has its own reserved height, so nothing overlaps or jumps.
-            Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(StatusGap)) {
-                hooks.topSlot?.let { slot -> Box(Modifier.fillMaxWidth()) { slot() } }
-                Row(Modifier.fillMaxWidth().height(StatusRowH), verticalAlignment = Alignment.CenterVertically) {
+        BoardScaffold(
+            header = { Header(st, c, menu) },
+            above = {
+                hooks.topSlot?.let { slot -> Box(Modifier.fillMaxWidth().height(TabsH)) { slot() } }
+                MoveStrip(st, c, hooks.showAccuracy)
+                Spacer(Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().height(StatusRowH).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (st.mode == SessionMode.TWO_PLAYER) {
                         TwoPlayerTurnBadge(st, Modifier.weight(2f, fill = false))
                         Spacer(Modifier.width(6.dp))
@@ -315,13 +257,20 @@ fun UnifiedChessWorkspace(
                         onClick = c::showCard, shape = RoundedCornerShape(50), color = CardBg, border = BorderStroke(1.dp, CardBorder),
                     ) { Text("Show coach", color = CardText, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp), style = MaterialTheme.typography.labelMedium) }
                 }
-                LiveScore(st, hooks.showAccuracy, Modifier.fillMaxWidth().height(StatusRowH))
-                if (hooks.timerRow) Box(Modifier.fillMaxWidth().height(StatusRowH), contentAlignment = Alignment.Center) { ThinkTimer(st, c, Modifier) }
-            }
-            // Slack zone, bottom: the eval bar, right on top of the board.
-            ThrottledEvalBar(c, st.flipped, Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 4.dp).height(5.dp))
+                Row(Modifier.fillMaxWidth().height(StatusRowH).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (hooks.showAccuracy) LiveAccuracy(st, Modifier)
+                    if (hooks.timerRow) Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { ThinkTimer(st, c, Modifier) }
+                }
+            },
+            meter = { ThrottledEvalBar(c, st.flipped, Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 4.dp).height(5.dp)) },
+            below = {
+                ActionBar(st, c)
+                GameActionBar(actions)
+                if (hooks.predictions && st.canPredict && (st.selected != null || st.prediction != null)) PredictionBar(st, c)
+                else ModeBar(st, c)
+            },
+        ) {
             val badgeNode = st.timeline.currentNode
-            val badges = if (hooks.showAccuracy) boardBadges(st.timeline) else emptyList()
             val inspectNode = if (st.inspecting) st.timeline.nodes[st.insightIndex!!] else null
             ChessBoard(
                 position = st.position,
@@ -336,21 +285,17 @@ fun UnifiedChessWorkspace(
                 arrow = inspectNode?.annotation?.bestMoveUci?.let { runCatching { Move.fromUci(it) }.getOrNull() }
                     ?: st.currentHint?.takeIf { st.cardOpen || st.liveCoach }?.move,
                 altArrow = inspectNode?.move,
-                badges = badges,
+                badges = if (hooks.showAccuracy) boardBadges(st.timeline) else emptyList(),
                 onTap = c::onSquareTap,
                 whiteRotation = st.whitePieceRotation,
                 blackRotation = st.blackPieceRotation,
             )
-            ActionBar(st, c, compact)
-            GameActionBar(actions)
-            if (hooks.predictions && st.canPredict && (st.selected != null || st.prediction != null)) PredictionBar(st, c)
-            else ModeBar(st, c)
         }
 
         // ---- overlay layer (never affects layout) ----
         if (st.cardOpen) {
             val maxCard = maxOf(maxHeight * 0.42f, 220.dp)
-            Box(Modifier.fillMaxWidth().padding(top = HeaderH + StripH + 6.dp, start = 10.dp, end = 10.dp)) {
+            Box(Modifier.fillMaxWidth().padding(top = HeaderH + 4.dp, start = 10.dp, end = 10.dp)) {
                 CoachCard(st, c, narrator, speaking, Modifier.heightIn(max = maxCard))
             }
         }
@@ -368,8 +313,8 @@ fun UnifiedChessWorkspace(
     if (confirmResign) AlertDialog(
         onDismissRequest = { confirmResign = false },
         title = { Text(if (st.mode == SessionMode.PLAY_AI) "Resign this game?" else "${st.position.sideToMove.label} resigns?") },
-        confirmButton = { Button(onClick = { confirmResign = false; c.resign() }) { Text("Resign") } },
-        dismissButton = { TextButton(onClick = { confirmResign = false }) { Text("Cancel") } },
+        confirmButton = { DestructiveButton(onClick = { confirmResign = false; c.resign() }) { ButtonLabel("Resign") } },
+        dismissButton = { SecondaryButton(onClick = { confirmResign = false }) { ButtonLabel("Cancel") } },
     )
     if (showNewGame) {
         val d = hooks.botDefaults
@@ -388,7 +333,7 @@ fun UnifiedChessWorkspace(
         onDismiss = { showNewGame2p = false },
     ) { choice -> showNewGame2p = false; c.newTwoPlayerGame(choice.resolve()) }
     st.pendingPromotion?.let { PromotionDialog(st.position.sideToMove, c::choosePromotion) }
-    st.error?.let { err -> AlertDialog(onDismissRequest = c::clearError, confirmButton = { TextButton(onClick = c::clearError) { Text("OK") } }, text = { Text(err) }) }
+    st.error?.let { err -> AlertDialog(onDismissRequest = c::clearError, confirmButton = { GradientButton(onClick = c::clearError) { ButtonLabel("OK") } }, text = { Text(err) }) }
 }
 
 /**
@@ -477,21 +422,15 @@ internal fun boardBadges(t: com.mrchess.core.rules.GameTimeline): List<Pair<Int,
 }
 
 /**
- * Live White / Black accuracy ("W 85.2%", with the Show Move Accuracy setting) and cumulative
- * move points including prediction bonuses ("+14 pts"), from the moves classified so far. The bot's chip carries a fixed-size thinking slot, so the indicator appears
- * beside the bot's side without moving anything.
+ * Live White / Black accuracy ("W 85.2%"), from the moves classified so far. The bot's chip carries a
+ * fixed-size thinking slot, so the indicator appears beside the bot's side without moving anything.
  */
 @Composable
-private fun LiveScore(st: WorkspaceState, showAccuracy: Boolean, modifier: Modifier) {
+internal fun LiveAccuracy(st: WorkspaceState, modifier: Modifier) {
     val sum = st.summary
-    val w = sum.accuracy(Side.WHITE)
-    val b = sum.accuracy(Side.BLACK)
-    // Both chips stay on screen for the whole game ("–" until a side's first move is classified),
-    // so neither side's numbers ever blink out while the next move is being analysed.
-    if (w == null && b == null && st.timeline.nodes.isEmpty() && st.mode != SessionMode.PLAY_AI && st.mode != SessionMode.TWO_PLAYER) return
     val botSide = if (st.mode == SessionMode.PLAY_AI && !st.analysisMode) st.userSide.opposite else null
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-        for ((side, acc) in listOf(Side.WHITE to w, Side.BLACK to b)) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (side in Side.entries) {
             val white = side == Side.WHITE
             Surface(
                 color = if (white) MrTokens.WhiteChip else MrTokens.BlackChip,
@@ -501,31 +440,17 @@ private fun LiveScore(st: WorkspaceState, showAccuracy: Boolean, modifier: Modif
             ) {
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (white) "W" else "B", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    if (showAccuracy) Text(
-                        " " + (acc?.let { "%.1f%%".format(it) } ?: "–"),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TNUM), fontWeight = FontWeight.Bold,
-                        modifier = Modifier.widthIn(min = 44.dp), maxLines = 1, softWrap = false,
-                    )
-                    val p = st.timeline.points[side]
-                    val scored = p.byQuality.isNotEmpty()
+                    // "–" until a side's first move is classified, so neither chip ever blinks out.
                     Text(
-                        (if (showAccuracy) "· " else " ") + (if (scored) MovePoints.signed(p.total) else "–") + " pts",
+                        " " + (sum.accuracy(side)?.let { "%.1f%%".format(it) } ?: "–"),
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TNUM), fontWeight = FontWeight.Bold,
-                        color = when {
-                            !scored || p.total == 0 -> Color.Unspecified
-                            p.total > 0 -> if (white) MrTokens.PointsUpOnLight else MrTokens.SemanticEmerald
-                            else -> if (white) MrTokens.PointsDownOnLight else MrTokens.SemanticCrimson
-                        },
-                        modifier = Modifier.widthIn(min = 48.dp), maxLines = 1, softWrap = false,
+                        modifier = Modifier.widthIn(min = 40.dp), maxLines = 1, softWrap = false,
                     )
-                    if (side == botSide) {
-                        Spacer(Modifier.width(4.dp))
-                        Box(Modifier.size(12.dp).alpha(if (st.engineThinking) 1f else 0f), contentAlignment = Alignment.Center) {
-                            if (st.engineThinking) CircularProgressIndicator(
-                                Modifier.size(11.dp), strokeWidth = 1.5.dp,
-                                color = if (white) MrTokens.WhiteChipText else MrTokens.AccentPrimary,
-                            )
-                        }
+                    if (side == botSide) Box(Modifier.size(12.dp).alpha(if (st.engineThinking) 1f else 0f), contentAlignment = Alignment.Center) {
+                        if (st.engineThinking) CircularProgressIndicator(
+                            Modifier.size(11.dp), strokeWidth = 1.5.dp,
+                            color = if (white) MrTokens.WhiteChipText else MrTokens.AccentPrimary,
+                        )
                     }
                 }
             }
@@ -535,18 +460,15 @@ private fun LiveScore(st: WorkspaceState, showAccuracy: Boolean, modifier: Modif
 
 /**
  * Pre-move prediction bar, in place of the mode bar while a player is choosing a move: tap the
- * quality you expect this move to get. An exact match with the engine's verdict earns bonus points.
+ * quality you expect this move to get. The move strip then shows whether the engine agreed.
  */
 @Composable
 private fun PredictionBar(st: WorkspaceState, c: WorkspaceController) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = ModeH).padding(horizontal = 8.dp),
+        Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Predict", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            Text("+${MovePoints.PREDICTION_BONUS} bonus", fontSize = 9.sp, lineHeight = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        }
+        Text("Predict", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         for (q in MovePoints.PREDICTABLE) {
             val on = st.prediction == q
             Surface(
@@ -576,7 +498,7 @@ private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Mod
     val clock by c.think.collectAsState()
     val k = clock ?: return
     if (k.book) {
-        Text("Opening phase · timer starts at move ${com.mrchess.core.learn.ThinkTime.BOOK_MOVES + 1}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+        Text("Timer from move ${com.mrchess.core.learn.ThinkTime.BOOK_MOVES + 1}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
         return
     }
     val nudged by c.lockNudge.collectAsState()
@@ -612,33 +534,31 @@ private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Mod
 
 // ---------------------------------------------------------------------------- header & strip
 
-/** The game board's top bar: [ShellHeader] with Game Summary and (Two Player) the board orientation at the top of ⋮. */
+/** The game board's top bar: [ShellHeader] with Game Summary at the top of ⋮. */
 @Composable
-private fun Header(st: WorkspaceState, c: WorkspaceController, menu: List<HeaderAction>) {
+private fun Header(st: WorkspaceState, c: WorkspaceController, menu: List<MenuGroup>) {
     val opening by c.opening.collectAsState()
-    val sum = st.summary
-    val errors = Side.entries.sumOf { s -> listOf(MoveQuality.MISTAKE, MoveQuality.BLUNDER).sumOf { sum.count(s, it) } }
-    val items = buildList {
-        add(HeaderAction(if (errors > 0) "Game Summary · $errors mistakes" else "Game Summary", onClick = c::openSummary))
-        if (st.mode == SessionMode.TWO_PLAYER) {
-            add(HeaderAction("Board orientation", caption = true))
-            TwoPlayerView.entries.forEach { v -> add(HeaderAction(v.label, selected = v == st.twoPlayerView) { c.setTwoPlayerView(v) }) }
-        }
-    }
-    ShellHeader(opening, st.timeline.currentPly == 0 && com.mrchess.core.review.OpeningBook.isStart(st.position), st.title, items, menu)
+    ShellHeader(
+        opening, st.timeline.currentPly == 0 && com.mrchess.core.review.OpeningBook.isStart(st.position), st.title,
+        menu.withMatchRows(listOf(summaryRow(st, c::openSummary))),
+    )
+}
+
+internal fun summaryRow(st: WorkspaceState, onClick: () -> Unit): MenuRow {
+    val errors = Side.entries.sumOf { s -> listOf(MoveQuality.MISTAKE, MoveQuality.BLUNDER).sumOf { st.summary.count(s, it) } }
+    return MenuRow("Game Summary", if (errors > 0) "Accuracy and $errors mistakes so far" else "Accuracy, opening and move quality", Icons.Filled.Assessment, onClick = onClick)
 }
 
 /**
  * The one top app bar of every board screen (Play Bot, Two Player, Play Online, Import, Review):
  * the ECO code and full opening name of the line on the board, wrapping to a second line, above
- * the session title, then ⋮. [own] entries come first in ⋮, then the app-wide [menu].
+ * the session title, then ⋮.
  */
 @Composable
 internal fun ShellHeader(
     opening: com.mrchess.core.review.OpeningBook.Opening?, atStart: Boolean, title: String,
-    own: List<HeaderAction>, menu: List<HeaderAction>, onBack: (() -> Unit)? = null,
+    menu: List<MenuGroup>, onBack: (() -> Unit)? = null,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().heightIn(min = HeaderH).padding(start = if (onBack == null) 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         Column(Modifier.weight(1f)) {
@@ -668,16 +588,7 @@ internal fun ShellHeader(
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        val items = own + menu
-        Box {
-            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More") }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                items.forEachIndexed { i, a ->
-                    if (i > 0 && (a.caption || (i == own.size && menu.isNotEmpty()))) HorizontalDivider()
-                    HeaderMenuItem(a) { menuOpen = false }
-                }
-            }
-        }
+        OverflowMenu(menu)
     }
 }
 
@@ -706,7 +617,7 @@ internal fun MoveStrip(t: com.mrchess.core.rules.GameTimeline, showAccuracy: Boo
 }
 
 /**
- * One move in the strip, White's or Black's: "2. Nf3 ★ 97". Every class has its badge (Book,
+ * One move in the strip, White's or Black's: "2. Nf3 ★". Every class has its badge (Book,
  * Good and Forced included); the badge slot is reserved while the move is still being
  * classified, so pills don't change width when the badge arrives.
  */
@@ -733,11 +644,11 @@ private fun MovePill(
     ) {
         Row(Modifier.padding(start = 8.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TNUM), fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
-            // Prediction result: 🎯 +bonus on a match, ✗ on a miss, the pending tag while classifying.
+            // Prediction result: 🎯 on a match, ✗ on a miss, the pending tag while classifying.
             if (prediction != null) Text(
                 when {
                     a == null -> " ${prediction.symbol}?"
-                    a.quality == prediction -> " 🎯+${MovePoints.PREDICTION_BONUS}"
+                    a.quality == prediction -> " 🎯"
                     else -> " ✗"
                 },
                 style = MaterialTheme.typography.labelSmall,
@@ -749,61 +660,6 @@ private fun MovePill(
                 if (a != null) QualityDot(a.quality, 18.dp)
                 else Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50)))
             }
-            if (a != null && a.quality != MoveQuality.BOOK && a.quality != MoveQuality.FORCED) {
-                Text(
-                    " ${a.accuracy.roundToInt()}", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------- layout
-
-/** Smallest board before the slack zone may be squeezed (tiny windows, split screen). */
-private val MinBoard = 160.dp
-
-/**
- * The board screen's column: header, move strip, slack-zone top, slack-zone bottom, board, then
- * the three control bars. Every bar is measured at its real height first (so a 1.3× font scale
- * makes a bar taller instead of clipping it), the slack zone gets the room its content needs, and
- * the board takes what is left, up to the full width. On short screens the board shrinks and is
- * centred, so every button below it stays on screen; nothing is ever pushed off the bottom.
- */
-@Composable
-internal fun BoardScreenLayout(modifier: Modifier, content: @Composable () -> Unit) {
-    Layout(content, modifier) { ms, cons ->
-        check(ms.size == 8) { "BoardScreenLayout expects 8 children" }
-        val w = cons.maxWidth
-        val h = if (cons.hasBoundedHeight) cons.maxHeight else w * 2
-        val loose = Constraints(minWidth = w, maxWidth = w)
-        val header = ms[0].measure(loose)
-        val strip = ms[1].measure(loose)
-        val top = ms[2].measure(loose)
-        val bottom = ms[3].measure(loose)
-        val bars = listOf(ms[5].measure(loose), ms[6].measure(loose), ms[7].measure(loose))
-        val fixed = header.height + strip.height + bars.sumOf { it.height }
-        val room = (h - fixed).coerceAtLeast(0)
-        val needed = top.height + bottom.height
-        val boardPx = minOf(w, maxOf(room - needed, MinBoard.roundToPx()), room)
-        val board = ms[4].measure(Constraints.fixed(boardPx, boardPx))
-        layout(w, h) {
-            // Bottom-up: the bars always sit on the bottom edge, the board right above them and the
-            // status row above the board. Only in a window too short for even a [MinBoard] board
-            // does the top stack (tabs, chips, timer) get partly covered; buttons never do.
-            header.place(0, 0)
-            strip.place(0, header.height)
-            // Spare height (tall phones) is split evenly above and below the top stack, so it sits
-            // in the middle of the free space instead of leaving one big gap over the board.
-            val spare = (room - boardPx - needed).coerceAtLeast(0)
-            top.place(0, header.height + strip.height + spare / 2)
-            val barsY = h - bars.sumOf { it.height }
-            val boardY = barsY - boardPx
-            bottom.place(0, boardY - bottom.height)
-            board.place((w - boardPx) / 2, boardY)
-            var y = barsY
-            for (b in bars) { b.place(0, y); y += b.height }
         }
     }
 }
@@ -811,7 +667,7 @@ internal fun BoardScreenLayout(modifier: Modifier, content: @Composable () -> Un
 // ---------------------------------------------------------------------------- bars
 
 @Composable
-private fun ActionBar(st: WorkspaceState, c: WorkspaceController, @Suppress("UNUSED_PARAMETER") compact: Boolean) {
+private fun ActionBar(st: WorkspaceState, c: WorkspaceController) {
     val t = st.timeline
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     // The hint button gets what the five 48 dp arrows leave and picks the longest label that
@@ -823,13 +679,13 @@ private fun ActionBar(st: WorkspaceState, c: WorkspaceController, @Suppress("UNU
         room >= 64.dp * fs -> "Best move"
         else -> "Hint"
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = ActionH).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Button(
+    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        GradientButton(
             onClick = c::requestHint, enabled = !st.gameOver, contentPadding = PaddingValues(horizontal = 10.dp),
-            modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+            modifier = Modifier.weight(1f),
         ) {
             Icon(Icons.Filled.Lightbulb, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-            Text(label, maxLines = 1, softWrap = false, fontSize = 13.sp)
+            Text(tr(label), maxLines = 1, softWrap = false, fontSize = 13.sp)
         }
         NavButton(Icons.Filled.FirstPage, "Start", t.canBack, c::toStart)
         NavButton(Icons.Filled.ChevronLeft, "Back", t.canBack, c::back)
@@ -843,7 +699,7 @@ private fun ActionBar(st: WorkspaceState, c: WorkspaceController, @Suppress("UNU
 @Composable
 private fun GameActionBar(actions: List<BarAction>) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = GameBarH).padding(horizontal = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         actions.forEach { a ->
@@ -855,7 +711,7 @@ private fun GameActionBar(actions: List<BarAction>) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Icon(a.icon, null, Modifier.size(22.dp))
-                Text(a.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr(a.label), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -870,14 +726,14 @@ internal fun NavButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 
 @Composable
 private fun ModeBar(st: WorkspaceState, c: WorkspaceController) {
-    Row(Modifier.fillMaxWidth().heightIn(min = ModeH).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         when (st.mode) {
             SessionMode.PLAY_AI -> FilterChip(selected = st.analysisMode, onClick = c::toggleAnalysisMode, label = { Text("Analysis mode") })
             SessionMode.TWO_PLAYER -> Text(st.twoPlayerView.short, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             else -> Text("Analysis board", style = MaterialTheme.typography.labelLarge)
         }
         Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
-        Text("Live coach", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(tr("Live coach"), style = MaterialTheme.typography.labelLarge, maxLines = 1)
         Spacer(Modifier.width(8.dp))
         Switch(checked = st.liveCoach, onCheckedChange = { c.toggleLiveCoach() })
     }
@@ -945,7 +801,7 @@ private fun CoachCard(st: WorkspaceState, c: WorkspaceController, narrator: Ches
                     node != null -> InsightBody(node.annotation, node.san)
                     hint != null -> HintBody(hint, st.position, onPlay = { c.playUci(it.uci) }, canPlay = st.canMovePieces)
                     st.hintLoading -> Text("The engine is analysing at full strength…", color = CardMuted)
-                    else -> Text("Tap “Best move + why” for the engine’s move and the reasons behind it.", color = CardMuted)
+                    else -> Text("Tap “Best move” for the engine’s move and the reasons behind it.", color = CardMuted)
                 }
             }
         }
@@ -971,7 +827,7 @@ internal fun HintBody(e: Explanation, pos: Position, onPlay: (Move) -> Unit, can
             style = MaterialTheme.typography.bodySmall, color = CardMuted,
         )
     }
-    if (canPlay) TextButton(onClick = { onPlay(e.move) }, contentPadding = PaddingValues(0.dp)) { Text("Play ${e.san}", color = MrTokens.AccentPrimary, fontWeight = FontWeight.Bold) }
+    if (canPlay) SecondaryButton(onClick = { onPlay(e.move) }) { ButtonLabel("Play ${e.san}") }
 }
 
 @Composable
@@ -1049,33 +905,10 @@ internal fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: 
                     }
                 }
 
-                // ---- total points, White vs Black
-                val pts = st.timeline.points
-                SectionTitle("Total points")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (side in Side.entries) {
-                        val p = pts[side]
-                        val lead = p.total > pts[side.opposite].total
-                        Surface(
-                            color = if (side == Side.WHITE) MrTokens.WhiteChip else MrTokens.BlackChip,
-                            contentColor = if (side == Side.WHITE) MrTokens.WhiteChipText else MrTokens.BlackChipText,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(if (lead) 2.dp else 1.dp, if (lead) MrTokens.SemanticEmerald else CardBorder),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                                Text(st.timeline.tags[side.label] ?: side.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${MovePoints.signed(p.total)} pts", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                Text("${MovePoints.signed(p.movePoints)} moves · +${p.bonus} bonus", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                }
-
                 // ---- move classifications (primary)
                 SectionTitle("Move classifications")
                 Row {
-                    Text("count (points)", Modifier.weight(1.4f), color = CardMuted, style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.weight(1.4f))
                     for (side in Side.entries) Text(st.timeline.tags[side.label] ?: side.label, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 for (q in MoveQuality.SUMMARY) {
@@ -1083,7 +916,6 @@ internal fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: 
                         Row(Modifier.weight(1.4f), verticalAlignment = Alignment.CenterVertically) {
                             QualityDot(q, 20.dp)
                             Text("  ${q.label}", fontWeight = FontWeight.SemiBold)
-                            Text(" ${MovePoints.signed(MovePoints.of(q))}", color = CardMuted, style = MaterialTheme.typography.labelSmall)
                         }
                         for (side in Side.entries) {
                             val n = sum.count(side, q)
@@ -1098,31 +930,22 @@ internal fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: 
                                     fontWeight = if (n > 0) FontWeight.Bold else FontWeight.Normal,
                                     style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = TNUM),
                                 )
-                                if (n > 0 && MovePoints.of(q) != 0) Text(" (${MovePoints.signed(n * MovePoints.of(q))})", color = CardMuted, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
                 }
                 Text("Tap a count to jump to that move.", style = MaterialTheme.typography.bodySmall, color = CardMuted)
 
-                // ---- points and predictions
-                HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
-                SectionTitle("Points & predictions", top = 0.dp)
-                val rows = listOf<Pair<String, (MovePoints.SideScore) -> String>>(
-                    "Move points" to { MovePoints.signed(it.movePoints) },
-                    "Predictions correct" to { if (it.guesses == 0) "–" else "${it.correct} / ${it.guesses}" },
-                    "Prediction accuracy" to { p -> p.predictionAccuracy?.let { "%.0f%%".format(it) } ?: "–" },
-                    "Bonus points" to { "+${it.bonus}" },
-                    "Total points" to { MovePoints.signed(it.total) },
-                )
-                for ((i, row) in rows.withIndex()) {
-                    val last = i == rows.lastIndex
-                    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(row.first, Modifier.weight(1.4f), color = if (last) CardText else CardMuted, fontWeight = if (last) FontWeight.Bold else FontWeight.Normal)
-                        for (side in Side.entries) Text(row.second(pts[side]), Modifier.weight(1f), fontWeight = if (last) FontWeight.Bold else FontWeight.SemiBold)
+                // ---- predictions, when some were made
+                val guesses = st.timeline.points
+                if (Side.entries.any { guesses[it].guesses > 0 }) {
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
+                    SectionTitle("Predictions", top = 0.dp)
+                    Row(Modifier.padding(vertical = 3.dp)) {
+                        Text("Correct", Modifier.weight(1.4f), color = CardMuted)
+                        for (side in Side.entries) Text(guesses[side].let { if (it.guesses == 0) "–" else "${it.correct} of ${it.guesses}" }, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                     }
                 }
-                Text("A correct prediction adds +${MovePoints.PREDICTION_BONUS} on top of the move's points.", style = MaterialTheme.typography.bodySmall, color = CardMuted)
 
                 // ---- game rating
                 HorizontalDivider(Modifier.padding(vertical = 10.dp), color = CardBorder)
@@ -1164,19 +987,15 @@ internal fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: 
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onShare, modifier = Modifier.weight(1f), border = BorderStroke(1.dp, CardBorder)) {
-                        Icon(Icons.Filled.Share, null, Modifier.size(16.dp), tint = CardText); Spacer(Modifier.width(6.dp)); Text("Share", color = CardText)
+                    SecondaryButton(onClick = onShare, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.Share, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); ButtonLabel("Share")
                     }
-                    OutlinedButton(onClick = onNewGame, modifier = Modifier.weight(1f), border = BorderStroke(1.dp, CardBorder)) {
-                        Icon(Icons.Filled.Add, null, Modifier.size(16.dp), tint = CardText); Spacer(Modifier.width(6.dp)); Text("New Game", color = CardText)
+                    SecondaryButton(onClick = onNewGame, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.Add, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); ButtonLabel("New Game")
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = onStartReview, modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MrTokens.AccentPrimary, contentColor = MrTokens.OnAccentDark),
-                ) { Text("Start Review", fontWeight = FontWeight.Bold) }
+                GradientButton(onStartReview, Modifier.fillMaxWidth()) { ButtonLabel("Start Review") }
             }
         }
     }
@@ -1264,8 +1083,6 @@ internal fun shareText(st: WorkspaceState): String {
         com.mrchess.core.review.OpeningTracker.ofGame(t)?.let { appendLine("Opening: ${it.eco} ${it.name}") }
         appendLine("Accuracy: $w ${sum.accuracyWhite?.let { "%.1f%%".format(it) } ?: "–"} · $b ${sum.accuracyBlack?.let { "%.1f%%".format(it) } ?: "–"}")
         appendLine("Game rating: $w ${sum.gameRating(Side.WHITE, ratingBase(t, Side.WHITE)) ?: "–"} · $b ${sum.gameRating(Side.BLACK, ratingBase(t, Side.BLACK)) ?: "–"}")
-        val pw = t.points.white; val pb = t.points.black
-        appendLine("Total points: $w ${MovePoints.signed(pw.total)} · $b ${MovePoints.signed(pb.total)} (prediction bonus +${pw.bonus} / +${pb.bonus})")
         for (q in MoveQuality.SUMMARY) {
             val nw = sum.count(Side.WHITE, q); val nb = sum.count(Side.BLACK, q)
             if (nw + nb > 0) appendLine("${q.symbol} ${q.label}: $nw / $nb")
@@ -1304,9 +1121,9 @@ fun NewGameDialog(initialElo: Int, initialColor: SideChoice, onDismiss: () -> Un
         },
         confirmButton = {
             val start = com.mrchess.app.ui.theme.rememberDebounced { onStart(color, elo, saveDefault) }
-            Button(onClick = start, shape = RoundedCornerShape(14.dp)) { Text("Start Match", fontWeight = FontWeight.Bold) }
+            GradientButton(onClick = start) { ButtonLabel("Start Match") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { SecondaryButton(onClick = onDismiss) { ButtonLabel("Cancel") } },
     )
 }
 
@@ -1341,9 +1158,9 @@ fun TwoPlayerNewGameDialog(current: SideChoice, onDismiss: () -> Unit, onStart: 
         },
         confirmButton = {
             val start = com.mrchess.app.ui.theme.rememberDebounced { onStart(color) }
-            Button(onClick = start, shape = RoundedCornerShape(14.dp)) { Text("Start Match", fontWeight = FontWeight.Bold) }
+            GradientButton(onClick = start) { ButtonLabel("Start Match") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { SecondaryButton(onClick = onDismiss) { ButtonLabel("Cancel") } },
     )
 }
 
@@ -1355,7 +1172,7 @@ fun PromotionDialog(side: Side, onChoose: (PieceType?) -> Unit) {
         text = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT).forEach { t ->
-                    OutlinedButton(onClick = { onChoose(t) }) {
+                    SecondaryButton(onClick = { onChoose(t) }, contentPadding = com.mrchess.app.ui.theme.TightButtonPadding, modifier = Modifier.weight(1f)) {
                         Text(Piece(t, side).glyph.toString() + "︎", style = MaterialTheme.typography.headlineMedium)
                     }
                 }

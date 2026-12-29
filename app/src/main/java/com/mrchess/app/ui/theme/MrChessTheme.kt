@@ -14,6 +14,9 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -37,7 +40,24 @@ import androidx.core.view.WindowCompat
  * Since 1.16 the app is dark violet again: violet-black canvas, violet cards (#1E1B2E, borders
  * #3D3654) and one soft violet accent (#A78BFA, text on it #17122B at about 7:1).
  */
+/**
+ * More → Settings → Theme Color. Only the accent, its tints and the button gradient change; the dark
+ * canvas, cards, board themes and move colours stay. White labels keep at least 4.5:1 (WCAG AA) on
+ * both ends of every [gradient].
+ */
+enum class ThemeColor(val id: String, val label: String, val accent: Color, val pressed: Color, val light: Color, val container: Color, val tonal: Color, val gradient: List<Color>) {
+    VIOLET("violet", "Violet", Color(0xFFA78BFA), Color(0xFF8F6FF0), Color(0xFFCDBEFF), Color(0xFF322A54), Color(0xFF3A3160), listOf(Color(0xFF7C3AED), Color(0xFF2563EB))),
+    OCEAN("ocean", "Ocean", Color(0xFF7DB4FF), Color(0xFF5A97EE), Color(0xFFBFDBFF), Color(0xFF1F3358), Color(0xFF263C66), listOf(Color(0xFF1D4ED8), Color(0xFF0E7490))),
+    EMERALD("emerald", "Emerald", Color(0xFF5FD6A8), Color(0xFF3FBB8C), Color(0xFFB5F2D9), Color(0xFF17402F), Color(0xFF1D4A38), listOf(Color(0xFF047857), Color(0xFF0E7490))),
+    ROSE("rose", "Rose", Color(0xFFF58BB8), Color(0xFFE06A9E), Color(0xFFFFC6DD), Color(0xFF4A2140), Color(0xFF55284A), listOf(Color(0xFFBE185D), Color(0xFF7C3AED)));
+
+    companion object { fun byId(id: String?) = entries.firstOrNull { it.id == id } ?: VIOLET }
+}
+
 object MrTokens {
+    /** The chosen accent; every token below that depends on it is read live, so a change repaints at once. */
+    var themeColor by mutableStateOf(ThemeColor.VIOLET)
+
     val BgCanvas = Color(0xFF13111F)
     val BgNavSurface = Color(0xFF181527)
     val BgSurface = Color(0xFF1E1B2E)
@@ -47,13 +67,13 @@ object MrTokens {
     val BorderSubtle = Color(0xFF3D3654)
 
     /** The single accent: primary buttons, active tab / nav pill, selected states, progress. */
-    val AccentPrimary = Color(0xFFA78BFA)
+    val AccentPrimary get() = themeColor.accent
     /** Hover / pressed shade of [AccentPrimary]. */
-    val AccentPrimaryPressed = Color(0xFF8F6FF0)
+    val AccentPrimaryPressed get() = themeColor.pressed
     /** Lighter tint for text and icons drawn *on dark surfaces* in the accent's hue (about 11:1 on the canvas). */
-    val AccentPrimaryLight = Color(0xFFCDBEFF)
+    val AccentPrimaryLight get() = themeColor.light
     /** Opaque equivalent of the accent at 16 % over the canvas (Material primaryContainer). */
-    val AccentPrimaryContainer = Color(0xFF322A54)
+    val AccentPrimaryContainer get() = themeColor.container
     val AccentCoral = Color(0xFFFF7A66)
     val AccentBerry = Color(0xFFF07AB0)
 
@@ -76,9 +96,6 @@ object MrTokens {
     val WhiteChipText = Color(0xFF221D35)
     val BlackChip = Color(0xFF332D4C)
     val BlackChipText = TextPrimary
-    /** Gained / lost points on the white chip (dark enough to read on it). */
-    val PointsUpOnLight = Color(0xFF1F7A3D)
-    val PointsDownOnLight = Color(0xFFB3261E)
 
     /** Piece glyphs: white with a dark outline, near black with a light outline. */
     val PieceWhiteFill = Color(0xFFFFFFFF)
@@ -90,7 +107,17 @@ object MrTokens {
     val EvalBlack = Color(0xFF2B2640)
 
     /** Category accents rotated over Learn / Puzzle cards. */
-    val CategoryAccents = listOf(AccentPrimary, AccentCoral, AccentBerry, SemanticEmerald)
+    val CategoryAccents get() = listOf(AccentPrimary, AccentCoral, AccentBerry, SemanticEmerald)
+
+    /** Two-colour fill of every main horizontal button (see [GradientButton]). */
+    val ButtonGradient get() = themeColor.gradient
+    /** Resign, delete, clear, sign out: crimson-rose into deep coral. */
+    val DestructiveGradient = listOf(Color(0xFFBE123C), Color(0xFFC2410C))
+    /** Disabled buttons: neutral slate, clearly not the enabled gradient. */
+    val DisabledFill = Color(0xFF2F2B40)
+    val DisabledText = Color(0xFF8D86A3)
+    /** Labels and icons on the gradients. */
+    val OnGradient = Color(0xFFFFFFFF)
 
     /** Card fill: subtle vertical violet gradient. */
     val CardGradient: Brush get() = Brush.verticalGradient(listOf(BgSurfaceGradientTop, BgSurfaceGradientBot))
@@ -111,7 +138,7 @@ val MrShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
-private val MrColorScheme = darkColorScheme(
+private fun mrColorScheme() = darkColorScheme(
     primary = MrTokens.AccentPrimary,
     onPrimary = MrTokens.OnAccentDark,
     primaryContainer = MrTokens.AccentPrimaryContainer,
@@ -120,7 +147,7 @@ private val MrColorScheme = darkColorScheme(
     secondary = MrTokens.AccentCoral,
     onSecondary = MrTokens.OnAccentDark,
     // Tonal buttons, selected filter chips and the selected Play tab use the violet tonal fill.
-    secondaryContainer = Color(0xFF3A3160),
+    secondaryContainer = MrTokens.themeColor.tonal,
     onSecondaryContainer = MrTokens.AccentPrimaryLight,
     tertiary = MrTokens.SemanticEmerald,
     onTertiary = MrTokens.OnAccentDark,
@@ -189,7 +216,7 @@ fun MrChessTheme(content: @Composable () -> Unit) {
             }
         }
     }
-    MaterialTheme(colorScheme = MrColorScheme, typography = MrTypography, shapes = MrShapes, content = content)
+    MaterialTheme(colorScheme = remember(MrTokens.themeColor) { mrColorScheme() }, typography = MrTypography, shapes = MrShapes, content = content)
 }
 
 /** Tactile press feedback without any displacement: scale to 0.97 and spring back. */

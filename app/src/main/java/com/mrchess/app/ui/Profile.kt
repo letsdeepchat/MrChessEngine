@@ -1,5 +1,8 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.GradientButton
+import com.mrchess.app.ui.theme.SecondaryButton
+import com.mrchess.app.ui.theme.ButtonLabel
 import com.mrchess.app.ui.theme.MrTokens
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -19,18 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -169,17 +168,17 @@ fun ProfileCard(
                 Stat("Accuracy", stats.averageAccuracy?.let { "%.1f%%".format(it) } ?: "–", Modifier.weight(1f))
             }
             onOpenProfile?.let { open ->
-                FilledTonalButton(onClick = open, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("View full profile, stats & friends", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                GradientButton(onClick = open, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { ButtonLabel("View full profile, stats & friends") }
             }
             Spacer(Modifier.height(8.dp))
             when {
                 !cloud.available -> Text("Saved on this phone. Cloud backup isn't set up in this build.", style = MaterialTheme.typography.bodySmall)
                 cloud.account == null -> {
                     Text("Sign in to back up games, puzzles and your username.", style = MaterialTheme.typography.bodySmall)
-                    FilledTonalButton(onClick = cloud.onSignIn, modifier = Modifier.padding(top = 4.dp)) { Text("Sign in / Sign up") }
+                    GradientButton(onClick = cloud.onSignIn, modifier = Modifier.padding(top = 4.dp)) { ButtonLabel("Sign in / Sign up") }
                 }
                 else -> Column {
-                    OutlinedButton(onClick = cloud.onSync) { Text("Sync now") }
+                    SecondaryButton(onClick = cloud.onSync) { ButtonLabel("Sync now") }
                     com.mrchess.app.ui.theme.SignOutButton(cloud.onSignOut, cloud.signingOut, Modifier.padding(top = 8.dp))
                 }
             }
@@ -212,8 +211,8 @@ private fun UsernameDialog(current: String, onDismiss: () -> Unit, onSave: (Stri
                 supportingText = { Text(error ?: "3–20 letters, digits or underscores. Shown to online opponents.") },
             )
         },
-        confirmButton = { Button(onClick = { error = onSave(text) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { GradientButton(onClick = { error = onSave(text) }) { ButtonLabel("Save") } },
+        dismissButton = { SecondaryButton(onClick = onDismiss) { ButtonLabel("Cancel") } },
     )
 }
 
@@ -288,7 +287,7 @@ fun ProfileDialog(content: @Composable () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         text = { content() },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { SecondaryButton(onClick = onDismiss) { ButtonLabel("Close") } },
     )
 }
 

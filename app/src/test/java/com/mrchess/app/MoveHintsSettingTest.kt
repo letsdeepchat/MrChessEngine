@@ -1,12 +1,15 @@
 package com.mrchess.app
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import com.mrchess.app.data.SettingsRepository
 import org.junit.Assert.assertFalse
@@ -36,7 +39,12 @@ class MoveHintsSettingTest {
         compose.onNodeWithText("Play as Guest").performClick()
         awaitText("Analysis mode")
         compose.onNodeWithContentDescription("More").performClick()
-        compose.onNodeWithText("Show Move Hints").assertIsDisplayed().performClick()
+        compose.waitForIdle() // the sheet slides in
+        compose.onNodeWithText("Show Move Hints").performScrollTo().assertIsDisplayed()
+        compose.waitForIdle()
+        // Robolectric drops touches on any Material bottom sheet (a bare one with one Button too), so click through semantics.
+        compose.onNodeWithText("Show Move Hints").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
         // A new repository reads the disk, like the next app start.
         assertFalse(SettingsRepository(context).showMoveHints.value)
     }

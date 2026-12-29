@@ -1,5 +1,10 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.GradientButton
+import com.mrchess.app.ui.theme.ButtonIconGap
+import androidx.compose.foundation.shape.CircleShape
+import com.mrchess.app.ui.theme.SecondaryButton
+import com.mrchess.app.ui.theme.ButtonLabel
 import com.mrchess.app.ui.theme.MrTokens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -26,16 +31,12 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +60,7 @@ import androidx.compose.ui.unit.sp
 
 private val WelcomeTop = MrTokens.BgCanvas
 private val WelcomeBottom = MrTokens.BgElevated
-private val Accent = MrTokens.AccentPrimary
+private val Accent get() = MrTokens.AccentPrimary
 private val Muted = MrTokens.TextSecondary
 
 /**
@@ -106,31 +107,21 @@ fun WelcomeScreen(
                 "Grandmaster puzzles with your Elo estimate",
             ).forEach { Text("•  $it", color = MrTokens.TextPrimary, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) }
             Spacer(Modifier.height(40.dp))
-            Button(
-                onClick = onGoogle, enabled = !busy && cloudAvailable,
-                colors = ButtonDefaults.buttonColors(containerColor = MrTokens.TextPrimary, contentColor = MrTokens.OnAccentDark),
-                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(52.dp),
-            ) {
-                GoogleG(20.dp); Spacer(Modifier.width(12.dp))
-                Text("Continue with Google", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            GradientButton(onGoogle, Modifier.fillMaxWidth(), enabled = !busy && cloudAvailable) {
+                Box(Modifier.size(28.dp).background(MrTokens.WhiteChip, CircleShape), contentAlignment = Alignment.Center) { GoogleG(18.dp) }
+                Spacer(Modifier.width(ButtonIconGap)); ButtonLabel("Continue with Google")
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = { showEmail = true }, enabled = !busy && cloudAvailable,
-                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(52.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MrTokens.AccentPrimary),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MrTokens.AccentPrimary.copy(alpha = 0.5f)),
-            ) {
-                Icon(Icons.Filled.Email, null); Spacer(Modifier.width(12.dp))
-                Text("Continue with Email", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            SecondaryButton({ showEmail = true }, Modifier.fillMaxWidth(), enabled = !busy && cloudAvailable) {
+                Icon(Icons.Filled.Email, null); Spacer(Modifier.width(ButtonIconGap)); ButtonLabel("Continue with Email")
             }
             Spacer(Modifier.height(8.dp))
             if (busy) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
                 CircularProgressIndicator(Modifier.size(18.dp), color = MrTokens.AccentPrimary, strokeWidth = 2.dp)
                 Text("  Signing in…", color = Muted)
             }
-            TextButton(onClick = onGuest, enabled = !busy) {
-                Text(if (dismissible) "Not now" else "Play as Guest", color = MrTokens.AccentPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            SecondaryButton(onGuest, Modifier.fillMaxWidth(), enabled = !busy) {
+                ButtonLabel(if (dismissible) "Not now" else "Play as Guest")
             }
             Text(
                 "Every feature works as a guest. Signing in only backs up your game history so you can review it on any phone.",
@@ -180,15 +171,13 @@ fun EmailAuthDialog(busy: Boolean, onDismiss: () -> Unit, onSubmit: (String, Str
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (!create) TextButton(onClick = { onReset(email) }, enabled = email.contains('@') && !busy) { Text("Forgot password?") }
+                if (!create) SecondaryButton(onClick = { onReset(email) }, enabled = email.contains('@') && !busy) { ButtonLabel("Forgot password?") }
             }
         },
         confirmButton = {
-            Button(onClick = { onSubmit(email, password, create) }, enabled = valid && !busy) {
-                if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text(if (create) "Create account" else "Sign in")
-            }
+            GradientButton({ onSubmit(email, password, create) }, enabled = valid && !busy, loading = busy) { ButtonLabel(if (create) "Create account" else "Sign in") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { SecondaryButton(onClick = onDismiss) { ButtonLabel("Cancel") } },
     )
 }
 

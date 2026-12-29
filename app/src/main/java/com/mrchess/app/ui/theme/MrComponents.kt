@@ -1,12 +1,10 @@
 package com.mrchess.app.ui.theme
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,22 +15,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -78,23 +70,6 @@ fun TonalPill(text: String, accent: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** Primary call to action: violet accent with dark text and a soft press scale. */
-@Composable
-fun AccentButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: (@Composable () -> Unit)? = null) {
-    val interaction = remember { MutableInteractionSource() }
-    Button(
-        onClick = onClick, enabled = enabled, interactionSource = interaction, shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MrTokens.AccentPrimary, contentColor = MrTokens.OnAccentDark,
-            disabledContainerColor = MrTokens.AccentPrimary.copy(alpha = 0.35f), disabledContentColor = MrTokens.OnAccentDark.copy(alpha = 0.6f),
-        ),
-        modifier = modifier.heightIn(min = 48.dp).pressScale(interaction),
-    ) {
-        if (icon != null) { icon(); Spacer(Modifier.width(8.dp)) }
-        Text(text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-    }
-}
-
 /** Ignores repeated taps within [windowMs] (Start Match, Sign Out, Skip, Refresh…). */
 @Composable
 fun rememberDebounced(windowMs: Long = 600, action: () -> Unit): () -> Unit {
@@ -105,50 +80,23 @@ fun rememberDebounced(windowMs: Long = 600, action: () -> Unit): () -> Unit {
     }
 }
 
-/**
- * The unmistakable Sign Out button: full width, Ruby Crimson outline on a 12 % crimson fill,
- * logout icon, 48 dp tall. Asks for confirmation in a themed dialog and shows a spinner (and
- * ignores taps) while signing out.
- */
+/** Full-width Sign Out: the destructive gradient, a confirmation, and a spinner while it runs. */
 @Composable
 fun SignOutButton(onSignOut: () -> Unit, busy: Boolean, modifier: Modifier = Modifier) {
     var confirm by remember { mutableStateOf(false) }
-    val interaction = remember { MutableInteractionSource() }
-    val crimson = MrTokens.SemanticCrimson
-    OutlinedButton(
-        onClick = { if (!busy) confirm = true },
-        enabled = !busy,
-        interactionSource = interaction,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, crimson.copy(alpha = 0.5f)),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = crimson.copy(alpha = 0.12f), contentColor = crimson,
-            disabledContainerColor = crimson.copy(alpha = 0.08f), disabledContentColor = crimson.copy(alpha = 0.6f),
-        ),
-        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).pressScale(interaction),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = crimson, strokeWidth = 2.dp)
-            else Icon(Icons.AutoMirrored.Filled.Logout, null, Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(if (busy) "Signing out…" else "Sign Out", fontWeight = FontWeight.Bold)
-        }
+    GradientButton({ confirm = true }, modifier.fillMaxWidth(), kind = ButtonKind.DESTRUCTIVE, loading = busy) {
+        if (!busy) { Icon(Icons.AutoMirrored.Filled.Logout, null, Modifier.size(20.dp)); Spacer(Modifier.width(ButtonIconGap)) }
+        ButtonLabel(if (busy) "Signing out…" else "Sign Out")
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         containerColor = MrTokens.BgElevated,
         titleContentColor = MrTokens.TextPrimary,
         textContentColor = MrTokens.TextSecondary,
-        icon = { Icon(Icons.AutoMirrored.Filled.Logout, null, tint = crimson) },
+        icon = { Icon(Icons.AutoMirrored.Filled.Logout, null, tint = MrTokens.SemanticCrimson) },
         title = { Text("Sign out?") },
         text = { Text("Your games stay on this phone. Sign in again any time to back them up and sync.") },
-        confirmButton = {
-            Button(
-                onClick = { confirm = false; onSignOut() },
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = crimson, contentColor = MrTokens.OnAccentDark),
-            ) { Text("Sign Out", fontWeight = FontWeight.Bold) }
-        },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel", color = MrTokens.TextSecondary) } },
+        confirmButton = { DestructiveButton({ confirm = false; onSignOut() }) { ButtonLabel("Sign Out") } },
+        dismissButton = { SecondaryButton({ confirm = false }) { ButtonLabel("Cancel") } },
     )
 }

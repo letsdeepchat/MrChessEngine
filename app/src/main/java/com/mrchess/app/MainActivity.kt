@@ -1,5 +1,7 @@
 package com.mrchess.app
 
+import com.mrchess.app.ui.theme.GradientButton
+import com.mrchess.app.ui.theme.ButtonLabel
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -14,21 +16,19 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -37,12 +37,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.NavigationBarItemDefaults
 import com.mrchess.app.ui.theme.MrChessTheme
 import com.mrchess.app.ui.theme.MrTokens
-import com.mrchess.core.review.MovePoints
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.QueryStats
@@ -53,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import android.view.WindowManager
@@ -69,9 +64,14 @@ import com.mrchess.app.ui.ProfileCard
 import com.mrchess.app.ui.ProfileActions
 import com.mrchess.app.ui.ProfileScreen
 import com.mrchess.app.ui.ShareIntent
-import com.mrchess.app.ui.HeaderAction
 import com.mrchess.app.ui.LocalBoardTheme
 import com.mrchess.app.ui.ImportScreen
+import com.mrchess.app.ui.InfoSheets
+import com.mrchess.app.ui.MenuGroup
+import com.mrchess.app.ui.MoreScreen
+import com.mrchess.app.ui.SettingsScreen
+import com.mrchess.app.ui.sharedMenus
+import com.mrchess.app.ui.tr
 import com.mrchess.app.ui.MainViewModel
 import com.mrchess.app.ui.PuzzleScreen
 import com.mrchess.app.ui.ReviewList
@@ -82,7 +82,15 @@ import com.mrchess.app.ui.SoundPackSheet
 import com.mrchess.app.ui.Screen
 import com.mrchess.app.ui.UnifiedChessWorkspace
 import com.mrchess.app.ui.WorkspaceController
-import com.mrchess.core.learn.TimerPreset
+
+/** The five tabs of the bottom bar. */
+private val Tabs = listOf(
+    Triple(Screen.PLAY, Icons.Filled.SportsEsports, "Play"),
+    Triple(Screen.LEARN, Icons.Filled.School, "Learn"),
+    Triple(Screen.PUZZLES, Icons.Filled.Extension, "Puzzles"),
+    Triple(Screen.TV, Icons.Filled.LiveTv, "Live"),
+    Triple(Screen.MORE, Icons.Filled.Menu, "More"),
+)
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -105,7 +113,6 @@ class MainActivity : ComponentActivity() {
                 val soundSheet by vm.showSoundSheet.collectAsStateWithLifecycle()
                 val theme by vm.boardTheme.collectAsStateWithLifecycle()
                 val themeSheet by vm.showThemeSheet.collectAsStateWithLifecycle()
-                val naturalVoice by vm.narrator.hasNaturalVoice.collectAsStateWithLifecycle()
                 val account by vm.cloudAccount.collectAsStateWithLifecycle()
                 val accountName by vm.cloudName.collectAsStateWithLifecycle()
                 val message by vm.message.collectAsStateWithLifecycle()
@@ -114,7 +121,6 @@ class MainActivity : ComponentActivity() {
                 val authBusy by vm.authBusy.collectAsStateWithLifecycle()
                 val botDefaults by vm.botDefaults.collectAsStateWithLifecycle()
                 val moveTimer by vm.moveTimer.collectAsStateWithLifecycle()
-                val timerPreset by vm.timerPreset.collectAsStateWithLifecycle()
                 val showAccuracy by vm.showMoveAccuracy.collectAsStateWithLifecycle()
                 val predictions by vm.movePredictions.collectAsStateWithLifecycle()
                 val showMoveHints by vm.showMoveHints.collectAsStateWithLifecycle()
@@ -124,7 +130,9 @@ class MainActivity : ComponentActivity() {
                 val profileStats by vm.profileStats.collectAsStateWithLifecycle()
                 val photo by vm.cloudPhoto.collectAsStateWithLifecycle()
                 val showProfile by vm.showProfile.collectAsStateWithLifecycle()
-                var showAbout by remember { mutableStateOf(false) }
+                val sheet by vm.sheet.collectAsStateWithLifecycle()
+                val language by vm.language.collectAsStateWithLifecycle()
+                val menus = sharedMenus(vm)
                 val learnBoardOpen = screen == Screen.LEARN && vm.learn.state.collectAsStateWithLifecycle().value.boardOpen
                 val signingOut by vm.signingOut.collectAsStateWithLifecycle()
                 val cloudUi = CloudUi(vm.cloudAvailable, account, vm::openAuth, vm::signOut, vm::syncNow, accountName, signingOut)
@@ -136,29 +144,6 @@ class MainActivity : ComponentActivity() {
                         details = social.details, photo = avatarPhoto, onEdit = vm::editProfile,
                     )
                 }
-                // ⋮ menu: customisation and account (game actions are one tap away under the board).
-                val common = buildList {
-                    add(HeaderAction("Board theme: ${theme.label}…") { vm.openThemeSheet() })
-                    add(HeaderAction("Board sounds: ${soundPack.label}…") { vm.openSoundSheet() })
-                    if (!naturalVoice) add(HeaderAction("Download natural voice") { vm.downloadNaturalVoice() })
-                    add(HeaderAction("Profile / Account…") { vm.openProfile() })
-                    add(HeaderAction("About & licenses…") { showAbout = true })
-                    if (vm.cloudAvailable && account == null) add(HeaderAction("Sign in / Sign up to back up games…") { vm.openAuth() })
-                }
-                // Board toggles sit at the top of ⋮ on the board screens (switches; the menu stays open).
-                val accuracyToggle = HeaderAction("Show Move Accuracy", checked = showAccuracy) { vm.setShowMoveAccuracy(!showAccuracy) }
-                // Move timer switch, then its three presets right below it (the clock runs from move 6).
-                val playMenu = buildList {
-                    add(HeaderAction("Move timer", checked = moveTimer) { vm.setMoveTimer(!moveTimer) })
-                    add(HeaderAction("Timer Preset (from move 6)", caption = true))
-                    TimerPreset.entries.forEachIndexed { i, p ->
-                        add(HeaderAction("Preset ${i + 1} — ${p.label} (${p.detail})", selected = p == timerPreset) { vm.setTimerPreset(p) })
-                    }
-                    add(HeaderAction("Show Move Hints", checked = showMoveHints) { vm.setShowMoveHints(!showMoveHints) })
-                    add(HeaderAction("Move predictions (+${MovePoints.PREDICTION_BONUS} bonus)", checked = predictions) { vm.setMovePredictions(!predictions) })
-                    add(accuracyToggle)
-                } + common
-                val analysisMenu = listOf(accuracyToggle) + common
                 fun hooks(c: WorkspaceController, actions: List<BarAction>? = null) = WorkspaceHooks(
                     onReview = { fromMove1 -> vm.reviewFrom(c, fromMove1) },
                     onClose = { if (c === vm.importWorkspace.value) vm.closeImported() else vm.closeReview() },
@@ -169,8 +154,8 @@ class MainActivity : ComponentActivity() {
                     onNewGameOpened = vm::newGameOpened,
                     onShare = ::shareText,
                     topSlot = when {
-                        c === vm.play -> ({ PlayHubTabs(PlayMode.BOT, onChange = vm::setPlayMode) })
-                        c === vm.twoPlayer -> ({ PlayHubTabs(PlayMode.TWO_PLAYER, onChange = vm::setPlayMode) })
+                        c === vm.play -> ({ PlayHubTabs(PlayMode.BOT, vm::setPlayMode) })
+                        c === vm.twoPlayer -> ({ PlayHubTabs(PlayMode.TWO_PLAYER, vm::setPlayMode) })
                         else -> null
                     },
                     actionsOverride = actions,
@@ -192,7 +177,7 @@ class MainActivity : ComponentActivity() {
                         onGuest = { if (showWelcome == true) vm.continueAsGuest() else vm.closeAuth() },
                     )
                     message?.let { m ->
-                        AlertDialog(onDismissRequest = vm::clearMessage, confirmButton = { TextButton(onClick = vm::clearMessage) { Text("OK") } }, text = { Text(m) })
+                        AlertDialog(onDismissRequest = vm::clearMessage, confirmButton = { GradientButton(onClick = vm::clearMessage) { ButtonLabel("OK") } }, text = { Text(m) })
                     }
                     return@CompositionLocalProvider
                 }
@@ -217,12 +202,10 @@ class MainActivity : ComponentActivity() {
                                     indicatorColor = MrTokens.AccentPrimary,
                                     unselectedIconColor = MrTokens.TextSecondary, unselectedTextColor = MrTokens.TextSecondary,
                                 )
-                                NavigationBarItem(screen == Screen.PLAY, { vm.go(Screen.PLAY) }, { Icon(Icons.Filled.SportsEsports, null) }, label = { NavLabel("Play") }, colors = navColors)
-                                NavigationBarItem(screen == Screen.LEARN, { vm.go(Screen.LEARN) }, { Icon(Icons.Filled.School, null) }, label = { NavLabel("Learn") }, colors = navColors)
-                                NavigationBarItem(screen == Screen.IMPORT, { vm.go(Screen.IMPORT) }, { Icon(Icons.Filled.FileOpen, null) }, label = { NavLabel("Import") }, colors = navColors)
-                                NavigationBarItem(screen == Screen.REVIEW, { vm.go(Screen.REVIEW) }, { Icon(Icons.Filled.Analytics, null) }, label = { NavLabel("Review") }, colors = navColors)
-                                NavigationBarItem(screen == Screen.PUZZLES, { vm.go(Screen.PUZZLES) }, { Icon(Icons.Filled.Extension, null) }, label = { NavLabel("Puzzles") }, colors = navColors)
-                                NavigationBarItem(screen == Screen.TV, { vm.go(Screen.TV) }, { Icon(Icons.Filled.LiveTv, null) }, label = { NavLabel("Live") }, colors = navColors)
+                                for ((tab, icon, label) in Tabs) NavigationBarItem(
+                                    selected = if (tab == Screen.MORE) screen.inMore else screen == tab,
+                                    onClick = { vm.go(tab) }, icon = { Icon(icon, null) }, label = { NavLabel(tr(label)) }, colors = navColors,
+                                )
                             }
                         }
                     },
@@ -234,10 +217,11 @@ class MainActivity : ComponentActivity() {
                             Screen.IMPORT -> importWs != null
                             Screen.LEARN -> learnBoardOpen
                             Screen.REVIEW -> reviewWs != null
-                            else -> true
+                            Screen.MORE, Screen.SETTINGS -> false
+                            Screen.PLAY, Screen.PUZZLES, Screen.TV -> true
                         },
                     )
-                    Box(Modifier.fillMaxSize().padding(pad)) {
+                    Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
                         when (screen) {
                             // One Play shell: header, tabs, board and docked controls keep their
                             // places, so switching modes only fades what differs.
@@ -246,48 +230,50 @@ class MainActivity : ComponentActivity() {
                                     PlayMode.ONLINE -> {
                                         val os by vm.onlineController.state.collectAsStateWithLifecycle()
                                         OnlineScreen(
-                                            os, vm.onlineController, username, common,
+                                            os, vm.onlineController, username, menus.common,
                                             onPlayMode = vm::setPlayMode,
                                             onSignIn = if (vm.cloudAvailable && account == null) vm::openAuth else null,
                                         )
                                     }
-                                    PlayMode.TWO_PLAYER -> Workspace(vm.twoPlayer, playMenu, hooks(vm.twoPlayer))
-                                    PlayMode.BOT -> Workspace(vm.play, playMenu, hooks(vm.play))
+                                    PlayMode.TWO_PLAYER -> Workspace(vm.twoPlayer, menus.twoPlayer, hooks(vm.twoPlayer))
+                                    PlayMode.BOT -> Workspace(vm.play, menus.play, hooks(vm.play))
                                 }
                             }
                             Screen.LEARN -> {
                                 val ls by vm.learn.state.collectAsStateWithLifecycle()
                                 val learn = vm.learn
-                                LearnScreen(ls, learn) {
-                                    Workspace(learn.practice, analysisMenu, hooks(learn.practice, listOf(
+                                LearnScreen(ls, learn, menus.common) { notice ->
+                                    Workspace(learn.practice, menus.analysis, hooks(learn.practice, listOf(
                                         BarAction(Icons.AutoMirrored.Filled.ArrowBack, "Practice", onClick = learn::back),
                                         BarAction(Icons.Filled.RestartAlt, "Restart", onClick = learn::restartPractice),
                                         BarAction(Icons.AutoMirrored.Filled.Undo, "Undo") { learn.practice.undo() },
                                         BarAction(Icons.Filled.QueryStats, "Review") { vm.reviewFrom(learn.practice) },
-                                    )))
+                                    )).copy(topSlot = notice))
                                 }
                             }
                             Screen.IMPORT -> importWs?.let { c ->
-                                Workspace(c, analysisMenu, hooks(c))
-                            } ?: ImportScreen(vm, importState)
+                                Workspace(c, menus.analysis, hooks(c))
+                            } ?: ImportScreen(vm, importState, menus.common)
                             Screen.PUZZLES -> {
                                 val ps by vm.puzzles.state.collectAsStateWithLifecycle()
-                                PuzzleScreen(ps, vm.puzzles, common)
+                                PuzzleScreen(ps, vm.puzzles, menus.common)
                             }
                             Screen.TV -> {
                                 val ts by vm.tv.state.collectAsStateWithLifecycle()
-                                LiveTvScreen(ts, vm.tv, common)
+                                LiveTvScreen(ts, vm.tv, menus.common)
                             }
                             Screen.REVIEW -> reviewWs?.let { c ->
                                 val rs by c.state.collectAsStateWithLifecycle()
                                 val speaking by vm.narrator.speaking.collectAsStateWithLifecycle()
                                 // Back in the top bar and system Back take the same way out: to the screen Review was opened from.
-                                ReviewScreen(rs, c, vm.narrator, speaking, analysisMenu, hooks(c).copy(onClose = { vm.onBack() }))
+                                ReviewScreen(rs, c, vm.narrator, speaking, menus.analysis, hooks(c).copy(onClose = { vm.onBack() }))
                             } ?: ReviewList(
                                 saved, cloudUi,
                                 vm::reviewSaved, vm::deleteSaved, vm::clearHistory,
-                                header = profileCard,
+                                header = profileCard, onBack = { vm.onBack() },
                             )
+                            Screen.MORE -> MoreScreen(username, saved.size, if (vm.cloudAvailable && account == null) vm::openAuth else null, vm)
+                            Screen.SETTINGS -> SettingsScreen(menus, language, vm)
                         }
                     }
                 }
@@ -307,22 +293,11 @@ class MainActivity : ComponentActivity() {
                         ),
                     )
                 }
-                if (showAbout) AlertDialog(
-                    onDismissRequest = { showAbout = false },
-                    confirmButton = { TextButton(onClick = { showAbout = false }) { Text("OK") } },
-                    title = { Text("About MrChess") },
-                    text = {
-                        Text(
-                            "Version ${BuildConfig.VERSION_NAME}.\n\nEngine Review, the bot and the coach run on the Stockfish chess engine " +
-                                "(GPL v3, stockfishchess.org). Opening names: lichess-org/chess-openings (CC0). " +
-                                "Puzzles: the Lichess puzzle database (CC0).",
-                        )
-                    },
-                )
+                sheet?.let { InfoSheets(it, vm::closeSheet) }
                 if (themeSheet) BoardThemeSheet(theme, vm::setBoardTheme, vm::closeThemeSheet)
                 if (soundSheet) SoundPackSheet(soundPack, vm::setSoundPack, vm::closeSoundSheet)
                 message?.let { m ->
-                    AlertDialog(onDismissRequest = vm::clearMessage, confirmButton = { TextButton(onClick = vm::clearMessage) { Text("OK") } }, text = { Text(m) })
+                    AlertDialog(onDismissRequest = vm::clearMessage, confirmButton = { GradientButton(onClick = vm::clearMessage) { ButtonLabel("OK") } }, text = { Text(m) })
                 }
               }
             }
@@ -330,7 +305,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Workspace(c: WorkspaceController, menu: List<HeaderAction>, hooks: WorkspaceHooks) {
+    private fun Workspace(c: WorkspaceController, menu: List<MenuGroup>, hooks: WorkspaceHooks) {
         val st by c.state.collectAsStateWithLifecycle()
         val speaking by vm.narrator.speaking.collectAsStateWithLifecycle()
         UnifiedChessWorkspace(st, c, vm.narrator, speaking, menu, hooks)
