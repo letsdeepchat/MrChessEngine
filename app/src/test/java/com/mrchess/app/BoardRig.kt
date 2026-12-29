@@ -39,13 +39,29 @@ class BoardRig(mode: SessionMode) {
     fun tap(sq: String) = c.onSquareTap(Sq.parse(sq))
     fun move(from: String, to: String) { c.state.value.selected?.let { c.onSquareTap(it) }; tap(from); tap(to) }
 
+    /** Two Player: five quiet moves each. The opening moves have no countdown; it starts at move 6. */
+    fun playOpening() = OPENING.forEach { uci ->
+        c.playUci(uci)
+        check(moves.last() == uci) { "$uci was not played" }
+        advance(1)
+    }
+
+    /** Play Bot: the player's five opening moves, each at once, with the bot's replies. */
+    fun playBotOpening() = repeat(5) {
+        val n = moves.size
+        c.playUci(c.state.value.position.legalMoves().first().uci)
+        check(moves.size > n) { "opening move ${it + 1} was refused" }
+        waitUntil { moves.size == n + 2 && !c.state.value.engineThinking }
+    }
+
     /** The bot has moved ([n] plies on the board) and nothing is pending; 15 real seconds at most. */
     fun awaitPlies(n: Int) = waitUntil { moves.size == n && !c.state.value.engineThinking }
 
     fun close() { c.dispose(); scope.cancel() }
 
     companion object {
-        private val engineDir: File by lazy {
+        val OPENING = listOf("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "d2d3", "d7d6", "b1c3", "g8f6")
+        val engineDir: File by lazy {
             Files.createTempDirectory("engine").toFile().also { dir ->
                 val sf = File(System.getenv("STOCKFISH_PATH") ?: "/usr/games/stockfish")
                 if (sf.canExecute()) Files.createSymbolicLink(File(dir, "libstockfish.so").toPath(), sf.toPath())

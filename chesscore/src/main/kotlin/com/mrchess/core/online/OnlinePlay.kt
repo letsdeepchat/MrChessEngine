@@ -11,7 +11,28 @@ enum class TimeControl(val id: String, val label: String, val initialMs: Long, v
     BULLET_1("1+0", "1 min (Bullet)", 60_000, 0),
     BLITZ_3("3+0", "3 min (Blitz)", 180_000, 0),
     BLITZ_3_2("3+2", "3|2 (Blitz)", 180_000, 2_000),
-    RAPID_10("10+0", "10 min (Rapid)", 600_000, 0);
+    RAPID_10("10+0", "10 min (Rapid)", 600_000, 0),
+    /** Classical / Total: 45 minutes plus 30 seconds per move. */
+    CLASSICAL_45_30("45+30", "45+30 (Classical)", 2_700_000, 30_000);
+
+    enum class Group(val label: String) { BULLET("Bullet"), BLITZ("Blitz"), RAPID("Rapid"), CLASSICAL("Classical") }
+
+    val group: Group get() = when (this) {
+        BULLET_1 -> Group.BULLET
+        BLITZ_3, BLITZ_3_2 -> Group.BLITZ
+        RAPID_10 -> Group.RAPID
+        CLASSICAL_45_30 -> Group.CLASSICAL
+    }
+
+    /** Short time for selector chips: "3 min", "3 | 2", "Total 45+30". */
+    val short: String get() = when (this) {
+        CLASSICAL_45_30 -> "Total 45+30"
+        else -> if (incrementMs == 0L) "${initialMs / 60_000} min" else "${initialMs / 60_000} | ${incrementMs / 1000}"
+    }
+
+    /** The mover's clock after a move at [ply] (0-based): time spent off, increment on; White's very first move is untimed. */
+    fun clockAfterMove(storedMs: Long, spentMs: Long, ply: Int): Long =
+        (storedMs - spentMs).coerceAtLeast(0) + if (ply >= 1) incrementMs else 0
 
     companion object { fun byId(id: String?) = entries.firstOrNull { it.id == id } ?: BLITZ_3 }
 }

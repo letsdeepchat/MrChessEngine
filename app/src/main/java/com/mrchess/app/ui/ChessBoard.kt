@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -53,7 +54,7 @@ import kotlin.math.sin
 // Board overlays use MrTokens; move badges keep their fixed Chess.com-style colours (MoveQuality).
 private val CheckTint = MrTokens.SemanticCrimson.copy(alpha = 0.67f)
 private val ArrowColor = MrTokens.SemanticEmerald.copy(alpha = 0.85f)
-private val AltArrowColor = MrTokens.AccentPrimary.copy(alpha = 0.65f)
+private val AltArrowColor = MrTokens.SemanticWarning.copy(alpha = 0.75f)
 private val TargetDot = MrTokens.BgCanvas.copy(alpha = 0.33f)
 private val HoverRing = MrTokens.TextPrimary.copy(alpha = 0.8f)
 /** Calm "not a legal move" feedback: a soft crimson square that fades out. Nothing moves. */
@@ -67,6 +68,10 @@ private val BlackOutline = MrTokens.PieceBlackOutline
 private const val SLIDE_MS = 180
 /** Soft drop shadow under every piece, offset down-right, for depth. */
 private val PieceShadow = MrTokens.PieceShadow
+/** The landing "settle": a short, damped side-to-side shake of the piece that just moved. */
+private const val SHAKE_MS = 260
+private const val SHAKE_CYCLES = 2f
+private const val SHAKE_AMPLITUDE = 0.045f
 
 /** A piece sliding from one square to another (the move just played), plus what it captured. */
 private class Slide(
@@ -148,24 +153,29 @@ fun ChessBoard(
     val density = LocalDensity.current
     val memory = remember { BoardMemory() }
 
-    // Slide the move just played (computed during composition so the very first frame is right).
-    // Jumps (navigation, a new game) do not slide. Nothing on the board ever shakes or bounces:
-    // the frame, the squares and the landed piece stay perfectly still.
-    val slide: Slide? = remember(position) {
+    // Slide the move just played (computed during composition so the very first frame is right),
+    // then give the landed piece a small placement shake. Jumps (navigation, a new game) neither
+    // slide nor shake, and the board frame itself never moves.
+    val landing: Pair<Slide?, Int> = remember(position) {
         val before = memory.shown
         memory.shown = position
         val dropped = memory.dropped
         memory.dropped = Sq.NONE
         when {
-            before == null || lastMove == null -> null
-            dropped == lastMove.to -> null // dropped by drag: already where the finger left it
-            else -> slideFor(before, position, lastMove)
+            before == null || lastMove == null -> null to Sq.NONE
+            // Dropped by drag: already where the finger left it, so it only settles.
+            dropped == lastMove.to -> null to (if (position[lastMove.to] != null) lastMove.to else Sq.NONE)
+            else -> slideFor(before, position, lastMove).let { sl -> sl to (sl?.to ?: Sq.NONE) }
         }
     }
+    val slide = landing.first
+    val landedSq = landing.second
     val reducedMotion = rememberReducedMotion()
+    val shake = remember(position) { Animatable(if (landedSq != Sq.NONE && !reducedMotion) 0f else 1f) }
     val progress = remember(position) { Animatable(if (slide != null && !reducedMotion) 0f else 1f) }
-    LaunchedEffect(progress) {
+    LaunchedEffect(progress, shake) {
         if (progress.value < 1f) progress.animateTo(1f, tween(SLIDE_MS, easing = LinearOutSlowInEasing))
+        if (shake.value < 1f) shake.animateTo(1f, tween(SHAKE_MS, easing = LinearEasing))
     }
     // Illegal target tapped: a calm fading tint on that square (no displacement).
     var invalidSq by remember { mutableStateOf(Sq.NONE) }
@@ -198,7 +208,7 @@ fun ChessBoard(
         val outlineStroke = remember { Stroke(width = 4f) }
 
         Canvas(
-            Modifier.fillMaxSize().pointerInput(Unit) {
+            Modifier.fillMaxSize().testTag("chessboard").pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val now = input.value
@@ -312,11 +322,14 @@ fun ChessBoard(
             }
 
             // Pieces (the sliding and the dragged ones are drawn on top afterwards).
+            // Placement shake: a damped sine, a few percent of a square wide.
+            val sk = shake.value
+            val shakeDx = if (!sliding && sk < 1f) kotlin.math.sin(sk * SHAKE_CYCLES * 2f * kotlin.math.PI.toFloat()) * (1f - sk) * cell * SHAKE_AMPLITUDE else 0f
             for (sq in 0 until 64) {
                 val piece = position[sq] ?: continue
                 if (sliding && (sq == slide!!.to || sq == slide.rookTo)) continue
                 if (dragging != null && sq == dragging.from) continue
-                drawPiece(piece, centerOf(sq))
+                drawPiece(piece, if (sq == landedSq) centerOf(sq) + Offset(shakeDx, 0f) else centerOf(sq))
             }
             // Move targets: small dot on empty squares, a shaded disc on captures.
             if (showTargets) for (sq in targets) {
@@ -384,6 +397,18 @@ fun EvalBar(whiteChances: Double, flipped: Boolean, modifier: Modifier = Modifie
         val w = size.width * whiteFrac
         val left = if (flipped) size.width - w else 0f
         drawRect(MrTokens.TextPrimary, topLeft = Offset(left, 0f), size = androidx.compose.ui.geometry.Size(w, size.height))
+    }
+}
+
+/** Vertical evaluation bar for Review: White's share grows from the bottom (from the top when flipped), animated. */
+@Composable
+fun VerticalEvalBar(whiteChances: Float, flipped: Boolean, modifier: Modifier = Modifier) {
+    val shown by animateFloatAsState(whiteChances, tween(300), label = "vEval")
+    Canvas(modifier) {
+        val h = size.height * ((shown + 1f) / 2f).coerceIn(0.03f, 0.97f)
+        drawRect(MrTokens.EvalBlack)
+        drawRect(MrTokens.TextPrimary, topLeft = Offset(0f, if (flipped) 0f else size.height - h), size = Size(size.width, h))
+        drawLine(MrTokens.AccentPrimary, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), strokeWidth = 1.5f * density)
     }
 }
 

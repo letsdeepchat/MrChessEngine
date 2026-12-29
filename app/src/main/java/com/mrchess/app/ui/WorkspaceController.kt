@@ -47,7 +47,7 @@ enum class SessionMode { PLAY_AI, TWO_PLAYER, IMPORT_ANALYSIS, POST_GAME_REVIEW 
  * Move countdown for the side to move: [total] seconds for their [moveNumber]-th move, [left] of
  * them remaining. The mover's pieces are locked until it reaches 0 ([WorkspaceController.moveLocked]);
  * then "Time's up" shows, an alert sound plays and the pieces are free. It never plays or forfeits
- * a move. It runs from each side's first move.
+ * a move. Moves 1–5 of each side are the opening phase ([book]): shown, but nothing counts down or locks.
  */
 @Immutable
 data class ThinkClock(val moveNumber: Int, val total: Int, val left: Int, val book: Boolean = false) {
@@ -96,6 +96,8 @@ data class WorkspaceState(
     val cardOpen: Boolean = false,
     /** Index of a played move being inspected from the summary (board shows the position before it). */
     val insightIndex: Int? = null,
+    /** Quality the player declared for the move they are about to make (pre-move prediction). */
+    val prediction: MoveQuality? = null,
     val showSummary: Boolean = false,
     val annotating: Boolean = false,
     val status: String? = null,
@@ -135,6 +137,9 @@ data class WorkspaceState(
     val engineToMove: Boolean
         get() = mode == SessionMode.PLAY_AI && !analysisMode && position.sideToMove != userSide
     val canMovePieces: Boolean get() = !engineThinking && !gameOver && !engineToMove
+    /** A player is choosing a move in Play Bot / Two Player: the prediction chips can be offered. */
+    val canPredict: Boolean
+        get() = (mode == SessionMode.PLAY_AI || mode == SessionMode.TWO_PLAYER) && !analysisMode && canMovePieces && insightIndex == null
 }
 
 /**
@@ -153,7 +158,7 @@ class WorkspaceController(
     private val thinkTime: Boolean = mode == SessionMode.PLAY_AI || mode == SessionMode.TWO_PLAYER,
     /** The ⋮ "Move timer" switch; off means no move ever waits. */
     private val timerEnabled: StateFlow<Boolean> = MutableStateFlow(true),
-    /** The ⋮ "Timer Preset": seconds per move, from move 1. */
+    /** The ⋮ "Timer Preset": seconds per move, from move 6. */
     private val timerPreset: StateFlow<TimerPreset> = MutableStateFlow(TimerPreset.DEFAULT),
 ) {
     private val _state = MutableStateFlow(WorkspaceState(mode, title = defaultTitle(mode, 1500)))
@@ -210,12 +215,12 @@ class WorkspaceController(
     /** Deadline (elapsed-realtime ms) per position of this game, so browsing back and forth never resets a clock. */
     private val thinkDeadlines = MoveDeadlines(::now)
 
-    /** [total] 0 = no countdown for this move (only within [ThinkTime.BOOK_MOVES], 0 since 1.13). */
+    /** [total] 0 = no countdown for this move (the opening phase, moves 1..[ThinkTime.BOOK_MOVES]). */
     private data class ThinkKey(val id: String, val moveNumber: Int, val total: Int, val epoch: Int)
 
     /**
      * The clock runs only for a player's move at the end of the line, while the board is on
-     * screen, from the player's first move.
+     * screen, from the player's sixth move.
      */
     private fun thinkKey(st: WorkspaceState, shown: Boolean, preset: TimerPreset = timerPreset.value): ThinkKey? {
         if (!thinkTime || !shown || !timerEnabled.value || st.analysisMode || st.gameOver || st.engineToMove) return null
@@ -282,7 +287,7 @@ class WorkspaceController(
             // make a move for anyone.
             combine(_state, timerEnabled, timerPreset, onScreen, clockEpoch) { st, _, preset, shown, _ -> thinkKey(st, shown, preset) }.distinctUntilChanged().collectLatest { k ->
                 if (k == null) { _think.value = null; return@collectLatest }
-                if (k.total == 0) { _think.value = null; return@collectLatest }
+                if (k.total == 0) { _think.value = ThinkClock(k.moveNumber, 0, 0, book = true); return@collectLatest }
                 val end = deadline(k)
                 var wasRunning = false
                 while (true) {
@@ -342,7 +347,8 @@ class WorkspaceController(
         this.recordId = recordId
         resetClock()
         cancelBot()
-        summaryWhenDone = s.mode == SessionMode.POST_GAME_REVIEW
+        // Review shows accuracy, points and the classification grid on screen: no summary pop-up over it.
+        summaryWhenDone = false
         reschedule()
     }
 
@@ -400,6 +406,12 @@ class WorkspaceController(
         } else _state.update { it.copy(selected = null, targets = emptySet()) }
     }
 
+    /** Pre-move prediction: tap a chip to declare it, tap it again to clear it. */
+    fun setPrediction(q: MoveQuality?) {
+        if (!s.canPredict) return
+        _state.update { it.copy(prediction = if (it.prediction == q) null else q) }
+    }
+
     fun choosePromotion(type: PieceType?) {
         val pp = s.pendingPromotion ?: return
         _state.update { it.copy(pendingPromotion = null, selected = if (type == null) null else it.selected) }
@@ -418,7 +430,7 @@ class WorkspaceController(
      */
     private fun play(m: Move) {
         if (moveLocked()) { nudgeLocked(); return }
-        val t = s.timeline.play(m)
+        val t = s.timeline.play(m, prediction = s.prediction?.takeIf { s.canPredict })
         applyTimeline(t, playSound = true)
         if (s.mode == SessionMode.TWO_PLAYER && s.autoFlip) {
             // Let the move land visually, then turn the board to the player whose turn it is.
@@ -433,7 +445,7 @@ class WorkspaceController(
 
     private fun applyTimeline(t: GameTimeline, playSound: Boolean) {
         _state.update {
-            it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null)
+            it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null, prediction = null)
         }
         if (playSound) t.currentNode?.let { sounds.playFor(it, s.gameOver) }
     }
@@ -455,6 +467,12 @@ class WorkspaceController(
 
     /** From the summary: show the position before move [index] with the played and best moves. */
     fun inspect(index: Int) {
+        if (s.mode == SessionMode.POST_GAME_REVIEW) {
+            // Review shows the move itself (badge, both arrows, insight card) instead of the position before it.
+            closeSummary()
+            goTo(index + 1)
+            return
+        }
         _state.update {
             it.copy(timeline = it.timeline.goTo(index), insightIndex = index, cardOpen = true, showSummary = false, selected = null, targets = emptySet())
         }
@@ -489,7 +507,7 @@ class WorkspaceController(
         val t = t0.copy(nodes = t0.nodes.take(target), currentPly = target)
         cancelBot()
         _state.update {
-            it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null,
+            it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null, prediction = null,
                 flipped = if (it.autoFlip) t.position.sideToMove == Side.BLACK else it.flipped)
         }
         resetClock() // after a take-back the move gets its full time again
@@ -520,7 +538,7 @@ class WorkspaceController(
     fun toggleAnalysisMode() {
         if (s.mode != SessionMode.PLAY_AI) return
         cancelBot()
-        _state.update { it.copy(analysisMode = !it.analysisMode) }
+        _state.update { it.copy(analysisMode = !it.analysisMode, prediction = null) }
         if (!s.analysisMode) _state.update { it.copy(userSide = if (it.engineToMove) it.position.sideToMove else it.userSide) }
         reschedule()
     }

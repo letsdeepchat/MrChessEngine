@@ -112,6 +112,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val showMoveAccuracy: StateFlow<Boolean> get() = mrApp.settings.showMoveAccuracy
     fun setShowMoveAccuracy(on: Boolean) = mrApp.settings.setShowMoveAccuracy(on)
 
+    /** ⋮ "Move predictions" (pre-move quality chips, +2 on an exact match); persisted. */
+    val movePredictions: StateFlow<Boolean> get() = mrApp.settings.movePredictions
+    fun setMovePredictions(on: Boolean) = mrApp.settings.setMovePredictions(on)
+
     /** ⋮ "Show Move Hints" (legal-move dots in Play Bot and Two Player); persisted. */
     val showMoveHints: StateFlow<Boolean> get() = mrApp.settings.showMoveHints
     fun setShowMoveHints(on: Boolean) = mrApp.settings.setShowMoveHints(on)
@@ -578,7 +582,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Screen.IMPORT -> if (_importWs.value != null) closeImported() else go(Screen.PLAY)
             Screen.LEARN -> {
                 val l = learn.state.value
-                if (l.boardOpen || l.chapter != null) learn.back() else go(Screen.PLAY)
+                if (l.boardOpen) learn.back() else go(Screen.PLAY)
             }
             Screen.TV -> if (!tv.state.value.featured) tv.watchFeatured() else go(Screen.PLAY)
             Screen.PUZZLES -> go(Screen.PLAY)

@@ -301,7 +301,7 @@ class OnlineController(
         val now = SystemClock.elapsedRealtime()
         val tc = TimeControl.byId(g.timeControl)
         val spent = st.turnStartedAt?.let { now - it } ?: 0L
-        val remaining = (g.msOf(st.mySide) - spent).coerceAtLeast(0) + if (ply >= 1) tc.incrementMs else 0
+        val remaining = tc.clockAfterMove(g.msOf(st.mySide), spent, ply)
         val next = st.timeline.toEnd().play(m)
         val res = next.result
         val (result, termination) = when {

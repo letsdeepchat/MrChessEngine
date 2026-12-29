@@ -3,21 +3,16 @@ package com.mrchess.core
 import com.mrchess.core.engine.Score
 import com.mrchess.core.learn.MoveDeadlines
 import com.mrchess.core.review.GameSummary
-import com.mrchess.core.review.LegacyFields
 import com.mrchess.core.review.MoveAnnotation
 import com.mrchess.core.review.MoveQuality
-import com.mrchess.core.rules.GameTimeline
-import com.mrchess.core.rules.Move
-import com.mrchess.core.rules.Pgn
 import com.mrchess.core.rules.Side
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 1.14: the move-points system is gone; accuracy stays and old saved games still load. */
-class PointsRemovalTest {
+/** Game accuracy and the per-position move clock. */
+class AccuracyAndClockTest {
     private fun ann(q: MoveQuality, wpl: Double) = MoveAnnotation(q, 0, Score(0), Score(0), wpl, null, null, null, null, "")
 
     @Test fun accuracyIsDeterministic() {
@@ -33,31 +28,6 @@ class PointsRemovalTest {
         assertNotNull(a.accuracyWhite); assertNotNull(a.accuracyBlack)
         assertTrue(a.accuracyWhite!! in 0.0..100.0 && a.accuracyBlack!! in 0.0..100.0)
         assertTrue("White played better", a.accuracyWhite!! > a.accuracyBlack!!)
-    }
-
-    @Test fun legacyPredictionTagLoadsAndIsDropped() {
-        // A game saved by 1.11–1.13 with pre-move predictions in its PGN.
-        val pgn = """
-            [Event "Casual"]
-            [White "You"]
-            [Black "Engine 1500"]
-            [${LegacyFields.PREDICTIONS_TAG} "0:BEST,2:GOOD"]
-            [Result "*"]
-
-            1. e4 e5 2. Nf3 *
-        """.trimIndent()
-        val t = GameTimeline.fromGame(Pgn.parse(pgn))
-        assertEquals(listOf("e2e4", "e7e5", "g1f3"), t.nodes.map { it.uci })
-        assertFalse(LegacyFields.PREDICTIONS_TAG in t.tags)
-        assertFalse(LegacyFields.PREDICTIONS_TAG in t.toGame().toPgn())
-        assertEquals("You", t.tags["White"])
-    }
-
-    @Test fun timelineCarriesNoPointFields() {
-        val t = GameTimeline().play(Move.fromUci("e2e4"))
-        val fields = t.nodes.single()::class.java.declaredFields.map { it.name.lowercase() }
-        assertTrue(fields.none { "point" in it || "prediction" in it || "bonus" in it })
-        assertTrue(GameTimeline::class.java.declaredMethods.none { it.name.lowercase().contains("points") })
     }
 
     @Test fun moveClockPausesAndResumesOnAMonotonicClock() {

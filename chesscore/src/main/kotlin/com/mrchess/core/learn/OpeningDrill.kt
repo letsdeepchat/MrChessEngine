@@ -140,5 +140,9 @@ data class OpeningDrill(
         return next to if (next.finished) Outcome.COMPLETE else Outcome.CORRECT
     }
 
+    /** The drill at the player's previous turn, or null at their first move of the line. */
+    fun previousTurn(): OpeningDrill? =
+        (ply - 1 downTo 0).firstOrNull { (it % 2 == 0) == (userSide == Side.WHITE) }?.let { copy(ply = it) }
+
     fun restart() = OpeningDrill(line, userSide)
 }

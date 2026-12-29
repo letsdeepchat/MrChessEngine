@@ -9,6 +9,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,6 +37,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.NavigationBarItemDefaults
 import com.mrchess.app.ui.theme.MrChessTheme
 import com.mrchess.app.ui.theme.MrTokens
+import com.mrchess.core.review.MovePoints
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +75,7 @@ import com.mrchess.app.ui.ImportScreen
 import com.mrchess.app.ui.MainViewModel
 import com.mrchess.app.ui.PuzzleScreen
 import com.mrchess.app.ui.ReviewList
+import com.mrchess.app.ui.ReviewScreen
 import com.mrchess.app.ui.WelcomeScreen
 import com.mrchess.app.ui.WorkspaceHooks
 import com.mrchess.app.ui.SoundPackSheet
@@ -88,7 +92,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
-            // Dark "Obsidian Espresso & Teal-Aqua" theme on every launch (see ui/theme/MrChessTheme.kt).
+            // Dark "Midnight Violet" theme on every launch (see ui/theme/MrChessTheme.kt).
             MrChessTheme {
               val boardTheme by vm.boardTheme.collectAsStateWithLifecycle()
               CompositionLocalProvider(LocalBoardTheme provides boardTheme) {
@@ -112,6 +116,7 @@ class MainActivity : ComponentActivity() {
                 val moveTimer by vm.moveTimer.collectAsStateWithLifecycle()
                 val timerPreset by vm.timerPreset.collectAsStateWithLifecycle()
                 val showAccuracy by vm.showMoveAccuracy.collectAsStateWithLifecycle()
+                val predictions by vm.movePredictions.collectAsStateWithLifecycle()
                 val showMoveHints by vm.showMoveHints.collectAsStateWithLifecycle()
                 val pendingNewGame by vm.pendingNewGame.collectAsStateWithLifecycle()
                 val playMode by vm.playMode.collectAsStateWithLifecycle()
@@ -142,14 +147,15 @@ class MainActivity : ComponentActivity() {
                 }
                 // Board toggles sit at the top of ⋮ on the board screens (switches; the menu stays open).
                 val accuracyToggle = HeaderAction("Show Move Accuracy", checked = showAccuracy) { vm.setShowMoveAccuracy(!showAccuracy) }
-                // Move timer switch, then its three presets right below it (the clock runs from move 1).
+                // Move timer switch, then its three presets right below it (the clock runs from move 6).
                 val playMenu = buildList {
                     add(HeaderAction("Move timer", checked = moveTimer) { vm.setMoveTimer(!moveTimer) })
-                    add(HeaderAction("Timer Preset (from move 1)", caption = true))
+                    add(HeaderAction("Timer Preset (from move 6)", caption = true))
                     TimerPreset.entries.forEachIndexed { i, p ->
                         add(HeaderAction("Preset ${i + 1} — ${p.label} (${p.detail})", selected = p == timerPreset) { vm.setTimerPreset(p) })
                     }
                     add(HeaderAction("Show Move Hints", checked = showMoveHints) { vm.setShowMoveHints(!showMoveHints) })
+                    add(HeaderAction("Move predictions (+${MovePoints.PREDICTION_BONUS} bonus)", checked = predictions) { vm.setMovePredictions(!predictions) })
                     add(accuracyToggle)
                 } + common
                 val analysisMenu = listOf(accuracyToggle) + common
@@ -170,6 +176,8 @@ class MainActivity : ComponentActivity() {
                     actionsOverride = actions,
                     showAccuracy = showAccuracy,
                     // Only where the ⋮ switch is: Learn's guided boards and Import / Review keep their dots.
+                    predictions = predictions && (c === vm.play || c === vm.twoPlayer),
+                    timerRow = moveTimer && (c === vm.play || c === vm.twoPlayer),
                     showMoveHints = showMoveHints || (c !== vm.play && c !== vm.twoPlayer),
                 )
                 if (showWelcome == null) return@CompositionLocalProvider // settings still loading: avoid a flash of the wrong screen
@@ -194,7 +202,7 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = screen != Screen.PLAY) { if (!vm.onBack()) finish() }
                 Scaffold(
                     bottomBar = {
-                        // Espresso nav surface with a 1 dp bronze top divider; the active tab sits in a teal pill.
+                        // Violet nav surface with a 1 dp top divider; the active tab sits in an accent pill.
                         // The bar paints under the system navigation bar and pads its items above it
                         // (edge-to-edge is enforced from API 35): a fixed 64 dp NavigationBar with its
                         // default insets used to squeeze the icons under 3-button navigation.
@@ -214,7 +222,7 @@ class MainActivity : ComponentActivity() {
                                 NavigationBarItem(screen == Screen.IMPORT, { vm.go(Screen.IMPORT) }, { Icon(Icons.Filled.FileOpen, null) }, label = { NavLabel("Import") }, colors = navColors)
                                 NavigationBarItem(screen == Screen.REVIEW, { vm.go(Screen.REVIEW) }, { Icon(Icons.Filled.Analytics, null) }, label = { NavLabel("Review") }, colors = navColors)
                                 NavigationBarItem(screen == Screen.PUZZLES, { vm.go(Screen.PUZZLES) }, { Icon(Icons.Filled.Extension, null) }, label = { NavLabel("Puzzles") }, colors = navColors)
-                                NavigationBarItem(screen == Screen.TV, { vm.go(Screen.TV) }, { Icon(Icons.Filled.LiveTv, null) }, label = { NavLabel("TV") }, colors = navColors)
+                                NavigationBarItem(screen == Screen.TV, { vm.go(Screen.TV) }, { Icon(Icons.Filled.LiveTv, null) }, label = { NavLabel("Live") }, colors = navColors)
                             }
                         }
                     },
@@ -231,17 +239,21 @@ class MainActivity : ComponentActivity() {
                     )
                     Box(Modifier.fillMaxSize().padding(pad)) {
                         when (screen) {
-                            Screen.PLAY -> when (playMode) {
-                                PlayMode.ONLINE -> {
-                                    val os by vm.onlineController.state.collectAsStateWithLifecycle()
-                                    OnlineScreen(
-                                        os, vm.onlineController, username,
-                                        onPlayMode = vm::setPlayMode,
-                                        onSignIn = if (vm.cloudAvailable && account == null) vm::openAuth else null,
-                                    )
+                            // One Play shell: header, tabs, board and docked controls keep their
+                            // places, so switching modes only fades what differs.
+                            Screen.PLAY -> Crossfade(playMode, animationSpec = tween(220), label = "playMode") { mode ->
+                                when (mode) {
+                                    PlayMode.ONLINE -> {
+                                        val os by vm.onlineController.state.collectAsStateWithLifecycle()
+                                        OnlineScreen(
+                                            os, vm.onlineController, username, common,
+                                            onPlayMode = vm::setPlayMode,
+                                            onSignIn = if (vm.cloudAvailable && account == null) vm::openAuth else null,
+                                        )
+                                    }
+                                    PlayMode.TWO_PLAYER -> Workspace(vm.twoPlayer, playMenu, hooks(vm.twoPlayer))
+                                    PlayMode.BOT -> Workspace(vm.play, playMenu, hooks(vm.play))
                                 }
-                                PlayMode.TWO_PLAYER -> Workspace(vm.twoPlayer, playMenu, hooks(vm.twoPlayer))
-                                PlayMode.BOT -> Workspace(vm.play, playMenu, hooks(vm.play))
                             }
                             Screen.LEARN -> {
                                 val ls by vm.learn.state.collectAsStateWithLifecycle()
@@ -267,7 +279,10 @@ class MainActivity : ComponentActivity() {
                                 LiveTvScreen(ts, vm.tv, common)
                             }
                             Screen.REVIEW -> reviewWs?.let { c ->
-                                Workspace(c, analysisMenu, hooks(c))
+                                val rs by c.state.collectAsStateWithLifecycle()
+                                val speaking by vm.narrator.speaking.collectAsStateWithLifecycle()
+                                // Back in the top bar and system Back take the same way out: to the screen Review was opened from.
+                                ReviewScreen(rs, c, vm.narrator, speaking, analysisMenu, hooks(c).copy(onClose = { vm.onBack() }))
                             } ?: ReviewList(
                                 saved, cloudUi,
                                 vm::reviewSaved, vm::deleteSaved, vm::clearHistory,

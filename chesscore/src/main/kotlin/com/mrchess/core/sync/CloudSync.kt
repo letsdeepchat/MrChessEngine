@@ -17,9 +17,9 @@ data class CloudGameRecord(
     val moveClassificationsJson: String,
     val timestamp: Long,
     /**
-     * 1.12+ profile fields (category, side, opening, ratings, skills); empty for older records.
-     * Retired points-system keys from 1.11–1.13 ([com.mrchess.core.review.LegacyFields]) may still
-     * be present in old documents and are ignored.
+     * 1.12+ profile fields (category, side, points, predictions, opening, ratings, skills); empty for
+     * older records. Games written by 1.14 and 1.15 have no points keys: they are derived from the
+     * move classifications instead.
      */
     val extras: Map<String, Any?> = emptyMap(),
 )

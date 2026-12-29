@@ -74,24 +74,24 @@ class BoardGestureTest {
     }
 
     @Test fun tapAndDragAreBlockedUntilZero() {
-        tap("g1"); tap("f3")
-        drag("e2", "e4")
-        assertEquals(emptyList<String>(), rig.moves)
+        rig.playOpening()
+        tap("h2"); tap("h3")
+        drag("a2", "a4")
+        assertEquals(10, rig.moves.size)
         assertTrue(rig.c.lockNudge.value)
         BoardRig.advance(3_000)
-        drag("e2", "e4")
-        assertEquals(listOf("e2e4"), rig.moves)
-        drag("e7", "e5"); tap("e7"); tap("e5")
-        assertEquals("Black is locked by a new countdown", 1, rig.moves.size)
+        drag("a2", "a4")
+        assertEquals("a2a4", rig.moves.last())
+        drag("a7", "a5"); tap("a7"); tap("a5")
+        assertEquals("Black is locked by a new countdown", 11, rig.moves.size)
         BoardRig.advance(3_000)
-        tap("e5") // still selected from the blocked attempt
-        assertEquals(listOf("e2e4", "e7e5"), rig.moves)
+        tap("a5") // still selected from the blocked attempt
+        assertEquals(listOf("a2a4", "a7a5"), rig.moves.drop(10))
     }
 
     @Test fun hintsOffHidesTheKnightsSquaresButKeepsTheSelection() {
         val emptyF3 = pixel("f3")
         val emptyH3 = pixel("h3")
-        BoardRig.advance(3_000)
         tap("g1")
         assertNotEquals("dot on f3", emptyF3, pixel("f3"))
         assertNotEquals("dot on h3", emptyH3, pixel("h3"))

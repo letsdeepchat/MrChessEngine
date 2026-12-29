@@ -91,6 +91,7 @@ import com.mrchess.core.profile.ModeFilter
 import com.mrchess.core.profile.Outcome
 import com.mrchess.core.profile.ProfileReport
 import com.mrchess.core.profile.TimeRange
+import com.mrchess.core.review.MovePoints
 import com.mrchess.core.review.MoveQuality
 import com.mrchess.core.social.Friend
 import com.mrchess.core.social.ShareRecord
@@ -239,7 +240,7 @@ private fun HeroHeader(
     SectionCard(null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.clickable(onClick = onEdit)) {
-                // Teal-Aqua avatar ring.
+                // Accent avatar ring.
                 ProfileAvatar(d, photo, googlePhoto, name, 88.dp, Modifier.border(BorderStroke(3.dp, MrTokens.AccentPrimary), CircleShape).padding(3.dp))
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.BottomEnd).size(28.dp)) {
                     Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Edit, "Edit profile", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary) }
@@ -263,10 +264,10 @@ private fun HeroHeader(
             Pill("${social.friends.size} friends", MrTokens.AccentBerry)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onEdit, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            Button(onClick = onEdit, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Icon(Icons.Filled.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Edit Profile", maxLines = 1)
             }
-            OutlinedButton(onClick = onShare, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            OutlinedButton(onClick = onShare, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Icon(Icons.Filled.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Share / Invite", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -300,8 +301,8 @@ private fun Pill(text: String, color: Color) {
 }
 
 /**
- * Accuracy & Activity: Avg White Accuracy and Avg Black Accuracy (ivory / amber-bronze rings),
- * then games played, puzzles solved and best streak. No points anywhere.
+ * Accuracy & Activity: Avg White Accuracy and Avg Black Accuracy (near-white / light violet rings),
+ * then games played, puzzles solved and best streak, then move points and predictions.
  */
 @Composable
 private fun StatGrid(r: ProfileReport, stats: ProfileStats) {
@@ -314,6 +315,10 @@ private fun StatGrid(r: ProfileReport, stats: ProfileStats) {
             GridTile("Games played", r.played.toString(), "${stats.gamesPlayed} saved", Modifier.weight(1f), MrTokens.AccentPrimary)
             GridTile("Puzzles solved", r.puzzles.solved.toString(), "Rating ${stats.puzzleRating}${if (stats.puzzleProvisional) "?" else ""}", Modifier.weight(1f), MrTokens.AccentBerry)
             GridTile("Best streak", maxOf(r.bestWinStreak, r.puzzles.bestStreak).toString(), "wins · puzzles", Modifier.weight(1f), MrTokens.AccentCoral)
+        }
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GridTile("Avg move points", r.averageMovePoints?.let { "%+.2f".format(it) } ?: "–", "per move, +5 to −4", Modifier.weight(1f), MrTokens.AccentPrimary)
+            GridTile("Predictions", r.predictionAccuracy?.let { "%.0f%%".format(it) } ?: "–", "correct · +${r.predictionBonus} bonus", Modifier.weight(1f), MrTokens.SemanticEmerald)
         }
         if (r.decided > 0) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GridTile("Win rate", "%.0f%%".format(r.pct(r.wins)), "${r.wins}W · ${r.draws}D · ${r.losses}L", Modifier.weight(1f), MrTokens.SemanticEmerald) {
@@ -336,7 +341,7 @@ private fun AccuracyTile(label: String, value: Double?, accent: Color, modifier:
             }
             Spacer(Modifier.width(10.dp))
             Column {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = MrTokens.TextSecondary, maxLines = 2)
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MrTokens.TextSecondary, maxLines = 3)
                 Text(pct(value), style = MaterialTheme.typography.titleLarge.tabular(), fontWeight = FontWeight.Bold, color = accent, maxLines = 1)
             }
         }
@@ -346,7 +351,7 @@ private fun AccuracyTile(label: String, value: Double?, accent: Color, modifier:
 @Composable
 private fun GridTile(label: String, value: String, caption: String, modifier: Modifier, accent: Color = MrTokens.AccentPrimary, extra: @Composable () -> Unit = {}) {
     WalnutCard(modifier.fillMaxHeight(), padding = 14.dp) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MrTokens.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MrTokens.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(value, style = MaterialTheme.typography.headlineSmall.tabular(), fontWeight = FontWeight.Bold, color = accent, maxLines = 1)
         Text(caption, style = MaterialTheme.typography.labelSmall, color = MrTokens.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         extra()
@@ -427,6 +432,8 @@ private fun ResultStats(r: ProfileReport, loading: Boolean) {
         StatLine("Win streak", "${r.currentWinStreak} (best ${r.bestWinStreak})")
         StatLine("Avg White accuracy", pct(r.averageWhiteAccuracy))
         StatLine("Avg Black accuracy", pct(r.averageBlackAccuracy))
+        StatLine("Avg move points", r.averageMovePoints?.let { "%+.2f".format(it) } ?: "–")
+        StatLine("Prediction accuracy", pct(r.predictionAccuracy))
         r.bestWin?.let { g -> StatLine("🏆 Best win", "${g.opponent}${g.opponentRating?.let { " ($it)" } ?: ""}") }
         r.rating?.let { StatLine("Online rating", it.toString()) }
     }
@@ -657,6 +664,12 @@ private fun GameRow(g: GameStat, q: MoveQuality?, onClick: () -> Unit) {
                         fontWeight = if (g.userSide == Side.WHITE) FontWeight.Bold else FontWeight.Normal, color = MrTokens.WhiteSideAccent)
                     Text("B " + (g.blackAccuracy?.let { "%.1f%%".format(it) } ?: "–"), style = MaterialTheme.typography.labelMedium.tabular(),
                         fontWeight = if (g.userSide == Side.BLACK) FontWeight.Bold else FontWeight.Normal, color = MrTokens.BlackSideAccent)
+                    val mine = g.userSide
+                    val points = if (mine != null) g.totalOf(mine)?.let { "${MovePoints.signed(it)} pts" to it }
+                    else g.totalOf(Side.WHITE)?.let { w -> "${MovePoints.signed(w)} / ${MovePoints.signed(g.totalOf(Side.BLACK) ?: 0)} pts" to w }
+                    points?.let { (text, p) ->
+                        Text(text, style = MaterialTheme.typography.labelMedium.tabular(), fontWeight = FontWeight.Bold, color = if (p >= 0) WinColor else LossColor, maxLines = 1)
+                    }
                     if (q != null) Text("${q.symbol} jump", style = MaterialTheme.typography.labelSmall, color = Color(q.color), fontWeight = FontWeight.Bold)
                 }
             }
@@ -706,10 +719,10 @@ private fun ChallengeDialog(
                     }
                 }
                 Text("Time control", style = MaterialTheme.typography.labelMedium)
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    val tcs = listOf(TimeControl.BULLET_1, TimeControl.BLITZ_3, TimeControl.BLITZ_3_2, TimeControl.RAPID_10)
-                    tcs.forEachIndexed { i, x ->
-                        SegmentedButton(selected = tc == x, onClick = { tc = x }, shape = SegmentedButtonDefaults.itemShape(i, tcs.size)) { Text(x.id) }
+                // Bullet | Blitz | Rapid | Classical (Total 45+30), scrolling sideways in the narrow dialog.
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TimeControl.entries.forEach { x ->
+                        FilterChip(selected = tc == x, onClick = { tc = x }, label = { Text("${x.group.label} · ${x.short}", maxLines = 1, softWrap = false) })
                     }
                 }
                 Text("Your colour", style = MaterialTheme.typography.labelMedium)

@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Warm walnut card: 16 dp corners, a subtle vertical gradient, a 1 dp bronze hairline and 16 dp
+ * Violet card: 16 dp corners, a subtle vertical gradient, a 1 dp hairline and 16 dp
  * padding. An optional [accent] draws a slim category bar along the top edge.
  */
 @Composable
@@ -78,7 +78,7 @@ fun TonalPill(text: String, accent: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** Primary call to action: Teal-Aqua accent with dark text (6.8:1) and a soft press scale. */
+/** Primary call to action: violet accent with dark text and a soft press scale. */
 @Composable
 fun AccentButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: (@Composable () -> Unit)? = null) {
     val interaction = remember { MutableInteractionSource() }
@@ -91,7 +91,7 @@ fun AccentButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
         modifier = modifier.heightIn(min = 48.dp).pressScale(interaction),
     ) {
         if (icon != null) { icon(); Spacer(Modifier.width(8.dp)) }
-        Text(text, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 

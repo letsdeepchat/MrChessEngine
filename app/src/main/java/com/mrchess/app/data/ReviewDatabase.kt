@@ -1,6 +1,7 @@
 package com.mrchess.app.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -35,7 +36,16 @@ data class GameRecordEntity(
     val category: String? = null,
     /** The player's side: "w" or "b" (Player 1 in Two Player); null for other people's games. */
     val userSide: String? = null,
-    // schema 3 (1.14): the move-points / prediction columns of schema 2 were dropped (see MIGRATION_2_3).
+    // ---- schema 4 (1.16): move points and pre-move predictions per side. Null points = saved by
+    // 1.14 / 1.15, which had no points: the profile derives them from the move classifications.
+    val whitePoints: Int? = null,
+    val blackPoints: Int? = null,
+    @ColumnInfo(defaultValue = "0") val whiteBonus: Int = 0,
+    @ColumnInfo(defaultValue = "0") val blackBonus: Int = 0,
+    @ColumnInfo(defaultValue = "0") val whiteGuesses: Int = 0,
+    @ColumnInfo(defaultValue = "0") val whiteCorrect: Int = 0,
+    @ColumnInfo(defaultValue = "0") val blackGuesses: Int = 0,
+    @ColumnInfo(defaultValue = "0") val blackCorrect: Int = 0,
     val eco: String? = null,
     val openingName: String? = null,
     val opponentRating: Int? = null,
@@ -72,7 +82,7 @@ interface GameRecordDao {
     suspend fun clear()
 }
 
-@Database(entities = [GameRecordEntity::class], version = 3, exportSchema = false)
+@Database(entities = [GameRecordEntity::class], version = 4, exportSchema = false)
 abstract class ReviewDatabase : RoomDatabase() {
     abstract fun games(): GameRecordDao
 
@@ -127,9 +137,21 @@ abstract class ReviewDatabase : RoomDatabase() {
             }
         }
 
+        /** 3 → 4 (1.16): the points / prediction columns are back. Purely additive; every game is kept. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                listOf(
+                    "whitePoints INTEGER", "blackPoints INTEGER",
+                    "whiteBonus INTEGER NOT NULL DEFAULT 0", "blackBonus INTEGER NOT NULL DEFAULT 0",
+                    "whiteGuesses INTEGER NOT NULL DEFAULT 0", "whiteCorrect INTEGER NOT NULL DEFAULT 0",
+                    "blackGuesses INTEGER NOT NULL DEFAULT 0", "blackCorrect INTEGER NOT NULL DEFAULT 0",
+                ).forEach { db.execSQL("ALTER TABLE games ADD COLUMN $it") }
+            }
+        }
+
         fun get(context: Context): ReviewDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, ReviewDatabase::class.java, "review_history.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build().also { instance = it }
         }
     }

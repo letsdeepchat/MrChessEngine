@@ -292,5 +292,5 @@ fun ProfileDialog(content: @Composable () -> Unit, onDismiss: () -> Unit) {
     )
 }
 
-/** Avatar backgrounds (teal, coral, berry, emerald, bronze, crimson): no yellow, no blue. */
-private val AVATAR_PALETTE = listOf(0xFF2BB3A3, 0xFFFF6E54, 0xFFE06C9F, 0xFF3ECF72, 0xFFC98A4B, 0xFFF05454)
+/** Avatar backgrounds (violet, coral, berry, emerald, teal, crimson). */
+private val AVATAR_PALETTE = listOf(0xFFA78BFA, 0xFFFF7A66, 0xFFF07AB0, 0xFF3ECF72, 0xFF2BB3A3, 0xFFF46565)

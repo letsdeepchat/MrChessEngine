@@ -16,7 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
-/** 1.13: profile details, age rules, country flags, puzzle resume, timer from move 1. */
+/** 1.13: profile details, age rules, country flags, puzzle resume, timer start. */
 class Upgrade113Test {
     @Test fun ageCountsWholeYearsAndRejectsBadDates() {
         val today = LocalDate.of(2026, 12, 20)
@@ -65,11 +65,11 @@ class Upgrade113Test {
         assertNull(PuzzleHistory.merge(tablet, PuzzleHistory().record(b, true, now = 50)).queued)
     }
 
-    @Test fun moveTimerRunsFromMoveOne() {
-        assertEquals(0, ThinkTime.BOOK_MOVES)
-        for (p in TimerPreset.entries) assertNotNull(p.secondsFor(1))
-        assertEquals(3, TimerPreset.BLITZ.secondsFor(1))
-        assertEquals(5, TimerPreset.STANDARD.secondsFor(1))
-        assertEquals(10, TimerPreset.DEEP.secondsFor(1))
+    @Test fun moveTimerStartsAtMoveSix() {
+        assertEquals(5, ThinkTime.BOOK_MOVES)
+        for (p in TimerPreset.entries) for (n in 1..5) assertNull(p.secondsFor(n))
+        assertEquals(3, TimerPreset.BLITZ.secondsFor(6))
+        assertEquals(5, TimerPreset.STANDARD.secondsFor(6))
+        assertEquals(10, TimerPreset.DEEP.secondsFor(6))
     }
 }

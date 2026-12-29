@@ -30,8 +30,8 @@ android {
         applicationId = "com.mrchess.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 25
-        versionName = "1.15.5"
+        versionCode = 26
+        versionName = "1.16.0"
         buildConfigField("boolean", "CLOUD_SYNC", cloudSyncEnabled.toString())
         buildConfigField("String", "WEB_CLIENT_ID", "\"$webClientId\"")
         // Stockfish is built for arm64 only (see scripts/build_stockfish_android.sh).
@@ -77,7 +77,7 @@ android {
         unitTests.isIncludeAndroidResources = true
         // One process per test class, like a real app start: AndroidX's view-model factory, DataStore and
         // the engine are process-wide singletons that would otherwise keep the previous test's Application.
-        unitTests.all { it.setForkEvery(1) }
+        unitTests.all { it.setForkEvery(1); it.maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3) }
     }
 }
 

@@ -4,6 +4,9 @@ import com.mrchess.core.online.Elo
 import com.mrchess.core.online.MatchTicket
 import com.mrchess.core.online.Matchmaking
 import com.mrchess.core.online.RatingFilter
+import com.mrchess.core.online.TimeControl
+import com.mrchess.core.profile.GameCategory
+import com.mrchess.core.social.ChallengeLink
 import com.mrchess.core.rules.GameTimeline
 import com.mrchess.core.rules.Move
 import com.mrchess.core.rules.Pgn
@@ -80,6 +83,25 @@ class OnlineAndNavigationTest {
         val best = Matchmaking.bestOpponent(me, listOf(ticket("far", 1090, RatingFilter.ANY), ticket("near", 1010, RatingFilter.ANY), ticket("x", 1500, RatingFilter.ANY)), 2_000)
         assertEquals("near", best?.uid)
         assertNull(Matchmaking.bestOpponent(me, emptyList(), 0))
+    }
+
+    @Test fun classical45Plus30() {
+        val tc = TimeControl.byId("45+30")
+        assertEquals(TimeControl.CLASSICAL_45_30, tc)
+        assertEquals(45 * 60_000L, tc.initialMs)
+        assertEquals(30_000L, tc.incrementMs)
+        // White's untimed first move keeps the full clock; every later move gains 30 s.
+        assertEquals(tc.initialMs, tc.clockAfterMove(tc.initialMs, 0, 0))
+        assertEquals(tc.initialMs - 12_000 + 30_000, tc.clockAfterMove(tc.initialMs, 12_000, 1))
+        assertEquals(30_000L, tc.clockAfterMove(1_000, 5_000, 9))
+        // It only pairs publicly with the same control, and a challenge link carries it.
+        assertTrue(!Matchmaking.compatible(ticket("a", 1000, RatingFilter.ANY, tc.id), ticket("b", 1000, RatingFilter.ANY), 2_000))
+        assertTrue(Matchmaking.compatible(ticket("a", 1000, RatingFilter.ANY, tc.id), ticket("b", 1000, RatingFilter.ANY, tc.id), 2_000))
+        val c = ChallengeLink.Challenge("ABC234", "alice", tc, "white", false)
+        assertEquals(c, ChallengeLink.parse(ChallengeLink.build(c)))
+        assertTrue("45+30" in ChallengeLink.challengeMessage(c))
+        assertEquals(GameCategory.CLASSICAL, GameCategory.of("ONLINE", "Online ${tc.label}"))
+        assertEquals(4, TimeControl.entries.map { it.group }.distinct().size)
     }
 
     @Test fun eloMovesBothWays() {
