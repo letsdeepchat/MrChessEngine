@@ -51,7 +51,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import com.mrchess.app.ui.theme.MrChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,7 +59,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.mrchess.app.ui.theme.MrSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -394,10 +394,10 @@ private fun AccountCard(cloud: CloudUi, email: String?) {
 private fun FilterRows(st: ProfileUiState, c: ProfileController) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TimeRange.entries.forEach { t -> FilterChip(selected = st.range == t, onClick = { c.setRange(t) }, label = { Text(t.label, maxLines = 1, softWrap = false) }) }
+            TimeRange.entries.forEach { t -> MrChip(selected = st.range == t, onClick = { c.setRange(t) }, label = { Text(t.label, maxLines = 1, softWrap = false) }) }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ModeFilter.entries.forEach { m -> FilterChip(selected = st.mode == m, onClick = { c.setMode(m) }, label = { Text(m.label, maxLines = 1, softWrap = false) }) }
+            ModeFilter.entries.forEach { m -> MrChip(selected = st.mode == m, onClick = { c.setMode(m) }, label = { Text(m.label, maxLines = 1, softWrap = false) }) }
         }
     }
 }
@@ -706,18 +706,12 @@ private fun ChallengeDialog(
                         }
                     }
                 }
-                Text("Time control", style = MaterialTheme.typography.labelMedium)
-                // Bullet | Blitz | Rapid | Classical (Total 45+30), scrolling sideways in the narrow dialog.
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TimeControl.entries.forEach { x ->
-                        FilterChip(selected = tc == x, onClick = { tc = x }, label = { Text("${x.group.label} · ${x.short}") })
-                    }
-                }
+                TimeControlDropdown(tc, Modifier.fillMaxWidth()) { tc = it }
                 Text("Your colour", style = MaterialTheme.typography.labelMedium)
                 StickyTabs(listOf("white", "random", "black"), color, { it.replaceFirstChar(Char::uppercase) }) { color = it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (rated) "Rated (changes online rating)" else "Casual (no rating change)", modifier = Modifier.weight(1f))
-                    Switch(rated, { rated = it })
+                    MrSwitch(rated, { rated = it })
                 }
                 SecondaryButton(onClick = { onSend(target?.username, target?.uid, tc, color, rated, true) }) { ButtonLabel("Send to a contact…") }
             }

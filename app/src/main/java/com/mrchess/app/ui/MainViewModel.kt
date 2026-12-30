@@ -15,6 +15,11 @@ import com.mrchess.app.vision.ImageToFen
 import com.mrchess.app.ui.theme.MrTokens
 import com.mrchess.app.ui.theme.ThemeColor
 import com.mrchess.app.vision.Recognition
+import com.mrchess.app.data.ReviewDatabase
+import com.mrchess.app.premium.QuotaStatus
+import com.mrchess.app.premium.ShopState
+import com.mrchess.core.importer.PublicGame
+import com.mrchess.core.premium.Tier
 import com.mrchess.core.rules.GameTimeline
 import com.mrchess.core.rules.Pgn
 import com.mrchess.core.rules.Position
@@ -103,7 +108,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ctx, viewModelScope, mode, sounds, history,
             timerEnabled = mrApp.settings.moveTimer, timerPreset = mrApp.settings.timerPreset,
             coach = mrApp.settings.liveCoach, setCoach = mrApp.settings::setLiveCoach,
+            quota = mrApp.quota, insightsOn = mrApp.settings.showMoveAccuracy, onLocked = { openSheet(InfoSheet.PREMIUM) }, onGameEnded = mrApp.ads::gameFinished,
         )
+
+    // ------------------------------------------------------------------ plans, daily reviews, ads
+
+    val tier: StateFlow<Tier> get() = mrApp.quota.tier
+    val shop: StateFlow<ShopState> get() = mrApp.entitlements.shop
+    val quota: StateFlow<QuotaStatus> get() = mrApp.quota.status
+    val ads get() = mrApp.ads
+    /** Debug builds only: pretend to own a plan. */
+    val debugTier get() = mrApp.debugTier
+    fun resetReviews() = mrApp.quota.resetForTesting()
+    fun buy(activity: Activity, plan: Tier) = mrApp.entitlements.buy(activity, plan)
+    private val _restoring = MutableStateFlow(false)
+    val restoring: StateFlow<Boolean> = _restoring
+    fun restorePurchases() {
+        if (_restoring.value) return
+        _restoring.value = true
+        viewModelScope.launch {
+            _message.value = mrApp.entitlements.restore()
+            _restoring.value = false
+        }
+    }
+
+    /** Games from Chess.com and Lichess. */
+    val gamesImport by lazy {
+        ImportController(viewModelScope, ReviewDatabase.get(ctx).imported(), ctx.getSharedPreferences("mrchess_import", android.content.Context.MODE_PRIVATE), { Connectivity.isOnline(ctx) })
+    }
+    fun reviewImported(g: PublicGame) {
+        viewModelScope.launch {
+            val t = withContext(Dispatchers.Default) { runCatching { GameTimeline.fromGame(Pgn.parse(g.pgn), atEnd = false).withTag(WorkspaceController.GAME_ID, g.id) }.getOrNull() }
+                ?: run { _message.value = "Could not open that game"; return@launch }
+            openReview(t, "${g.white} vs ${g.black}")
+            if (g.userSide == Side.BLACK && _reviewWs.value?.state?.value?.flipped == false) _reviewWs.value?.flip()
+        }
+    }
 
     /** ⋮ "Move timer" (Play Bot and Two Player think time); persisted. */
     val moveTimer: StateFlow<Boolean> get() = mrApp.settings.moveTimer
@@ -181,7 +221,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val onlineController: OnlineController by lazy {
         OnlineController(ctx, viewModelScope, online, mrApp.settings, sounds, history, username, onReview = ::reviewOnline, onRatingChanged = ::pushProfileSoon,
-            onGameFinished = { opp, room -> profile.onGameFinished(opp, room) })
+            onGameFinished = { opp, room -> mrApp.ads.gameFinished(); profile.onGameFinished(opp, room) })
     }
 
     /** Puzzles, Learn and social state per account, synced to users/{uid}/data with an offline queue. */
@@ -311,6 +351,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             history.requestSync() // background, and skipped while offline
         }
         viewModelScope.launch { soundPack.collect { sounds.pack = it } }
+        viewModelScope.launch { mrApp.entitlements.messages.collect { _message.value = it } }
+        mrApp.quota.refresh()
+        mrApp.entitlements.refresh() // silent: restores the plan at every launch
     }
 
     fun go(s: Screen) {
@@ -338,7 +381,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (appVisible == v) return
         appVisible = v
         activate()
-        if (v) progressSync.requestSync()
+        if (v) {
+            progressSync.requestSync()
+            mrApp.quota.refresh() // a new day may have begun
+            mrApp.entitlements.refresh()
+        }
     }
 
     fun openSoundSheet() { _showSoundSheet.value = true }
@@ -494,6 +541,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun importImage(uri: Uri) {
+        gamesImport.setSource(ImportSource.MANUAL)
         _screen.value = Screen.IMPORT
         closeImported()
         _import.update { it.copy(recognizing = true, recognition = null, error = null) }
@@ -556,6 +604,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var reviewOrigin: ReviewOrigin? = null
 
     private fun openReview(t: GameTimeline, title: String, recordId: String? = null, origin: ReviewOrigin? = currentOrigin()) {
+        // The daily limit is checked here once for every way into Review.
+        if (!mrApp.quota.allows(t.tags[WorkspaceController.GAME_ID] ?: WorkspaceController.gameIdOf(t))) { openSheet(InfoSheet.PREMIUM); return }
         reviewOrigin = origin
         _reviewWs.value?.setActive(false)
         val c = controller(SessionMode.POST_GAME_REVIEW)
@@ -630,7 +680,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val st = c.state.value
         if (st.timeline.nodes.isEmpty()) return
         openReview(st.timeline.toStart(), st.title)
-        if (fromMove1) _reviewWs.value?.startReview()
+        if (fromMove1 && _screen.value == Screen.REVIEW) _reviewWs.value?.startReview()
     }
 
     override fun onCleared() {

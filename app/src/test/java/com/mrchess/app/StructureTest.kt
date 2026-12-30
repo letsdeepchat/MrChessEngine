@@ -56,13 +56,14 @@ class StructureTest(private val qualifiers: String, private val font: Float) {
         val practice = chapters.firstNotNullOf { ch -> ch.lessons.firstOrNull { it.practice != null }?.let { ch to it } }
         vm.learn.openLesson(practice.first, practice.second); see("practice"); vm.learn.back()
 
-        app.go(Screen.IMPORT); see("import")
+        app.go(Screen.IMPORT); vm.gamesImport.setSource(com.mrchess.app.ui.ImportSource.MANUAL); see("import")
         vm.setImportText("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4"); vm.importText(); see("import-analysis")
         vm.reviewFrom(vm.importWorkspace.value!!); see("review")
         for ((name, r) in seen) assertEquals("$name at $qualifiers x$font", seen["play-bot"], r)
     }
 
     @Test fun fiveTabsAndMoreHoldsTheRest() = app { app ->
+        app.vm.debugTier.set(com.mrchess.core.premium.Tier.FREE); app.settle()
         val vm = app.vm
         assertEquals(1, Screen.entries.count { it == Screen.MORE })
         val tabs = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab))

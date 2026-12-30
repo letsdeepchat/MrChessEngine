@@ -51,6 +51,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.SolidColor
+import com.mrchess.app.ui.theme.AccentBrush
+import com.mrchess.app.ui.theme.accentTint
 import com.mrchess.app.ui.theme.MrTokens
 import com.mrchess.app.ui.theme.tabular
 
@@ -88,7 +91,7 @@ internal fun JourneySectionHeader(s: JourneySection, number: Int, accent: Color)
         color = MrTokens.BgSurface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Row(Modifier.background(accent.copy(alpha = 0.10f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.background(accentTint(0.26f, MrTokens.BgSurface)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("SECTION $number · ${s.stage.uppercase()}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(s.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -149,8 +152,9 @@ internal fun JourneyNodeRow(n: JourneyNode, index: Int, count: Int, accent: Colo
             CircularProgressIndicator(
                 progress = { n.progress }, modifier = Modifier.fillMaxSize(), color = color, trackColor = color.copy(alpha = 0.28f), strokeWidth = 4.dp, strokeCap = StrokeCap.Round,
             )
-            Box(Modifier.size(NodeSize - 14.dp).clip(CircleShape).background(if (done || n.active) color else MrTokens.BgElevated), contentAlignment = Alignment.Center) {
-                Text(n.glyph, fontSize = 24.sp, maxLines = 1, color = if (done || n.active) MrTokens.OnAccentDark else MrTokens.TextPrimary)
+            // Next up: the full violet-blue blend. Still to come: the same blend as a tint.
+            Box(Modifier.size(NodeSize - 14.dp).clip(CircleShape).background(when { done -> SolidColor(color); n.active -> AccentBrush; else -> accentTint(0.34f, MrTokens.BgElevated) }), contentAlignment = Alignment.Center) {
+                Text(n.glyph, fontSize = 24.sp, maxLines = 1, color = when { done -> MrTokens.OnAccentDark; n.active -> MrTokens.OnGradient; else -> MrTokens.TextPrimary })
             }
             if (done) Box(
                 Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(MrTokens.BgCanvas).padding(2.dp).clip(CircleShape).background(MrTokens.SemanticEmerald),

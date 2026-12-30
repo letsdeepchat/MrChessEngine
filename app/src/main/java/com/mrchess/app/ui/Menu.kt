@@ -30,7 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.mrchess.app.ui.theme.MrSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -45,11 +45,14 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mrchess.app.ui.theme.MrLogo
 import com.mrchess.app.ui.theme.MrTokens
+import com.mrchess.app.ui.theme.ScrollHint
 
 /** One row of ⋮, More or Settings. The same objects are shown in every place, so they can't disagree. */
 @Immutable
@@ -97,8 +100,12 @@ internal fun OverflowMenu(groups: List<MenuGroup>) {
 @Composable
 internal fun MenuSheet(groups: List<MenuGroup>, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MrTokens.BgCanvas) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            groups.forEach { MenuCard(it, onAction = onDismiss) }
+        val scroll = rememberScrollState()
+        Box {
+            Column(Modifier.verticalScroll(scroll).padding(horizontal = 12.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                groups.forEach { MenuCard(it, onAction = onDismiss) }
+            }
+            ScrollHint(scroll)
         }
     }
 }
@@ -150,7 +157,7 @@ private fun MenuRowView(r: MenuRow, onAction: () -> Unit) {
         }
         Spacer(Modifier.width(8.dp))
         when {
-            r.checked != null -> Switch(r.checked, onCheckedChange = null, Modifier.scale(0.85f))
+            r.checked != null -> MrSwitch(r.checked, onCheckedChange = null, Modifier.scale(0.85f))
             r.selected != null -> RadioButton(r.selected, onClick = null)
             else -> {
                 if (r.badge != null) Text(r.badge, style = MaterialTheme.typography.labelMedium, color = MrTokens.AccentPrimaryLight, maxLines = 1)
@@ -165,6 +172,7 @@ private fun MenuRowView(r: MenuRow, onAction: () -> Unit) {
 internal fun ScreenHeader(title: String, onBack: (() -> Unit)? = null, menu: List<MenuGroup> = emptyList(), extras: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().heightIn(min = HeaderH).padding(start = if (onBack == null) 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) }
+        else if (LocalDensity.current.fontScale <= 1.2f) { MrLogo(28.dp); Spacer(Modifier.width(10.dp)) } // large fonts need the room
         Text(tr(title), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         extras()
         if (menu.isNotEmpty()) OverflowMenu(menu)

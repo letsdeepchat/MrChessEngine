@@ -1,3 +1,5 @@
 <resources>
-    <style name="Theme.MrChess" parent="android:Theme.Material.NoActionBar" />
+    <style name="Theme.MrChess" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#13111F</item>
+    </style>
 </resources>

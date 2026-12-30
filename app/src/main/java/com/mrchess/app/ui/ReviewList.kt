@@ -54,10 +54,12 @@ fun ReviewList(
     /** Profile card at the top (falls back to the plain backup card). */
     header: (@Composable () -> Unit)? = null,
     onBack: () -> Unit = {},
+    quota: com.mrchess.app.premium.QuotaStatus? = null,
 ) {
     var confirmClear by remember { mutableStateOf(false) }
     Column {
     ScreenHeader("Review", onBack)
+    if (quota != null) QuotaBadge(quota, Modifier.padding(horizontal = 12.dp))
     LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         item {
             Spacer(Modifier.height(12.dp))

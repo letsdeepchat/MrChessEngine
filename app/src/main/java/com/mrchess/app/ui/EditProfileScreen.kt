@@ -49,7 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.mrchess.app.ui.theme.MrSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
@@ -221,7 +221,7 @@ fun EditProfileScreen(
                         Text("Show age on public profile", style = MaterialTheme.typography.bodyLarge)
                         Text("Only your age is shown, never the date.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(showAge, { showAge = it }, enabled = birthDate != null && birthError == null)
+                    MrSwitch(showAge, { showAge = it }, enabled = birthDate != null && birthError == null)
                 }
 
                 HorizontalDivider()

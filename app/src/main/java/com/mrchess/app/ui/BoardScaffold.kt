@@ -1,6 +1,7 @@
 package com.mrchess.app.ui
 
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -20,10 +21,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -43,6 +49,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.mrchess.app.ui.theme.AccentBrush
 import com.mrchess.app.ui.theme.MrTokens
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -60,7 +69,7 @@ private val MeterH = 12.dp
 internal val DockRowH = 48.dp
 /** Smallest board, for split screen and tiny windows. */
 private val MinBoard = 160.dp
-private val HandleH = 14.dp
+private val HandleH = 24.dp
 /** px/s: a flick faster than this decides which way the panel goes. */
 private const val SETTLE_SPEED = 300f
 
@@ -90,6 +99,9 @@ internal fun Density.boardFrame(w: Int, h: Int): BoardFrame {
 class PanelState {
     internal var lift by mutableFloatStateOf(0f)
     internal var max = 0f
+
+    /** Pulled up: the list covers the board. */
+    val open by derivedStateOf { lift > 0f && lift >= max * 0.9f }
 
     internal suspend fun settle(open: Boolean) = animate(lift, if (open) max else 0f) { v, _ -> lift = v }
     suspend fun collapse() { if (lift > 0f) settle(false) }
@@ -179,6 +191,9 @@ internal fun BoardScaffold(
 @Composable
 private fun Panel(state: PanelState, content: @Composable ColumnScope.() -> Unit) {
     val scope = rememberCoroutineScope()
+    val list = rememberScrollState()
+    val lifted by remember { derivedStateOf { state.lift > state.max / 2 && state.lift > 0f } }
+    val turn by animateFloatAsState(if (lifted) 180f else 0f, label = "panelChevron")
     // Typing into a field of the panel needs room above the keyboard.
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     LaunchedEffect(typing) { if (typing) state.settle(true) }
@@ -187,10 +202,16 @@ private fun Panel(state: PanelState, content: @Composable ColumnScope.() -> Unit
             Box(
                 Modifier.fillMaxWidth().height(HandleH)
                     .draggable(rememberDraggableState { d -> state.drag(-d) }, Orientation.Vertical, onDragStopped = { v -> state.settle(if (abs(v) > SETTLE_SPEED) v < 0 else state.lift > state.max / 2) })
-                    .clickable(onClickLabel = "Show more or less") { scope.launch { state.toggle() } },
+                    .clickable(onClickLabel = if (lifted) "Show less" else "Show more") { scope.launch { if (lifted) list.animateScrollTo(0); state.toggle() } }
+                    .semantics { contentDescription = "Details" },
                 contentAlignment = Alignment.Center,
-            ) { Box(Modifier.size(36.dp, 4.dp).background(MrTokens.TextMuted, RoundedCornerShape(50))) }
-            Column(Modifier.fillMaxWidth().weight(1f).nestedScroll(state.scroll).verticalScroll(rememberScrollState()), content = content)
+            ) {
+                // ↓ while more is hidden below, ↑ to fold it away again, nothing when it all fits.
+                if (lifted || list.canScrollForward) Box(
+                    Modifier.size(44.dp, 20.dp).background(AccentBrush, RoundedCornerShape(50)), contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp).rotate(turn), tint = MrTokens.OnGradient) }
+            }
+            Column(Modifier.fillMaxWidth().weight(1f).nestedScroll(state.scroll).verticalScroll(list), content = content)
         }
     }
 }

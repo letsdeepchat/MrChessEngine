@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Play, puzzles, engine, review, recognition and voice are fully offline. The network is used
-     only by Live TV (Lichess's public API) and, in the cloud build, sign-in, backup and online play. -->
+     only by Live TV (Lichess's public API), game import (Chess.com and Lichess), Google Play Billing,
+     ads on the free plan and, in the cloud build, sign-in, backup and online play. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
@@ -25,6 +26,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.MrChess"
         tools:targetApi="36">
+
+        <!-- AdMob app id: see docs/SETUP.md. Debug builds always use Google's sample id. -->
+        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobAppId}" />
 
         <activity
             android:name=".MainActivity"

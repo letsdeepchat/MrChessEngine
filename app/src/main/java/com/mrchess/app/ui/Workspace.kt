@@ -58,13 +58,13 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import com.mrchess.app.ui.theme.MrChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.mrchess.app.ui.theme.MrSwitch
 import androidx.compose.material3.Text
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -106,7 +106,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.border
+import com.mrchess.app.premium.QuotaStatus
+import com.mrchess.app.ui.theme.ScrollHint
+import com.mrchess.app.ui.theme.DropdownGroup
+import com.mrchess.app.ui.theme.DropdownSelector
 import com.mrchess.app.ui.theme.MrTokens
+import com.mrchess.core.learn.TimerPreset
 import com.mrchess.app.ui.theme.TNUM
 import com.mrchess.core.review.MovePoints
 import com.mrchess.core.review.MoveQuality
@@ -178,6 +183,19 @@ data class WorkspaceHooks(
     val predictions: Boolean = false,
     /** ⋮ "Move timer" is on: its row keeps its place above the board even while nothing counts down. */
     val timerRow: Boolean = false,
+    /** Today's reviews, for the badge in Game Summary. */
+    val quota: QuotaStatus = QuotaStatus(null, null),
+    val onUpgrade: () -> Unit = {},
+    /** The player closed the summary of a finished game: the one place where a full-screen ad may appear. */
+    val onSummaryLeft: () -> Unit = {},
+    /** Play Bot and Two Player: the two dropdowns shown until the first move. */
+    val setup: GameSetup? = null,
+)
+
+/** What the dropdowns under the Play boards read and write: the same stored settings as ⋮ and Settings. */
+class GameSetup(
+    /** null = the move timer is off. */
+    val timer: TimerPreset?, val onTimer: (TimerPreset?) -> Unit, val onSeating: (TwoPlayerView) -> Unit,
 )
 
 /**
@@ -258,7 +276,7 @@ fun UnifiedChessWorkspace(
                     ) { Text("Show coach", color = CardText, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp), style = MaterialTheme.typography.labelMedium) }
                 }
                 Row(Modifier.fillMaxWidth().height(StatusRowH).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (hooks.showAccuracy) LiveAccuracy(st, Modifier)
+                    if (hooks.showAccuracy) if (st.insightsLocked) LockedPill(hooks.onUpgrade) else LiveAccuracy(st, Modifier)
                     if (hooks.timerRow) Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { ThinkTimer(st, c, Modifier) }
                 }
             },
@@ -266,7 +284,8 @@ fun UnifiedChessWorkspace(
             below = {
                 ActionBar(st, c)
                 GameActionBar(actions)
-                if (hooks.predictions && st.canPredict && (st.selected != null || st.prediction != null)) PredictionBar(st, c)
+                if (hooks.predictions && !st.insightsLocked && st.canPredict && (st.selected != null || st.prediction != null)) PredictionBar(st, c)
+                else if (hooks.setup != null && !hasMoves && !st.gameOver && !st.analysisMode && (st.mode == SessionMode.PLAY_AI || st.mode == SessionMode.TWO_PLAYER)) GameSetupRow(st, c, hooks, hooks.setup)
                 else ModeBar(st, c)
             },
         ) {
@@ -302,7 +321,7 @@ fun UnifiedChessWorkspace(
     }
 
     if (st.showSummary) SummaryDialog(
-        st, c,
+        st, c, hooks,
         onShare = { hooks.onShare(shareText(st)) },
         onNewGame = { c.closeSummary(); newGame() },
         onStartReview = {
@@ -540,7 +559,10 @@ private fun Header(st: WorkspaceState, c: WorkspaceController, menu: List<MenuGr
     val opening by c.opening.collectAsState()
     ShellHeader(
         opening, st.timeline.currentPly == 0 && com.mrchess.core.review.OpeningBook.isStart(st.position), st.title,
-        menu.withMatchRows(listOf(summaryRow(st, c::openSummary))),
+        menu.withMatchRows(buildList {
+            add(summaryRow(st, c::openSummary))
+            if (st.mode == SessionMode.PLAY_AI) add(MenuRow("Analysis mode", "Play both sides yourself, the bot stays out", Icons.Filled.QueryStats, checked = st.analysisMode) { c.toggleAnalysisMode() })
+        }),
     )
 }
 
@@ -561,6 +583,7 @@ internal fun ShellHeader(
 ) {
     Row(Modifier.fillMaxWidth().heightIn(min = HeaderH).padding(start = if (onBack == null) 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        else { com.mrchess.app.ui.theme.MrLogo(28.dp); Spacer(Modifier.width(8.dp)) }
         Column(Modifier.weight(1f)) {
             val openingText = opening?.name ?: if (atStart) "Starting position" else null
             if (openingText != null) {
@@ -724,18 +747,44 @@ internal fun NavButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     }
 }
 
+/** The levels of the Level dropdown; the New Game dialog offers every step in between. */
+private val BotLevels = listOf(
+    DropdownGroup("Beginner", listOf(800, 1100)), DropdownGroup("Club player", listOf(1350, 1500, 1600, 1800)),
+    DropdownGroup("Expert", listOf(2000, 2200, 2400)), DropdownGroup("Master", listOf(2600, 2800, 3000, 3200)),
+)
+private fun botLevel(elo: Int) = if (elo >= 3200) "Full strength" else "Elo $elo"
+
+/** Until the first move: who sits opposite (bot level or seating) and the move timer, side by side. */
+@Composable
+private fun GameSetupRow(st: WorkspaceState, c: WorkspaceController, hooks: WorkspaceHooks, setup: GameSetup) {
+    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (st.mode == SessionMode.PLAY_AI) DropdownSelector(
+            "Level", st.elo, if (BotLevels.any { st.elo in it.items }) BotLevels else listOf(DropdownGroup("Your level", listOf(st.elo))) + BotLevels,
+            ::botLevel, { elo ->
+                val color = if (st.userSide == Side.BLACK) SideChoice.BLACK else SideChoice.WHITE
+                c.newGame(color.resolve(), elo)
+                hooks.onBotGameStarted(elo, color, true)
+            }, Modifier.weight(1f),
+        ) else DropdownSelector("Seating", st.twoPlayerView, listOf(DropdownGroup(null, TwoPlayerView.entries)), TwoPlayerView::label, setup.onSeating, Modifier.weight(1f), short = TwoPlayerView::short)
+        DropdownSelector<TimerPreset?>(
+            "Move timer", setup.timer, listOf(DropdownGroup(null, listOf(null)), DropdownGroup("Time per move", TimerPreset.entries)),
+            { it?.let { p -> "${p.label} · ${p.detail}" } ?: "Off" }, setup.onTimer, Modifier.weight(1f), short = { it?.label ?: "Off" },
+        )
+    }
+}
+
 @Composable
 private fun ModeBar(st: WorkspaceState, c: WorkspaceController) {
     Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         when (st.mode) {
-            SessionMode.PLAY_AI -> FilterChip(selected = st.analysisMode, onClick = c::toggleAnalysisMode, label = { Text("Analysis mode") })
+            SessionMode.PLAY_AI -> MrChip(selected = st.analysisMode, onClick = c::toggleAnalysisMode, label = { Text("Analysis mode") })
             SessionMode.TWO_PLAYER -> Text(st.twoPlayerView.short, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             else -> Text("Analysis board", style = MaterialTheme.typography.labelLarge)
         }
         Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
         Text(tr("Live coach"), style = MaterialTheme.typography.labelLarge, maxLines = 1)
         Spacer(Modifier.width(8.dp))
-        Switch(checked = st.liveCoach, onCheckedChange = { c.toggleLiveCoach() })
+        MrSwitch(checked = st.liveCoach, onCheckedChange = { c.toggleLiveCoach() })
     }
 }
 
@@ -863,23 +912,26 @@ private fun TagChip(text: String) {
  * from Brilliant to Blunder, then the overall Game Rating and accuracy, then accuracy per phase.
  */
 @Composable
-internal fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: () -> Unit, onNewGame: () -> Unit, onStartReview: () -> Unit) {
+internal fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, hooks: WorkspaceHooks, onShare: () -> Unit, onNewGame: () -> Unit, onStartReview: () -> Unit) {
     val sum = st.summary
     val maxH = (LocalConfiguration.current.screenHeightDp * 0.9f).dp
     val moves = st.timeline.nodes
     val opening = remember(moves.size, moves.lastOrNull()?.uci) { com.mrchess.core.review.OpeningTracker.ofGame(st.timeline) }
-    Dialog(onDismissRequest = c::closeSummary, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val close = { c.closeSummary(); if (st.gameOver && st.mode != SessionMode.POST_GAME_REVIEW) hooks.onSummaryLeft() }
+    val scroll = rememberScrollState()
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             color = CardBg, contentColor = CardText, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, CardBorder), shadowElevation = 8.dp,
             modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = maxH),
         ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Box {
+            Column(Modifier.verticalScroll(scroll).padding(16.dp)) {
                 // ---- summary header
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.QueryStats, null, Modifier.size(20.dp), tint = MrTokens.AccentPrimary)
                     Spacer(Modifier.width(6.dp))
                     Text("Engine Review", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    IconButton(onClick = c::closeSummary) { Icon(Icons.Filled.Close, "Close", tint = CardText) }
+                    IconButton(onClick = close) { Icon(Icons.Filled.Close, "Close", tint = CardText) }
                 }
                 val w = st.timeline.tags["White"] ?: "White"
                 val b = st.timeline.tags["Black"] ?: "Black"
@@ -893,6 +945,12 @@ internal fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: 
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                         )
                     }
+                }
+                if (sum.total > 0) QuotaBadge(hooks.quota, Modifier.padding(top = 8.dp))
+                if (st.insightsLocked) {
+                    LockedCard("Accuracy, move quality and the step-by-step review of this game are locked.", hooks.onUpgrade, Modifier.padding(vertical = 10.dp))
+                    SecondaryButton(onNewGame, Modifier.fillMaxWidth()) { Icon(Icons.Filled.Add, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); ButtonLabel("New Game") }
+                    return@Column
                 }
                 if (sum.total == 0) { Spacer(Modifier.height(8.dp)); Text("Play some moves first.", color = CardMuted); return@Column }
                 if (sum.annotated < sum.total) Text("Analysed ${sum.annotated} of ${sum.total} moves…", color = CardMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
@@ -996,6 +1054,8 @@ internal fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, onShare: 
                 }
                 Spacer(Modifier.height(8.dp))
                 GradientButton(onStartReview, Modifier.fillMaxWidth()) { ButtonLabel("Start Review") }
+            }
+            ScrollHint(scroll)
             }
         }
     }
@@ -1115,7 +1175,7 @@ fun NewGameDialog(initialElo: Int, initialColor: SideChoice, onDismiss: () -> Un
                 }
                 Spacer(Modifier.height(4.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SideChoice.entries.forEach { ch -> FilterChip(color == ch, { color = ch }, { Text(ch.label, maxLines = 1) }, Modifier.heightIn(min = 48.dp)) }
+                    SideChoice.entries.forEach { ch -> MrChip(color == ch, { color = ch }, { Text(ch.label, maxLines = 1) }, Modifier.heightIn(min = 48.dp)) }
                 }
             }
         },

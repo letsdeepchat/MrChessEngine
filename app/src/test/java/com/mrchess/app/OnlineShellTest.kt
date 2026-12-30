@@ -7,12 +7,16 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.mrchess.app.ui.OnlineController
 import com.mrchess.app.ui.OnlinePhase
 import com.mrchess.app.ui.OnlineScreen
 import com.mrchess.app.ui.theme.MrChessTheme
+import com.mrchess.core.online.MatchEvent
+import com.mrchess.core.online.MatchProposal
 import com.mrchess.core.online.TimeControl
+import kotlinx.coroutines.runBlocking
 import com.mrchess.core.rules.Sq
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,9 +49,11 @@ class OnlineShellTest {
         val online = FakeOnline()
         val c = OnlineController(app, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), online, app.settings, app.sounds, app.history, MutableStateFlow("me"), { _, _ -> })
         rule.setContent { MrChessTheme { val st by c.state.collectAsState(); androidx.compose.material3.Surface { OnlineScreen(st, c, "me", emptyList(), {}, null) } } }
-        rule.onNodeWithText("Total 45+30", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Blitz 3+0", useUnmergedTree = true).assertIsDisplayed()
         shot("online-lobby")
-        rule.onNodeWithText("Total 45+30", useUnmergedTree = true).performClick()
+        rule.onNodeWithText("Blitz 3+0", useUnmergedTree = true).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Total 45+30", useUnmergedTree = true).performScrollTo().performClick()
         assertEquals(TimeControl.CLASSICAL_45_30, c.state.value.timeControl)
         rule.onNodeWithText("Find Match").performClick()
         rule.waitForIdle()
@@ -68,6 +74,38 @@ class OnlineShellTest {
         rule.onNodeWithText("You lost").assertIsDisplayed()
         shot("online-finished")
         assertTrue(c.state.value.ratingChange!! < 0)
+    }
+
+    /** Signing in, searching, the offer of another player, no match, and a failure with its reason: each has its own words. */
+    @Test fun everyStateOfTheSearchIsShown() {
+        val app = ApplicationProvider.getApplicationContext<MrChessApp>()
+        val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
+        shadowOf(cm).setNetworkCapabilities(cm.activeNetwork, org.robolectric.shadows.ShadowNetworkCapabilities.newInstance().also { shadowOf(it).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) })
+        val online = ScriptedOnline()
+        val c = OnlineController(app, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), online, app.settings, app.sounds, app.history, MutableStateFlow("me"), { _, _ -> })
+        c.setTimeControl(TimeControl.BLITZ_3)
+        rule.setContent { MrChessTheme { val st by c.state.collectAsState(); androidx.compose.material3.Surface { OnlineScreen(st, c, "me", emptyList(), {}, null) } } }
+        fun send(e: MatchEvent) { runBlocking { online.events.send(e) }; BoardRig.advance(20); rule.waitForIdle() }
+
+        rule.onNodeWithText("Find Match").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Signing in…").assertIsDisplayed(); shot("online-signing-in")
+        online.signIn.complete(Result.success("me")); BoardRig.advance(20); rule.waitForIdle()
+        send(MatchEvent.Searching(800..1200)); rule.onNodeWithText("Searching… Blitz, 800–1200").assertIsDisplayed(); shot("online-searching")
+        send(MatchEvent.Proposed(MatchProposal("p1", "rapid_rita", 1430, TimeControl.RAPID_10, false)))
+        rule.onNodeWithText("Play @rapid_rita (1430)?").assertIsDisplayed(); shot("online-proposal")
+        rule.onNodeWithText("Decline / Keep Waiting").performClick(); rule.waitForIdle()
+        assertEquals(listOf("p1" to false), online.answers); assertEquals(OnlinePhase.SEARCHING, c.state.value.phase)
+        send(MatchEvent.Proposed(MatchProposal("p2", "bob", 1100, TimeControl.BULLET_1, false)))
+        rule.onNodeWithText("Accept").performClick(); rule.waitForIdle()
+        assertEquals("p2" to true, online.answers.last()); assertEquals("not before both agree", OnlinePhase.PROPOSAL, c.state.value.phase)
+        send(MatchEvent.Searching(700..1300, true)); assertEquals(OnlinePhase.SEARCHING, c.state.value.phase)
+        send(MatchEvent.NoMatch); online.events.close(); BoardRig.advance(20); rule.waitForIdle()
+        rule.onNodeWithText("No match found").assertIsDisplayed(); shot("online-no-match")
+
+        online.reset(); online.signIn.complete(Result.failure(IllegalStateException("Anonymous sign-in is switched off.")))
+        rule.onNodeWithText("Search again").performClick(); BoardRig.advance(20); rule.waitForIdle()
+        rule.onNodeWithText("Sign-in unavailable. Please retry").assertIsDisplayed(); shot("online-failed")
+        rule.onNodeWithText("Retry").assertIsDisplayed()
     }
 
     private fun shot(name: String) {

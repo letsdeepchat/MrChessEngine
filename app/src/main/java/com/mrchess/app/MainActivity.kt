@@ -15,11 +15,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -28,15 +24,14 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.NavigationBarItemDefaults
 import com.mrchess.app.ui.theme.MrChessTheme
+import com.mrchess.app.ui.theme.BottomTab
+import com.mrchess.app.ui.theme.MrBottomBar
 import com.mrchess.app.ui.theme.MrTokens
+import com.mrchess.app.ui.theme.landingBackground
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,9 +39,6 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.CompositionLocalProvider
@@ -67,6 +59,13 @@ import com.mrchess.app.ui.ShareIntent
 import com.mrchess.app.ui.LocalBoardTheme
 import com.mrchess.app.ui.ImportScreen
 import com.mrchess.app.ui.InfoSheets
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.unit.dp
+import com.mrchess.app.ads.AdBanner
+import com.mrchess.app.ui.ImportSource
+import com.mrchess.app.ui.InfoSheet
+import com.mrchess.app.ui.PremiumPlans
+import com.mrchess.app.ui.GameSetup
 import com.mrchess.app.ui.MenuGroup
 import com.mrchess.app.ui.MoreScreen
 import com.mrchess.app.ui.SettingsScreen
@@ -121,6 +120,7 @@ class MainActivity : ComponentActivity() {
                 val authBusy by vm.authBusy.collectAsStateWithLifecycle()
                 val botDefaults by vm.botDefaults.collectAsStateWithLifecycle()
                 val moveTimer by vm.moveTimer.collectAsStateWithLifecycle()
+                val timerPreset by vm.timerPreset.collectAsStateWithLifecycle()
                 val showAccuracy by vm.showMoveAccuracy.collectAsStateWithLifecycle()
                 val predictions by vm.movePredictions.collectAsStateWithLifecycle()
                 val showMoveHints by vm.showMoveHints.collectAsStateWithLifecycle()
@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
                 val showProfile by vm.showProfile.collectAsStateWithLifecycle()
                 val sheet by vm.sheet.collectAsStateWithLifecycle()
                 val language by vm.language.collectAsStateWithLifecycle()
+                val quota by vm.quota.collectAsStateWithLifecycle()
                 val menus = sharedMenus(vm)
                 val learnBoardOpen = screen == Screen.LEARN && vm.learn.state.collectAsStateWithLifecycle().value.boardOpen
                 val signingOut by vm.signingOut.collectAsStateWithLifecycle()
@@ -164,6 +165,12 @@ class MainActivity : ComponentActivity() {
                     predictions = predictions && (c === vm.play || c === vm.twoPlayer),
                     timerRow = moveTimer && (c === vm.play || c === vm.twoPlayer),
                     showMoveHints = showMoveHints || (c !== vm.play && c !== vm.twoPlayer),
+                    quota = quota,
+                    onUpgrade = { vm.openSheet(InfoSheet.PREMIUM) },
+                    onSummaryLeft = { vm.ads.afterSummary(this@MainActivity) },
+                    setup = if (c === vm.play || c === vm.twoPlayer) GameSetup(
+                        timerPreset.takeIf { moveTimer }, { p -> vm.setMoveTimer(p != null); p?.let(vm::setTimerPreset) }, vm::setTwoPlayerView,
+                    ) else null,
                 )
                 if (showWelcome == null) return@CompositionLocalProvider // settings still loading: avoid a flash of the wrong screen
                 if (showWelcome == true || showAuth) {
@@ -185,29 +192,14 @@ class MainActivity : ComponentActivity() {
                 // screen → Play) and only leave the app from the Play root. Dialogs, sheets and the
                 // profile screen register their own handlers above this one.
                 BackHandler(enabled = screen != Screen.PLAY) { if (!vm.onBack()) finish() }
+                // Past the welcome screen, never at a cold first launch: consent, then ads (free plan only).
+                LaunchedEffect(quota.limit) { vm.ads.start(this@MainActivity) }
                 Scaffold(
+                    modifier = Modifier.landingBackground(), containerColor = Color.Transparent, contentColor = MrTokens.TextPrimary,
                     bottomBar = {
-                        // Violet nav surface with a 1 dp top divider; the active tab sits in an accent pill.
-                        // The bar paints under the system navigation bar and pads its items above it
-                        // (edge-to-edge is enforced from API 35): a fixed 64 dp NavigationBar with its
-                        // default insets used to squeeze the icons under 3-button navigation.
-                        Column(Modifier.background(MrTokens.BgNavSurface).navigationBarsPadding()) {
-                            HorizontalDivider(thickness = 1.dp, color = MrTokens.BorderSubtle)
-                            NavigationBar(
-                                Modifier.heightIn(min = 64.dp), containerColor = MrTokens.BgNavSurface, tonalElevation = 0.dp,
-                                windowInsets = WindowInsets(0, 0, 0, 0),
-                            ) {
-                                val navColors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MrTokens.OnAccentDark, selectedTextColor = MrTokens.AccentPrimaryLight,
-                                    indicatorColor = MrTokens.AccentPrimary,
-                                    unselectedIconColor = MrTokens.TextSecondary, unselectedTextColor = MrTokens.TextSecondary,
-                                )
-                                for ((tab, icon, label) in Tabs) NavigationBarItem(
-                                    selected = if (tab == Screen.MORE) screen.inMore else screen == tab,
-                                    onClick = { vm.go(tab) }, icon = { Icon(icon, null) }, label = { NavLabel(tr(label)) }, colors = navColors,
-                                )
-                            }
-                        }
+                        MrBottomBar(Tabs.map { (tab, icon, label) ->
+                            BottomTab(tr(label), icon, if (tab == Screen.MORE) screen.inMore else screen == tab) { vm.go(tab) }
+                        })
                     },
                 ) { pad ->
                     // Every chessboard session keeps the screen on: Play (bot and online), 2 Player,
@@ -233,6 +225,7 @@ class MainActivity : ComponentActivity() {
                                             os, vm.onlineController, username, menus.common,
                                             onPlayMode = vm::setPlayMode,
                                             onSignIn = if (vm.cloudAvailable && account == null) vm::openAuth else null,
+                                            onLeft = { vm.ads.afterSummary(this@MainActivity) },
                                         )
                                     }
                                     PlayMode.TWO_PLAYER -> Workspace(vm.twoPlayer, menus.twoPlayer, hooks(vm.twoPlayer))
@@ -260,7 +253,7 @@ class MainActivity : ComponentActivity() {
                             }
                             Screen.TV -> {
                                 val ts by vm.tv.state.collectAsStateWithLifecycle()
-                                LiveTvScreen(ts, vm.tv, menus.common)
+                                LiveTvScreen(ts, vm.tv, menus.common) { AdBanner(vm.ads, Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) }
                             }
                             Screen.REVIEW -> reviewWs?.let { c ->
                                 val rs by c.state.collectAsStateWithLifecycle()
@@ -270,7 +263,7 @@ class MainActivity : ComponentActivity() {
                             } ?: ReviewList(
                                 saved, cloudUi,
                                 vm::reviewSaved, vm::deleteSaved, vm::clearHistory,
-                                header = profileCard, onBack = { vm.onBack() },
+                                header = profileCard, onBack = { vm.onBack() }, quota = quota,
                             )
                             Screen.MORE -> MoreScreen(username, saved.size, if (vm.cloudAvailable && account == null) vm::openAuth else null, vm)
                             Screen.SETTINGS -> SettingsScreen(menus, language, vm)
@@ -293,7 +286,14 @@ class MainActivity : ComponentActivity() {
                         ),
                     )
                 }
-                sheet?.let { InfoSheets(it, vm::closeSheet) }
+                sheet?.let {
+                    InfoSheets(it, vm::closeSheet) { manage ->
+                        val tier by vm.tier.collectAsStateWithLifecycle()
+                        val shop by vm.shop.collectAsStateWithLifecycle()
+                        val restoring by vm.restoring.collectAsStateWithLifecycle()
+                        PremiumPlans(tier, shop, quota, restoring, onBuy = { p -> vm.buy(this@MainActivity, p) }, onRestore = vm::restorePurchases, onManage = manage)
+                    }
+                }
                 if (themeSheet) BoardThemeSheet(theme, vm::setBoardTheme, vm::closeThemeSheet)
                 if (soundSheet) SoundPackSheet(soundPack, vm::setSoundPack, vm::closeSoundSheet)
                 message?.let { m ->
@@ -323,11 +323,6 @@ class MainActivity : ComponentActivity() {
             onDispose { window.clearFlags(flag) }
         }
     }
-
-    /** Bottom-bar label: one line, slightly smaller, so "2 Player" lines up with the other tabs. */
-    @Composable
-    private fun NavLabel(text: String) =
-        Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible, fontSize = 11.sp)
 
     /** Game review text (accuracy, game rating, move counts, PGN) to the Android share sheet. */
     private fun shareText(text: String) {
@@ -406,6 +401,7 @@ class MainActivity : ComponentActivity() {
         } else if (type == "text/plain") {
             intent.getStringExtra(Intent.EXTRA_TEXT)?.let {
                 vm.closeImported()
+                vm.gamesImport.setSource(ImportSource.MANUAL)
                 vm.setImportText(it)
                 vm.go(Screen.IMPORT)
             }

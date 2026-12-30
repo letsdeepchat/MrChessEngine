@@ -21,7 +21,7 @@ import org.robolectric.RuntimeEnvironment
 import java.io.File
 
 /** The real app on a virtual phone at a given font scale. SCREENSHOT_DIR (optional) receives PNGs. */
-class AppScreens(private val rule: ComposeTestRule, private val fontScale: Float) : AutoCloseable {
+class AppScreens(private val rule: ComposeTestRule, private val fontScale: Float, tier: com.mrchess.core.premium.Tier? = com.mrchess.core.premium.Tier.LIFETIME) : AutoCloseable {
     private val scenario: ActivityScenario<MainActivity>
     lateinit var vm: MainViewModel
         private set
@@ -34,6 +34,8 @@ class AppScreens(private val rule: ComposeTestRule, private val fontScale: Float
         androidx.test.core.app.ApplicationProvider.getApplicationContext<MrChessApp>().applicationInfo.nativeLibraryDir = BoardRig.engineDir.path
         scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { activity = it; vm = ViewModelProvider(it)[MainViewModel::class.java] }
+        // Settings (and the view model's Application) outlive a test in this JVM: start with a known plan and a fresh day.
+        vm.debugTier.set(tier); vm.resetReviews()
         BoardRig.waitUntil { frame(); vm.showWelcome.value != null }
         vm.continueAsGuest()
         BoardRig.waitUntil { frame(); has("Two Player") }

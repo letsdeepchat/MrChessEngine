@@ -162,7 +162,7 @@ fun ReviewScreen(
             MoveStrip(t, hooks.showAccuracy, ::go)
             Spacer(Modifier.weight(1f))
             Row(Modifier.fillMaxWidth().height(StatusRowH).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                LiveAccuracy(st, Modifier)
+                if (st.insightsLocked) LockedPill(hooks.onUpgrade) else LiveAccuracy(st, Modifier)
                 Spacer(Modifier.weight(1f))
                 Text(reviewStatus(st), style = MaterialTheme.typography.labelSmall, color = MrTokens.AccentPrimaryLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -171,7 +171,8 @@ fun ReviewScreen(
         meter = { EvalBar(eval.toDouble(), st.flipped, Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 4.dp).height(5.dp)) },
         panelState = panel,
         panel = {
-            InsightCard(
+            if (st.insightsLocked) LockedCard("Accuracy, move quality and the engine's explanations of this game are locked.", hooks.onUpgrade, Modifier.padding(12.dp))
+            else InsightCard(
                 st, retry, preview, step,
                 canShowLine = note?.bestExplanation != null,
                 onShowLine = { auto = false; retry = null; preview = if (preview == null) linePreview(t, index) else null; scope.launch { panel.collapse() } },
@@ -187,9 +188,11 @@ fun ReviewScreen(
                 onStart = { go(1) },
                 onPlayHint = { c.playUci(it.uci) },
             )
-            WinGraph(t) { ply -> auto = false; c.goTo(ply) }
-            ClassificationGrid(st, ::go)
-            AccuracyHero(st)
+            if (!st.insightsLocked) {
+                WinGraph(t) { ply -> auto = false; c.goTo(ply) }
+                ClassificationGrid(st, ::go)
+                AccuracyHero(st)
+            }
             Spacer(Modifier.height(12.dp))
         },
         footer = {
@@ -215,7 +218,7 @@ fun ReviewScreen(
     ) { ReviewBoard(st, c, hooks, preview, step, retry) { retry = it } }
 
     if (st.showSummary) SummaryDialog(
-        st, c,
+        st, c, hooks,
         onShare = { hooks.onShare(shareText(st)) },
         onNewGame = { c.closeSummary(); hooks.onNewGameElsewhere() },
         onStartReview = c::startReview,

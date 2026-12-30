@@ -58,4 +58,10 @@ private val HINDI = mapOf(
     "Support & Payment" to "सहायता और भुगतान", "Help & FAQ" to "मदद और सवाल", "Rate the App" to "ऐप को रेट करें", "App version" to "ऐप वर्शन",
     "Sign in to back up" to "बैकअप के लिए साइन इन", "Best move in this position" to "इस स्थिति की सही चाल", "Share review" to "समीक्षा शेयर करें",
     "Reset puzzle rating" to "पहेली रेटिंग रीसेट करें",
+    // 1.18: plans, imports, matchmaking and the dropdowns
+    "Skip Puzzle" to "पहेली छोड़ें", "Import Games" to "खेल इम्पोर्ट करें", "Review Game" to "खेल की समीक्षा", "Games" to "खेल",
+    "Your plan" to "आपका प्लान", "Restore Purchases" to "ख़रीदारी वापस लाएँ", "Restoring…" to "वापस ला रहे हैं…", "Manage plan" to "प्लान बदलें",
+    "Ad privacy choices" to "विज्ञापन गोपनीयता", "Search again" to "फिर खोजें", "Decline / Keep Waiting" to "मना करें / इंतज़ार करें",
+    "Opponent rating" to "विरोधी की रेटिंग", "Time control" to "समय", "Level" to "स्तर", "Seating" to "बैठने का तरीका",
+    "Analysis mode" to "विश्लेषण मोड",
 )

@@ -14,13 +14,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.FilterChip
+import com.mrchess.app.ui.theme.MrChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import com.mrchess.app.ui.theme.MrSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mrchess.app.ads.AdBanner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +39,20 @@ import com.mrchess.core.rules.Side
 
 @Composable
 fun ImportScreen(vm: MainViewModel, s: ImportState, menu: List<MenuGroup>) {
+    val g by vm.gamesImport.state.collectAsStateWithLifecycle()
+    val platform = g.source.platform
+    if (platform != null) {
+        val games by vm.gamesImport.games.collectAsStateWithLifecycle()
+        val quota by vm.quota.collectAsStateWithLifecycle()
+        ImportGamesScreen(g, games, vm.gamesImport, platform, quota, onBack = { vm.onBack() }, onReview = vm::reviewImported) { AdBanner(vm.ads, Modifier.padding(vertical = 8.dp)) }
+        return
+    }
+    ManualImport(vm, s, menu)
+}
+
+/** "PGN / FEN": paste a game or position, or read one from a picture. */
+@Composable
+private fun ManualImport(vm: MainViewModel, s: ImportState, menu: List<MenuGroup>) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.importImage(uri)
     }
@@ -48,6 +65,7 @@ fun ImportScreen(vm: MainViewModel, s: ImportState, menu: List<MenuGroup>) {
     BoardScaffold(
         header = { ScreenHeader("Import", onBack = { vm.onBack() }, menu = menu) },
         above = {
+            StickyTabs(ImportSource.entries, ImportSource.MANUAL, ImportSource::label, onSelect = vm.gamesImport::setSource)
             OutlinedTextField(
                 value = s.text, onValueChange = vm::setImportText,
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp),
@@ -81,12 +99,12 @@ fun ImportScreen(vm: MainViewModel, s: ImportState, menu: List<MenuGroup>) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 ) else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(s.sideToMove == Side.WHITE, { vm.setImportSide(Side.WHITE) }, { Text("White to move") })
-                        FilterChip(s.sideToMove == Side.BLACK, { vm.setImportSide(Side.BLACK) }, { Text("Black to move") })
+                        MrChip(s.sideToMove == Side.WHITE, { vm.setImportSide(Side.WHITE) }, { Text("White to move") })
+                        MrChip(s.sideToMove == Side.BLACK, { vm.setImportSide(Side.BLACK) }, { Text("Black to move") })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Black pieces at bottom of image", Modifier.weight(1f))
-                        Switch(s.blackAtBottom, vm::setBlackAtBottom)
+                        MrSwitch(s.blackAtBottom, vm::setBlackAtBottom)
                     }
                     fen?.let { Position.validate(it) }?.takeIf { it.isNotEmpty() }?.let { probs ->
                         Text("Needs fixing: ${probs.joinToString("; ")}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

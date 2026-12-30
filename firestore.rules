@@ -39,17 +39,40 @@ service cloud.firestore {
         && request.resource.data.status in ['accepted', 'declined', 'completed', 'expired'];
     }
 
-    // One ticket per waiting player, keyed by uid.
+    // One ticket per waiting player, keyed by uid. The owner refreshes it; another player may only take a
+    // waiting ticket: into a game (same category), or into a fallback proposal both must accept.
     match /matchmaking_queue/{uid} {
       allow read: if signedIn();
       allow create, delete: if isMe(uid);
-      // The owner refreshes the heartbeat; another player may only claim a waiting ticket.
       allow update: if isMe(uid)
         || (signedIn()
             && resource.data.status == 'waiting'
-            && request.resource.data.status == 'matched'
             && request.resource.data.matchedBy == request.auth.uid
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'gameId', 'matchedBy']));
+            && ((request.resource.data.status == 'matched'
+                  && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'gameId', 'matchedBy']))
+                || (request.resource.data.status == 'proposed'
+                  && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'proposalId', 'matchedBy']))));
+    }
+
+    // "Play this opponent instead?" Only the two players see it. Each can add only their own acceptance, or
+    // decline; it is accepted only once both are in, and an answered proposal never changes again.
+    match /match_proposals/{id} {
+      allow read: if signedIn() && request.auth.uid in resource.data.players;
+      allow create: if signedIn()
+        && request.resource.data.players.size() == 2
+        && request.resource.data.aUid == request.auth.uid
+        && request.resource.data.players == [request.resource.data.aUid, request.resource.data.bUid]
+        && request.resource.data.status == 'pending'
+        && request.resource.data.acceptedBy == [];
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.players
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedBy', 'gameId'])
+        && ((request.resource.data.status in ['declined', 'expired']
+              && request.resource.data.acceptedBy == resource.data.acceptedBy)
+            || (request.resource.data.acceptedBy == resource.data.acceptedBy.concat([request.auth.uid])
+              && !(request.auth.uid in resource.data.acceptedBy)
+              && request.resource.data.status == (request.resource.data.acceptedBy.size() == 2 ? 'accepted' : 'pending')));
     }
 
     // Live games: only the two players can read or change them, and never swap the players.

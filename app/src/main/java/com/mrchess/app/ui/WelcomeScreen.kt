@@ -5,6 +5,8 @@ import com.mrchess.app.ui.theme.ButtonIconGap
 import androidx.compose.foundation.shape.CircleShape
 import com.mrchess.app.ui.theme.SecondaryButton
 import com.mrchess.app.ui.theme.ButtonLabel
+import com.mrchess.app.ui.theme.MrLogo
+import com.mrchess.app.ui.theme.landingBackground
 import com.mrchess.app.ui.theme.MrTokens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,7 +24,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,7 +33,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import com.mrchess.app.ui.theme.MrChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
@@ -58,9 +58,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val WelcomeTop = MrTokens.BgCanvas
-private val WelcomeBottom = MrTokens.BgElevated
-private val Accent get() = MrTokens.AccentPrimary
 private val Muted = MrTokens.TextSecondary
 
 /**
@@ -80,7 +77,7 @@ fun WelcomeScreen(
 ) {
     var showEmail by remember { mutableStateOf(false) }
     Box(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(WelcomeTop, WelcomeBottom))),
+        Modifier.fillMaxSize().landingBackground(),
     ) {
         if (dismissible) {
             IconButton(onClick = onGuest, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
@@ -92,10 +89,7 @@ fun WelcomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(72.dp))
-            Box(
-                Modifier.size(112.dp).background(Brush.linearGradient(listOf(MrTokens.AccentPrimaryLight, Accent, MrTokens.AccentPrimaryPressed)), RoundedCornerShape(28.dp)),
-                contentAlignment = Alignment.Center,
-            ) { Text("♞︎", fontSize = 72.sp, color = MrTokens.OnAccentDark) }
+            MrLogo(112.dp)
             Spacer(Modifier.height(24.dp))
             Text("MrChess", color = MrTokens.TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
@@ -151,8 +145,8 @@ fun EmailAuthDialog(busy: Boolean, onDismiss: () -> Unit, onSubmit: (String, Str
         text = {
             Column {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!create, { create = false }, { Text("Sign in") })
-                    FilterChip(create, { create = true }, { Text("Create account") })
+                    MrChip(!create, { create = false }, { Text("Sign in") })
+                    MrChip(create, { create = true }, { Text("Create account") })
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(

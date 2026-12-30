@@ -8,6 +8,9 @@ import com.mrchess.core.online.RatingFilter
 import com.mrchess.core.online.RoomRequest
 import com.mrchess.core.online.TimeControl
 import com.mrchess.core.rules.Position
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
@@ -42,4 +45,16 @@ class FakeOnline : OnlinePlay by OnlinePlay.Disabled {
             tc.initialMs, tc.initialMs, OnlineGame.STATUS_ACTIVE,
         )
     }
+}
+
+/** Plays back the search step by step, as the test sends it. */
+class ScriptedOnline : OnlinePlay by OnlinePlay.Disabled {
+    override val available = true
+    var signIn = CompletableDeferred<Result<String>>()
+    var events = Channel<MatchEvent>(Channel.UNLIMITED)
+    val answers = mutableListOf<Pair<String, Boolean>>()
+    fun reset() { signIn = CompletableDeferred(); events = Channel(Channel.UNLIMITED) }
+    override suspend fun ensureSignedIn() = signIn.await()
+    override fun findMatch(me: OnlineIdentity, tc: TimeControl, filter: RatingFilter, room: RoomRequest?): Flow<MatchEvent> = events.consumeAsFlow()
+    override suspend fun answerProposal(id: String, accept: Boolean): Result<Unit> { answers += id to accept; return Result.success(Unit) }
 }

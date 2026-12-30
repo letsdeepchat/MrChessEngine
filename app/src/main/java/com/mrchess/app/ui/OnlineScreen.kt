@@ -4,7 +4,14 @@ import com.mrchess.app.ui.theme.GradientButton
 import com.mrchess.app.ui.theme.SecondaryButton
 import com.mrchess.app.ui.theme.DestructiveButton
 import com.mrchess.app.ui.theme.ButtonLabel
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import com.mrchess.app.ui.theme.AccentBrush
+import com.mrchess.app.ui.theme.DropdownGroup
+import com.mrchess.app.ui.theme.DropdownSelector
 import com.mrchess.app.ui.theme.MrTokens
+import com.mrchess.app.ui.theme.accentTint
+import com.mrchess.core.online.MatchProposal
 import androidx.compose.material3.OutlinedTextField
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,14 +56,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import com.mrchess.app.ui.theme.TightButtonPadding
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.produceState
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -71,6 +71,8 @@ import kotlinx.coroutines.delay
 fun OnlineScreen(
     st: OnlineUiState, c: OnlineController, username: String, menu: List<MenuGroup>,
     onPlayMode: (PlayMode) -> Unit, onSignIn: (() -> Unit)?,
+    /** Left a finished game for the lobby. */
+    onLeft: () -> Unit = {},
 ) {
     val t = st.timeline
     val opening by produceState<OpeningBook.Opening?>(null, t.nodes.size, t.startFen) { value = withContext(Dispatchers.Default) { OpeningTracker.at(t) } }
@@ -97,21 +99,23 @@ fun OnlineScreen(
         below = {
             if (g != null) {
                 Box(Modifier.padding(horizontal = 8.dp)) { PlayerBar("@$username", g.ratingOf(st.mySide), st.mySide, st) }
-                if (st.phase == OnlinePhase.FINISHED) FinishedButtons(st, c) else GameButtons(st, c)
+                if (st.phase == OnlinePhase.FINISHED) FinishedButtons(st, c, onLeft) else GameButtons(st, c)
                 GameStatusRow(st)
             } else if (inGame) {
                 WaitRow("Joining the game…", null)
             } else {
-                val searching = st.phase != OnlinePhase.LOBBY
-                TimeControlRow(st.timeControl, enabled = !searching && c.available, onPick = c::setTimeControl)
-                RatingRow(st, c, enabled = !searching && c.available)
-                when {
-                    !c.available -> Text(
-                        "Online play needs the cloud build (Firebase).", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.height(DockRowH).padding(horizontal = 12.dp, vertical = 10.dp),
-                    )
-                    searching -> WaitRow(searchText(st), c::cancelSearch)
-                    else -> MatchRow(st, c)
+                val offer = st.proposal
+                if (st.phase == OnlinePhase.PROPOSAL && offer != null) ProposalCard(offer, c)
+                else {
+                    MatchOptions(st, c, enabled = !st.phase.searching && c.available)
+                    when {
+                        !c.available -> LobbyNote("Online play needs the cloud build (Firebase).")
+                        st.phase == OnlinePhase.CONNECTING -> { WaitRow("Signing in…", c::cancelSearch); LobbyNote("Connecting to the game server") }
+                        st.phase.searching -> { WaitRow(searchText(st), c::cancelSearch); LobbyNote(searchNote(st)) }
+                        st.phase == OnlinePhase.NO_MATCH -> EndedRow("No match found", "Nobody is waiting right now. Try again, or play the bot meanwhile.", "Search again", c)
+                        st.phase == OnlinePhase.FAILED -> EndedRow("${st.failure?.title ?: "Network unavailable"}. Please retry", st.failure?.detail.orEmpty(), "Retry", c)
+                        else -> { MatchRow(st, c); LobbyNote("You play someone near your rating; if nobody is, you choose whether to play anyone who is waiting.") }
+                    }
                 }
             }
         },
@@ -135,10 +139,62 @@ fun OnlineScreen(
 private fun searchText(st: OnlineUiState): String {
     val r = st.searchRange
     return when {
-        st.phase == OnlinePhase.CONNECTING -> "Connecting…"
         st.room != null -> "Waiting for your friend in room ${st.room.code}…"
-        r == null || st.filter.delta == null -> "Searching (${st.timeControl.label})…"
-        else -> "Searching ${r.first}–${r.last} (${st.timeControl.id})…"
+        r == null || st.filter.delta == null -> "Searching… ${st.timeControl.group.label}, any rating"
+        else -> "Searching… ${st.timeControl.group.label}, ${r.first}–${r.last}"
+    }
+}
+
+private fun searchNote(st: OnlineUiState) = when {
+    st.room != null -> "Your friend has to open the same code."
+    st.openToAny -> "Nobody in your range yet. Now also asking any player who is waiting."
+    else -> "The rating range widens while you wait."
+}
+
+/** One quiet line (two at most) in the last docked row. */
+@Composable
+private fun LobbyNote(text: String) = Box(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
+
+/** The search ended without a game: what happened, the reason, and the way to try again. */
+@Composable
+private fun EndedRow(title: String, detail: String, retry: String, c: OnlineController) {
+    var showDetail by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().heightIn(min = DockRowH * 2).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).clickable(onClickLabel = "Show the full message") { showDetail = true }) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            GradientButton(c::findMatch) { ButtonLabel(retry) }
+            SecondaryButton(c::cancelSearch) { ButtonLabel("Close") }
+        }
+    }
+    if (showDetail) AlertDialog(onDismissRequest = { showDetail = false }, title = { Text(title) }, text = { Text(detail) }, confirmButton = { GradientButton({ showDetail = false }) { ButtonLabel("OK") } })
+}
+
+/** Someone outside the wanted range or clock is waiting too. The game starts only when both accept. */
+@Composable
+private fun ProposalCard(p: MatchProposal, c: OnlineController) {
+    Surface(
+        color = Color.Transparent, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, AccentBrush),
+        modifier = Modifier.fillMaxWidth().height(DockRowH * 3).padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Column(Modifier.background(accentTint(0.28f, MrTokens.BgSurface)).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Column {
+                Text("Play @${p.opponent} (${p.opponentRating})?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "${p.timeControl.group.label} ${p.timeControl.id} · " + if (p.accepted) "waiting for them to accept…" else "the closest player waiting now",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                GradientButton({ c.answerProposal(true) }, Modifier.weight(1f), enabled = !p.accepted, loading = p.accepted, contentPadding = TightButtonPadding) { ButtonLabel(if (p.accepted) "Accepted" else "Accept") }
+                SecondaryButton({ c.answerProposal(false) }, Modifier.weight(1.5f), enabled = !p.accepted, contentPadding = TightButtonPadding) { ButtonLabel("Decline / Keep Waiting") }
+            }
+        }
     }
 }
 
@@ -152,43 +208,21 @@ private fun WaitRow(text: String, onCancel: (() -> Unit)?) {
     }
 }
 
-/**
- * Bullet | Blitz | Rapid | Classical (Total 45+30) in one row: the class above, the clock below.
- * Shared by the online lobby and the Challenge dialog. It has nothing to do with the Move timer.
- */
+/** Opponent and time control side by side. */
 @Composable
-internal fun TimeControlRow(selected: TimeControl, enabled: Boolean, modifier: Modifier = Modifier, onPick: (TimeControl) -> Unit) {
-    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        for (tc in TimeControl.entries) {
-            val on = tc == selected
-            val total = tc.group == TimeControl.Group.CLASSICAL
-            Surface(
-                onClick = { onPick(tc) }, enabled = enabled, selected = on, shape = RoundedCornerShape(10.dp),
-                color = MrTokens.BgSurface,
-                contentColor = if (on) MrTokens.OnGradient else MrTokens.TextPrimary,
-                border = BorderStroke(1.dp, if (on) MrTokens.AccentPrimaryLight else MrTokens.BorderSubtle),
-                modifier = Modifier.weight(if (total) 1.5f else 1f).heightIn(min = 42.dp).alpha(if (enabled) 1f else 0.5f)
-                    .semantics { contentDescription = tc.label },
-            ) {
-                Column((if (on) Modifier.background(androidx.compose.ui.graphics.Brush.horizontalGradient(MrTokens.ButtonGradient)) else Modifier).padding(horizontal = 1.dp, vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Text(tc.group.label, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, softWrap = false)
-                    Text(tc.short, fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                }
-            }
-        }
+private fun MatchOptions(st: OnlineUiState, c: OnlineController, enabled: Boolean) {
+    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        DropdownSelector("Opponent rating", st.filter, listOf(DropdownGroup("Around your ${st.rating}", RatingFilter.entries)), RatingFilter::label, c::setFilter, Modifier.weight(1f), enabled)
+        TimeControlDropdown(st.timeControl, Modifier.weight(1f), enabled, c::setTimeControl)
     }
 }
 
+/** Bullet, Blitz, Rapid and Classical in one list. Also used by the challenge dialogs. It is not the Move timer. */
 @Composable
-private fun RatingRow(st: OnlineUiState, c: OnlineController, enabled: Boolean) {
-    Row(
-        Modifier.fillMaxWidth().height(DockRowH).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Opponent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        RatingFilter.entries.forEach { f -> FilterChip(st.filter == f, { c.setFilter(f) }, { Text(f.label, maxLines = 1) }, enabled = enabled) }
-    }
-}
+internal fun TimeControlDropdown(value: TimeControl, modifier: Modifier = Modifier, enabled: Boolean = true, onPick: (TimeControl) -> Unit) = DropdownSelector(
+    "Time control", value, TimeControl.Group.entries.map { g -> DropdownGroup(g.label, TimeControl.entries.filter { it.group == g }) },
+    TimeControl::short, onPick, modifier, enabled, short = { if (it.group == TimeControl.Group.CLASSICAL) "Classical ${it.id}" else "${it.group.label} ${it.id}" },
+)
 
 @Composable
 private fun MatchRow(st: OnlineUiState, c: OnlineController) {
@@ -214,12 +248,9 @@ private fun MatchRow(st: OnlineUiState, c: OnlineController) {
                         label = { Text("Challenge code") }, modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(10.dp))
-                    Text("Time control of the challenge", style = MaterialTheme.typography.labelLarge)
-                    TimeControl.entries.forEach { e ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { tc = e }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = tc == e, onClick = { tc = e }); Text(e.label)
-                        }
-                    }
+                    Text("The same time control as in the challenge", style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.height(4.dp))
+                    TimeControlDropdown(tc, Modifier.fillMaxWidth()) { tc = it }
                 }
             },
             confirmButton = { GradientButton(onClick = { joining = false; valid?.let { c.joinRoom(it, tc, null, rated = true) } }, enabled = valid != null) { ButtonLabel("Join") } },
@@ -255,11 +286,11 @@ private fun Clock(st: OnlineUiState, side: Side) {
     val ms = st.clockMs(side, now)
     val low = ms < 20_000
     Surface(
-        color = when { running && low -> MrTokens.SemanticCrimson; running -> MrTokens.AccentPrimary; else -> MrTokens.BgElevated },
-        contentColor = if (running) MrTokens.OnAccentDark else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = Color.Transparent,
+        contentColor = if (running && low) MrTokens.OnAccentDark else if (running) MrTokens.OnGradient else MaterialTheme.colorScheme.onSurfaceVariant,
         shape = RoundedCornerShape(6.dp),
     ) {
-        Text(formatClock(ms), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(min = 76.dp).padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 1, softWrap = false)
+        Text(formatClock(ms), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.background(when { running && low -> SolidColor(MrTokens.SemanticCrimson); running -> AccentBrush; else -> SolidColor(MrTokens.BgElevated) }).widthIn(min = 76.dp).padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 1, softWrap = false)
     }
 }
 
@@ -296,12 +327,12 @@ private fun GameButtons(st: OnlineUiState, c: OnlineController) {
 }
 
 @Composable
-private fun FinishedButtons(st: OnlineUiState, c: OnlineController) {
+private fun FinishedButtons(st: OnlineUiState, c: OnlineController, onLeft: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         val pad = TightButtonPadding
         GradientButton(onClick = c::review, enabled = st.timeline.nodes.isNotEmpty(), contentPadding = pad, modifier = Modifier.weight(1.2f)) { ButtonLabel("Engine Review") }
         SecondaryButton(onClick = { c.leaveGame(); c.findMatch() }, contentPadding = pad, modifier = Modifier.weight(1f)) { ButtonLabel("New match") }
-        SecondaryButton(onClick = c::leaveGame, contentPadding = pad) { ButtonLabel("Lobby") }
+        SecondaryButton(onClick = { c.leaveGame(); onLeft() }, contentPadding = pad) { ButtonLabel("Lobby") }
     }
 }
 

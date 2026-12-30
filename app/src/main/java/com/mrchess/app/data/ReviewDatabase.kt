@@ -82,9 +82,10 @@ interface GameRecordDao {
     suspend fun clear()
 }
 
-@Database(entities = [GameRecordEntity::class], version = 4, exportSchema = false)
+@Database(entities = [GameRecordEntity::class, ImportedGameEntity::class], version = 5, exportSchema = false)
 abstract class ReviewDatabase : RoomDatabase() {
     abstract fun games(): GameRecordDao
+    abstract fun imported(): ImportedGameDao
 
     companion object {
         @Volatile private var instance: ReviewDatabase? = null
@@ -149,9 +150,21 @@ abstract class ReviewDatabase : RoomDatabase() {
             }
         }
 
+        /** 4 → 5 (1.18): the table of games imported from Chess.com and Lichess. The history is not touched. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `imported_games` (`id` TEXT NOT NULL, `platform` TEXT NOT NULL, `username` TEXT NOT NULL, `url` TEXT NOT NULL, " +
+                        "`white` TEXT NOT NULL, `black` TEXT NOT NULL, `whiteRating` INTEGER, `blackRating` INTEGER, `result` TEXT NOT NULL, `userSide` TEXT, " +
+                        "`timeClass` TEXT NOT NULL, `timeControl` TEXT NOT NULL, `endedAt` INTEGER NOT NULL, `eco` TEXT, `opening` TEXT, `pgn` TEXT NOT NULL, PRIMARY KEY(`id`))",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_imported_games_platform_endedAt` ON `imported_games` (`platform`, `endedAt`)")
+            }
+        }
+
         fun get(context: Context): ReviewDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, ReviewDatabase::class.java, "review_history.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build().also { instance = it }
         }
     }

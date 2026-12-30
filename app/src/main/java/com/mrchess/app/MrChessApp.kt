@@ -6,6 +6,11 @@ import com.mrchess.app.audio.ChessVoiceNarrator
 import com.mrchess.app.data.EngineProvider
 import com.mrchess.app.data.ReviewRepository
 import com.mrchess.app.data.SettingsRepository
+import com.mrchess.app.ads.AdsManager
+import com.mrchess.app.premium.DebugTier
+import com.mrchess.app.premium.EntitlementRepository
+import com.mrchess.app.premium.PlayBilling
+import com.mrchess.app.premium.ReviewQuota
 import com.mrchess.core.review.OpeningBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +28,16 @@ class MrChessApp : Application() {
     lateinit var settings: SettingsRepository
         private set
 
-    /** Background work that outlives a screen (warm-up). Never touches the network. */
+    lateinit var entitlements: EntitlementRepository
+        private set
+    lateinit var debugTier: DebugTier
+        private set
+    lateinit var quota: ReviewQuota
+        private set
+    lateinit var ads: AdsManager
+        private set
+
+    /** Background work that outlives a screen (warm-up). Of these only the Play Store check uses the network. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onCreate() {
@@ -32,6 +46,12 @@ class MrChessApp : Application() {
         sounds = BoardSoundManager(this)
         settings = SettingsRepository(this)
         history = ReviewRepository(this, ReviewRepository.createCloudSync(this))
+        val prefs = getSharedPreferences("mrchess_premium", MODE_PRIVATE)
+        entitlements = PlayBilling(this, prefs, appScope)
+        debugTier = DebugTier(prefs)
+        val tier = debugTier.over(entitlements.tier, appScope)
+        quota = ReviewQuota(prefs, tier, appScope)
+        ads = AdsManager(this, tier, appScope)
         // Warm up off the main thread so the first move, first badge and first bot reply are instant:
         // the opening book (move-quality "Book" badges) and Stockfish's threads + hash table.
         appScope.launch { runCatching { OpeningBook.size } }

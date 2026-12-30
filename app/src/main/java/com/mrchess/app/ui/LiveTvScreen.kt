@@ -8,6 +8,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import com.mrchess.app.ui.theme.ButtonLabel
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import com.mrchess.app.ui.theme.AccentBrush
 import com.mrchess.app.ui.theme.MrTokens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,7 +60,7 @@ import kotlinx.coroutines.delay
 /** Live TV: top ongoing Lichess games by time control, watched move by move. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LiveTvScreen(st: TvUiState, c: LiveTvController, menu: List<MenuGroup>) {
+fun LiveTvScreen(st: TvUiState, c: LiveTvController, menu: List<MenuGroup>, banner: @Composable () -> Unit = {}) {
     // Stream only while this tab is on screen and the app is in the foreground.
     LifecycleStartEffect(c) {
         c.start()
@@ -124,6 +128,8 @@ fun LiveTvScreen(st: TvUiState, c: LiveTvController, menu: List<MenuGroup>) {
                     }
                 }
             }
+            // Only while the list is pulled up over the board, never beside a visible one.
+            if (panel.open) banner()
             Text(
                 "Live games from lichess.org via its public API. Tap a game to watch it move by move.",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -166,10 +172,10 @@ private fun TvClock(frame: TvFrame?, side: Side) {
     val sec = frame.clock(side, now) ?: return
     val running = frame.position.sideToMove == side
     Surface(
-        color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (running) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = Color.Transparent,
+        contentColor = if (running) MrTokens.OnGradient else MaterialTheme.colorScheme.onSurfaceVariant,
         shape = RoundedCornerShape(6.dp),
     ) {
-        Text(LichessTv.formatClock(sec), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+        Text(LichessTv.formatClock(sec), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.background(if (running) AccentBrush else SolidColor(MrTokens.BgSurface)).padding(horizontal = 10.dp, vertical = 4.dp))
     }
 }

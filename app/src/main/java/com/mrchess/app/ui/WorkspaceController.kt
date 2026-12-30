@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import com.mrchess.app.audio.BoardSoundManager
 import com.mrchess.app.data.EngineProvider
 import com.mrchess.app.data.ReviewRepository
+import com.mrchess.app.premium.ReviewQuota
 import com.mrchess.core.TimelineAnnotator
 import com.mrchess.core.engine.BotMoveController
 import com.mrchess.core.engine.BotRequest
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -100,6 +102,8 @@ data class WorkspaceState(
     val prediction: MoveQuality? = null,
     val showSummary: Boolean = false,
     val annotating: Boolean = false,
+    /** Today's reviews are used up: the game goes on, but accuracy, badges, hints, Summary and Review stay closed. */
+    val insightsLocked: Boolean = false,
     val status: String? = null,
     val error: String? = null,
     val title: String = "",
@@ -163,6 +167,14 @@ class WorkspaceController(
     /** The stored "Live coach" switch, shared by every board. */
     private val coach: StateFlow<Boolean> = MutableStateFlow(false),
     private val setCoach: (Boolean) -> Unit = {},
+    /** The daily review limit; null = this board is free of it (Learn). */
+    private val quota: ReviewQuota? = null,
+    /** "Show Move Accuracy": with it off a running game shows no insights and uses no review. */
+    private val insightsOn: StateFlow<Boolean> = MutableStateFlow(true),
+    /** The player asked for something locked. */
+    private val onLocked: () -> Unit = {},
+    /** A game played on this board has ended. */
+    private val onGameEnded: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow(WorkspaceState(mode, title = defaultTitle(mode, 1500)))
     val state: StateFlow<WorkspaceState> = _state
@@ -266,7 +278,41 @@ class WorkspaceController(
         clockEpoch.value++
     }
 
+    // ------------------------------------------------------------------ daily review limit
+
+    /** The game whose review is open on this board; it stays open past midnight. */
+    private var openedGame: String? = null
+    private val gameKey: String get() = s.timeline.tags[GAME_ID] ?: s.timeline.startFen
+
+    /** Uses one of today's reviews for this game, unless it is open already. False (and locked) when none is left. */
+    private fun openInsights(): Boolean {
+        val key = gameKey
+        val ok = quota == null || openedGame == key || quota.tryUse(key)
+        if (ok) openedGame = key
+        if (s.insightsLocked == ok) _state.update { it.copy(insightsLocked = !ok) }
+        return ok
+    }
+
+    /**
+     * Whether moves may be analysed now. The first moves of a game are free and don't count, so a game that
+     * is abandoned at once costs nothing.
+     */
+    private fun mayAnnotate(): Boolean {
+        val st = s
+        if (quota == null || openedGame == gameKey) return true
+        val playing = (st.mode == SessionMode.PLAY_AI || st.mode == SessionMode.TWO_PLAYER) && !st.gameOver && !st.showSummary
+        if (playing && !insightsOn.value) return false
+        if (playing && st.timeline.nodes.size < FREE_PLIES) {
+            val ok = quota.allows(gameKey)
+            if (s.insightsLocked == ok) _state.update { it.copy(insightsLocked = !ok) }
+            return ok
+        }
+        return st.timeline.nodes.isNotEmpty() && openInsights()
+    }
+
     init {
+        // A new plan, a new day or the accuracy switch may open what was closed.
+        quota?.let { q -> scope.launch { combine(q.status, insightsOn) { a, b -> a to b }.drop(1).collect { if (s.insightsLocked || worker?.isActive != true) reschedule() } } }
         scope.launch { coach.collect(::applyLiveCoach) }
         scope.launch {
             _state.map { st -> evalOf(st) }.distinctUntilChanged().conflate().collect { v ->
@@ -340,7 +386,9 @@ class WorkspaceController(
         }
     }
 
-    fun load(timeline: GameTimeline, title: String? = null, recordId: String? = null) {
+    fun load(loaded: GameTimeline, title: String? = null, recordId: String? = null) {
+        // Games from files have no id of their own: the same moves are the same game.
+        val timeline = if (loaded.tags.containsKey(GAME_ID)) loaded else loaded.withTag(GAME_ID, gameIdOf(loaded))
         _state.update {
             it.copy(
                 timeline = timeline, selected = null, targets = emptySet(), hint = null, hintFen = null,
@@ -351,6 +399,8 @@ class WorkspaceController(
         this.recordId = recordId
         resetClock()
         cancelBot()
+        openedGame = null
+        if (s.mode == SessionMode.POST_GAME_REVIEW) openInsights()
         // Review shows accuracy and the classification grid on screen: no summary pop-up over it.
         summaryWhenDone = false
         reschedule()
@@ -358,7 +408,7 @@ class WorkspaceController(
 
     fun newGame(side: Side, elo: Int) {
         val engine = engineLabel(elo)
-        val t = GameTimeline(tags = mapOf("White" to if (side == Side.WHITE) "You" else engine, "Black" to if (side == Side.BLACK) "You" else engine))
+        val t = GameTimeline(tags = mapOf("White" to if (side == Side.WHITE) "You" else engine, "Black" to if (side == Side.BLACK) "You" else engine, GAME_ID to newGameId()))
         _state.value = WorkspaceState(
             mode = s.mode, timeline = t, userSide = side, elo = elo, flipped = side == Side.BLACK,
             liveCoach = s.liveCoach, cardOpen = s.liveCoach, twoPlayerView = s.twoPlayerView, title = defaultTitle(s.mode, elo),
@@ -376,7 +426,7 @@ class WorkspaceController(
     fun newTwoPlayerGame(player1: Side = s.player1Side) {
         val t = GameTimeline(tags = mapOf(
             "White" to if (player1 == Side.WHITE) "Player 1" else "Player 2",
-            "Black" to if (player1 == Side.BLACK) "Player 1" else "Player 2",
+            "Black" to if (player1 == Side.BLACK) "Player 1" else "Player 2", GAME_ID to newGameId(),
         ))
         _state.value = WorkspaceState(
             s.mode, timeline = t, twoPlayerView = s.twoPlayerView, player1Side = player1, flipped = player1 == Side.BLACK,
@@ -561,13 +611,19 @@ class WorkspaceController(
 
     /** "Best move + why": compute (if needed) and open the card. */
     fun requestHint() {
+        if (!openInsights()) { onLocked(); return }
         _state.update { it.copy(cardOpen = true, insightIndex = null) }
         if (s.currentHint == null) { hintRequested = true; reschedule() }
     }
 
     fun dismissCard() = _state.update { it.copy(cardOpen = false) }
     fun showCard() = _state.update { it.copy(cardOpen = true) }
-    fun openSummary() = _state.update { it.copy(showSummary = true) }
+    /** Locked: the summary still opens, with the result and the way to unlock the rest. */
+    fun openSummary() {
+        if (s.timeline.nodes.isNotEmpty()) openInsights()
+        _state.update { it.copy(showSummary = true) }
+        reschedule()
+    }
     fun closeSummary() = _state.update { it.copy(showSummary = false) }
     fun clearError() = _state.update { it.copy(error = null) }
     fun setElo(elo: Int) = _state.update { it.copy(elo = elo) }
@@ -577,6 +633,7 @@ class WorkspaceController(
         val reason = st.timeline.resultReasonAtCurrent() ?: st.timeline.tags["Termination"] ?: ""
         _state.update { it.copy(status = "Game over: ${st.result.pgn} $reason".trim()) }
         summaryWhenDone = true
+        if (st.timeline.nodes.size >= 2) onGameEnded()
         if ((st.mode == SessionMode.PLAY_AI || st.mode == SessionMode.TWO_PLAYER) && st.timeline.nodes.size >= 2) saveHistory()
     }
 
@@ -619,12 +676,16 @@ class WorkspaceController(
         //    coach hint, so each side's latest badge and the live accuracy are filled in every turn
         //    (a fast player or Live coach used to keep this step waiting until the chips went
         //    stale). Consecutive moves share a position, so this is usually one or two searches.
-        annotateLatest(ann)
+        if (mayAnnotate()) annotateLatest(ann)
+        else if (summaryWhenDone && s.insightsLocked) {
+            summaryWhenDone = false
+            _state.update { it.copy(showSummary = true) }
+        }
         // 1. The opponent's move is played by [bot] (see dispatchBot), never from this worker.
         // 2. Coach hint for the current position.
         val now = s
         val hintAllowed = !now.gameOver && !(now.engineToMove && now.timeline.atEnd)
-        if (hintAllowed && (hintRequested || now.liveCoach) && now.currentHint == null && !now.inspecting) {
+        if (hintAllowed && (hintRequested || now.liveCoach) && now.currentHint == null && !now.inspecting && openInsights()) {
             _state.update { it.copy(hintLoading = true) }
             val fen = now.fen
             val limit = if (now.analysisMode || now.mode != SessionMode.PLAY_AI) SearchLimit.MoveTime(1800) else SearchLimit.MoveTime(1200)
@@ -644,7 +705,7 @@ class WorkspaceController(
             if (t0.nodes.size > 1) add(t0.nodes.lastIndex - 1)
             addAll(t0.nodes.indices)
         }.distinct().filter { t0.nodes[it].annotation == null }
-        if (order.isNotEmpty()) {
+        if (order.isNotEmpty() && mayAnnotate()) {
             _state.update { it.copy(annotating = true) }
             try {
                 for (i in order) annotateOne(ann, i)
@@ -749,6 +810,13 @@ class WorkspaceController(
         private const val EVAL_THROTTLE_MS = 250L
         private const val RESTART_DEBOUNCE_MS = 500L
         private const val NUDGE_MS = 1_200L
+        /** PGN tag that tells one game from another for the daily review limit. */
+        const val GAME_ID = "GameId"
+        /** Half-moves of a new game that are analysed before it counts as one of today's reviews. */
+        private const val FREE_PLIES = 4
+
+        private fun newGameId() = java.util.UUID.randomUUID().toString()
+        fun gameIdOf(t: GameTimeline) = java.util.UUID.nameUUIDFromBytes((t.startFen + t.nodes.joinToString(" ") { it.uci }).toByteArray()).toString()
 
         fun engineLabel(elo: Int) = if (elo >= 3200) "Engine (full)" else "Engine $elo"
 

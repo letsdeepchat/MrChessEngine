@@ -30,10 +30,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.foundation.layout.RowScope
+import com.mrchess.app.ui.theme.ButtonKind
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import com.mrchess.app.ui.theme.MrChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +47,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import com.mrchess.app.ui.theme.ButtonIconGap
-import com.mrchess.app.ui.theme.TightButtonPadding
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,8 +87,8 @@ fun PuzzleScreen(st: PuzzleUiState, c: PuzzleController, menu: List<MenuGroup>) 
                 Modifier.fillMaxWidth().height(TabsH).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilterChip(selected = st.tier == null, onClick = { c.setTier(null) }, label = { Text("For you", maxLines = 1) })
-                PuzzleTier.entries.forEach { t -> FilterChip(selected = st.tier == t, onClick = { c.setTier(t) }, label = { Text("${t.label} · ${t.ratingLabel}", maxLines = 1) }) }
+                MrChip(selected = st.tier == null, onClick = { c.setTier(null) }, label = { Text("For you", maxLines = 1) })
+                PuzzleTier.entries.forEach { t -> MrChip(selected = st.tier == t, onClick = { c.setTier(t) }, label = { Text("${t.label} · ${t.ratingLabel}", maxLines = 1) }) }
             }
             Spacer(Modifier.weight(1f))
             if (ses != null && !st.tierComplete) PuzzleStatus(st, ses)
@@ -150,27 +152,33 @@ private fun PuzzleStatus(st: PuzzleUiState, ses: PuzzleSession) {
     }
 }
 
-/** Hint, Solution, Retry, then the way to the next puzzle: two rows of fixed height. */
+/**
+ * Hint | Solution over Retry | Skip Puzzle: four equal buttons, 12 dp apart, each a 48 dp target. They sit
+ * in the fixed area under the board, so no label or state can move it.
+ */
 @Composable
 private fun PuzzleButtons(st: PuzzleUiState, ses: PuzzleSession, c: PuzzleController) {
-    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        val playing = ses.state == PuzzleSession.State.YOUR_TURN || ses.state == PuzzleSession.State.OPPONENT_TURN
-        // Icons only drop out when the labels would otherwise be cut ("Soluti").
-        val icons = LocalDensity.current.fontScale <= 1.15f
-        @Composable
-        fun action(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean, onClick: () -> Unit) =
-            SecondaryButton(onClick, Modifier.weight(1f), enabled, TightButtonPadding) {
-                if (icons) { Icon(icon, null, Modifier.size(16.dp)); Spacer(Modifier.width(ButtonIconGap)) }
-                ButtonLabel(label)
-            }
-        action("Hint", Icons.Filled.Lightbulb, ses.state == PuzzleSession.State.YOUR_TURN && st.hintSquare == null, c::hint)
-        action("Solution", Icons.Filled.Visibility, playing || ses.state == PuzzleSession.State.FAILED && ses.ply < ses.puzzle.moves.size, c::showSolution)
-        action("Retry", Icons.Filled.Replay, ses.state != PuzzleSession.State.SETUP, c::retry)
-    }
-    Box(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-        if (ses.finished) GradientButton(c::next, Modifier.fillMaxWidth()) {
-            ButtonLabel("Next puzzle"); Spacer(Modifier.width(ButtonIconGap)); Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp))
-        } else SecondaryButton(com.mrchess.app.ui.theme.rememberDebounced(action = c::next), Modifier.fillMaxWidth()) { ButtonLabel("Skip to another puzzle") }
+    val playing = ses.state == PuzzleSession.State.YOUR_TURN || ses.state == PuzzleSession.State.OPPONENT_TURN
+    // Icons only drop out when the labels would otherwise be cut.
+    val icons = LocalDensity.current.fontScale <= 1.3f
+    val next = com.mrchess.app.ui.theme.rememberDebounced(action = c::next)
+    @Composable
+    fun RowScope.action(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean = true, kind: ButtonKind = ButtonKind.SECONDARY, onClick: () -> Unit) =
+        GradientButton(onClick, Modifier.weight(1f), enabled, kind) {
+            if (icons) { Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.width(ButtonIconGap)) }
+            ButtonLabel(label)
+        }
+    // The 48 dp targets include 2 dp above and below each 44 dp button: 8 dp here reads as 12.
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            action("Hint", Icons.Filled.Lightbulb, ses.state == PuzzleSession.State.YOUR_TURN && st.hintSquare == null, onClick = c::hint)
+            action("Solution", Icons.Filled.Visibility, playing || ses.state == PuzzleSession.State.FAILED && ses.ply < ses.puzzle.moves.size, onClick = c::showSolution)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            action("Retry", Icons.Filled.Replay, ses.state != PuzzleSession.State.SETUP, onClick = c::retry)
+            if (ses.finished) action("Next puzzle", Icons.AutoMirrored.Filled.ArrowForward, kind = ButtonKind.PRIMARY, onClick = c::next)
+            else action("Skip Puzzle", Icons.Filled.SkipNext, onClick = next)
+        }
     }
 }
 
