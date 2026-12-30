@@ -61,4 +61,4 @@ fun <T> StickyTabs(items: List<T>, selected: T, label: (T) -> String, modifier: 
 
 /** Play hub tabs at the top of the Play tab: Play Bot | Two Player | Play Online. */
 @Composable
-fun PlayHubTabs(mode: PlayMode, onChange: (PlayMode) -> Unit) = StickyTabs(PlayMode.entries, mode, PlayMode::label, onSelect = onChange)
+fun PlayHubTabs(mode: PlayMode, onChange: (PlayMode) -> Unit) = StickyTabs(PlayMode.entries, mode, PlayMode::label, Modifier.tourSpot(TourSpot.PLAY_MODES), onSelect = onChange)

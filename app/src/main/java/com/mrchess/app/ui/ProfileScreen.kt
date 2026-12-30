@@ -154,12 +154,12 @@ fun ProfileScreen(
             ) {
                 item {
                     HeroHeader(
-                        social, username, displayName, email, photoUrl, photo, sync,
+                        social, username, displayName, email, photoUrl, photo,
                         onEdit = c::openEditor, onShare = { actions.share(c.invite("share")) },
                     )
                 }
                 item { StatGrid(r, stats) }
-                item { AccountCard(cloud, email) }
+                item { AccountCard(cloud, email, sync) }
                 item { FilterRows(st, c) }
                 if (st.mode == ModeFilter.PUZZLES) {
                     item { PuzzleStats(r) }
@@ -227,7 +227,7 @@ private fun SectionCard(title: String?, modifier: Modifier = Modifier, content: 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroHeader(
-    social: SocialState, username: String, accountName: String?, email: String?, googlePhoto: String?, photo: AvatarPhoto, sync: SyncStatus,
+    social: SocialState, username: String, accountName: String?, email: String?, googlePhoto: String?, photo: AvatarPhoto,
     onEdit: () -> Unit, onShare: () -> Unit,
 ) {
     val d = social.details
@@ -255,10 +255,6 @@ private fun HeroHeader(
             }
         }
         if (d.bio.isNotBlank()) Text(d.bio, style = MaterialTheme.typography.bodyMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            SyncPill(sync, email != null)
-            Pill("${social.friends.size} friends", MrTokens.AccentBerry)
-        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GradientButton(onClick = onEdit, contentPadding = com.mrchess.app.ui.theme.TightButtonPadding, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Icon(Icons.Filled.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Edit Profile", maxLines = 1)
@@ -274,25 +270,6 @@ private fun HeroHeader(
 private fun MiniBadge(text: String) {
     Surface(color = MrTokens.BgElevated, shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, MrTokens.BorderSubtle)) {
         Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), maxLines = 1)
-    }
-}
-
-@Composable
-private fun SyncPill(sync: SyncStatus, signedIn: Boolean) {
-    val (label, color) = when (sync) {
-        is SyncStatus.Synced -> "☁ Synced" to MrTokens.SemanticEmerald
-        is SyncStatus.Syncing -> "⟳ Syncing…" to MrTokens.AccentPrimary
-        is SyncStatus.OfflineQueue -> "⏸ Offline queue (${sync.pending})" to MrTokens.SemanticWarning
-        is SyncStatus.Failed -> "⚠ Sync paused" to MrTokens.SemanticCrimson
-        SyncStatus.SignedOut -> (if (signedIn) "☁ Connecting…" else "📱 On this phone") to MrTokens.TextSecondary
-    }
-    Pill(label, color)
-}
-
-@Composable
-private fun Pill(text: String, color: Color) {
-    Surface(color = MrTokens.tonal(color), shape = RoundedCornerShape(50), border = MrTokens.tonalBorder(color)) {
-        Text(text, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
     }
 }
 
@@ -367,7 +344,7 @@ private val LossColor = MrTokens.SemanticCrimson
 private val DrawColor = MrTokens.TextSecondary
 
 @Composable
-private fun AccountCard(cloud: CloudUi, email: String?) {
+private fun AccountCard(cloud: CloudUi, email: String?, sync: SyncStatus) {
     when {
         !cloud.available -> Unit
         cloud.account == null -> SectionCard(null) {
@@ -384,6 +361,12 @@ private fun AccountCard(cloud: CloudUi, email: String?) {
                 Text(email ?: cloud.account, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 SecondaryButton(onClick = cloud.onSync) { ButtonLabel("Sync now") }
             }
+            // Only when something is still waiting to be saved.
+            when (sync) {
+                is SyncStatus.OfflineQueue -> "Offline: ${sync.pending} changes wait for a connection."
+                is SyncStatus.Failed -> "Backup is paused. Tap Sync now to try again."
+                else -> null
+            }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MrTokens.SemanticWarning) }
             HorizontalDivider(color = MrTokens.BorderSubtle)
             SignOutButton(cloud.onSignOut, cloud.signingOut)
         }

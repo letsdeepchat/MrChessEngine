@@ -67,3 +67,9 @@ MRCHESS_API_CONTACT=
 
 Sign Play uploads with a private keystore that is not in this repository: build with `MRCHESS_KEYSTORE`,
 `MRCHESS_KEYSTORE_PASSWORD`, `MRCHESS_KEY_ALIAS` and `MRCHESS_KEY_PASSWORD`. The committed keystore is for sideloading only.
+
+## Before publishing: the Learn unlock code
+
+`LearnAccess.kt` holds a test code that opens every Learn section, marked with a TODO. It works in release
+builds too and this repository is public, so remove it (or allow it only when `BuildConfig.DEBUG` is true)
+before the production release. The store listing text is in [PLAY_STORE_LISTING.md](PLAY_STORE_LISTING.md).

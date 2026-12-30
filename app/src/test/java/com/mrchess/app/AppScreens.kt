@@ -21,7 +21,7 @@ import org.robolectric.RuntimeEnvironment
 import java.io.File
 
 /** The real app on a virtual phone at a given font scale. SCREENSHOT_DIR (optional) receives PNGs. */
-class AppScreens(private val rule: ComposeTestRule, private val fontScale: Float, tier: com.mrchess.core.premium.Tier? = com.mrchess.core.premium.Tier.LIFETIME) : AutoCloseable {
+class AppScreens(private val rule: ComposeTestRule, private val fontScale: Float, tier: com.mrchess.core.premium.Tier? = com.mrchess.core.premium.Tier.LIFETIME, tour: Boolean = false) : AutoCloseable {
     private val scenario: ActivityScenario<MainActivity>
     lateinit var vm: MainViewModel
         private set
@@ -37,8 +37,10 @@ class AppScreens(private val rule: ComposeTestRule, private val fontScale: Float
         // Settings (and the view model's Application) outlive a test in this JVM: start with a known plan and a fresh day.
         vm.debugTier.set(tier); vm.resetReviews()
         BoardRig.waitUntil { frame(); vm.showWelcome.value != null }
-        vm.continueAsGuest()
-        BoardRig.waitUntil { frame(); has("Two Player") }
+        vm.getApplication<MrChessApp>().settings.setLearnUnlockedByCode(false)
+        vm.continueAsGuest(); frame()
+        if (tour) { vm.endTour(); vm.getApplication<MrChessApp>().settings.tourSeen = false; vm.tourIfNew() } else vm.endTour()
+        BoardRig.waitUntil { frame(); has(if (tour) "Welcome to Mr. Chess Trainer" else "Two Player") }
         settle()
     }
 

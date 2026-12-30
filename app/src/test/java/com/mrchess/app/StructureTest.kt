@@ -79,7 +79,7 @@ class StructureTest(private val qualifiers: String, private val font: Float) {
         app.click("Upgrade to Premium"); app.shotDialog("premium"); vm.closeSheet(); app.settle()
 
         app.click("Settings"); app.shot("settings-1")
-        val order = listOf("Theme Color", "Language", "Move timer", "Show Move Hints", "Show Move Accuracy", "Board theme", "Support & Payment", "Help & FAQ", "Rate the App", "App version")
+        val order = listOf("Theme Color", "Language", "Move timer", "Show Move Hints", "Show Move Accuracy", "Board theme", "Support & Payment", "Help & FAQ", "App tour", "Rate Your App", "App version")
         val tops = order.map { app.boundsOfUnclipped(it).top }
         assertEquals("top to bottom", tops.sorted(), tops)
         app.scroll(620); app.shot("settings-2"); app.scroll(900); app.shot("settings-3")
@@ -106,7 +106,7 @@ class StructureTest(private val qualifiers: String, private val font: Float) {
         vm.setShowMoveAccuracy(true); vm.setLiveCoach(false); vm.setTimerPreset(com.mrchess.core.learn.TimerPreset.DEFAULT)
 
         for (c in ThemeColor.entries) { vm.setThemeColor(c); app.go(Screen.MORE); app.shot("theme-${c.id}") }
-        vm.setThemeColor(ThemeColor.VIOLET)
+        vm.setThemeColor(ThemeColor.BLOSSOM)
         vm.setLanguage(AppLanguage.HINDI); app.go(Screen.PLAY); app.shot("hindi-play"); app.go(Screen.SETTINGS); app.shot("hindi-settings")
         assertTrue(app.has("थीम का रंग"))
         vm.setLanguage(AppLanguage.ENGLISH); app.settle()

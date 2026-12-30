@@ -38,8 +38,8 @@ android {
         applicationId = "com.mrchess.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 28
-        versionName = "1.18.0"
+        versionCode = 29
+        versionName = "1.19.0"
         buildConfigField("boolean", "CLOUD_SYNC", cloudSyncEnabled.toString())
         buildConfigField("String", "WEB_CLIENT_ID", "\"$webClientId\"")
         // Sent in the User-Agent of Chess.com and Lichess imports, so the sites can reach the maker of the app.

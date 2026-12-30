@@ -1,5 +1,12 @@
 package com.mrchess.app
 
+import com.mrchess.app.ui.theme.SecondaryButton
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.mrchess.app.ui.TourSpot
+import com.mrchess.app.ui.AppTour
 import com.mrchess.app.ui.theme.GradientButton
 import com.mrchess.app.ui.theme.ButtonLabel
 import android.content.Intent
@@ -90,6 +97,9 @@ private val Tabs = listOf(
     Triple(Screen.TV, Icons.Filled.LiveTv, "Live"),
     Triple(Screen.MORE, Icons.Filled.Menu, "More"),
 )
+
+/** The footer tabs the walkthrough points at. */
+private val NavSpots = mapOf(Screen.LEARN to TourSpot.NAV_LEARN, Screen.PUZZLES to TourSpot.NAV_PUZZLES, Screen.TV to TourSpot.NAV_LIVE, Screen.MORE to TourSpot.NAV_MORE)
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -189,16 +199,20 @@ class MainActivity : ComponentActivity() {
                     return@CompositionLocalProvider
                 }
                 // System and predictive Back step back inside the app (sheet → sub-step → previous
-                // screen → Play) and only leave the app from the Play root. Dialogs, sheets and the
+                // screen → Play); from the Play root the app asks before it closes. Dialogs, sheets and the
                 // profile screen register their own handlers above this one.
-                BackHandler(enabled = screen != Screen.PLAY) { if (!vm.onBack()) finish() }
+                var confirmExit by rememberSaveable { mutableStateOf(false) }
+                BackHandler { if (!vm.onBack()) confirmExit = true }
+                val tour by vm.tour.collectAsStateWithLifecycle()
+                LaunchedEffect(Unit) { vm.tourIfNew() }
                 // Past the welcome screen, never at a cold first launch: consent, then ads (free plan only).
-                LaunchedEffect(quota.limit) { vm.ads.start(this@MainActivity) }
+                LaunchedEffect(quota.limit, tour == null) { if (tour == null) vm.ads.start(this@MainActivity) }
                 Scaffold(
-                    modifier = Modifier.landingBackground(), containerColor = Color.Transparent, contentColor = MrTokens.TextPrimary,
+                    // While the tour runs, screen readers only meet its card.
+                    modifier = Modifier.landingBackground().then(if (tour != null) Modifier.clearAndSetSemantics {} else Modifier), containerColor = Color.Transparent, contentColor = MrTokens.TextPrimary,
                     bottomBar = {
                         MrBottomBar(Tabs.map { (tab, icon, label) ->
-                            BottomTab(tr(label), icon, if (tab == Screen.MORE) screen.inMore else screen == tab) { vm.go(tab) }
+                            BottomTab(tr(label), icon, if (tab == Screen.MORE) screen.inMore else screen == tab, NavSpots[tab]) { vm.go(tab) }
                         })
                     },
                 ) { pad ->
@@ -235,7 +249,7 @@ class MainActivity : ComponentActivity() {
                             Screen.LEARN -> {
                                 val ls by vm.learn.state.collectAsStateWithLifecycle()
                                 val learn = vm.learn
-                                LearnScreen(ls, learn, menus.common) { notice ->
+                                LearnScreen(ls, learn, menus.common, onPlans = { vm.openSheet(InfoSheet.PREMIUM) }) { notice ->
                                     Workspace(learn.practice, menus.analysis, hooks(learn.practice, listOf(
                                         BarAction(Icons.AutoMirrored.Filled.ArrowBack, "Practice", onClick = learn::back),
                                         BarAction(Icons.Filled.RestartAlt, "Restart", onClick = learn::restartPractice),
@@ -286,6 +300,14 @@ class MainActivity : ComponentActivity() {
                         ),
                     )
                 }
+                tour?.let { AppTour(it, onBack = vm::tourBack, onNext = vm::tourNext, onSkip = vm::endTour) }
+                if (confirmExit) AlertDialog(
+                    onDismissRequest = { confirmExit = false },
+                    title = { Text(tr("Exit Mr. Chess Trainer?")) },
+                    text = { Text(tr("Do you really want to close the app?")) },
+                    confirmButton = { GradientButton(onClick = { confirmExit = false; finish() }) { ButtonLabel("Exit") } },
+                    dismissButton = { SecondaryButton(onClick = { confirmExit = false }) { ButtonLabel("Stay") } },
+                )
                 sheet?.let {
                     InfoSheets(it, vm::closeSheet) { manage ->
                         val tier by vm.tier.collectAsStateWithLifecycle()

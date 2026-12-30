@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -83,7 +85,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -275,10 +276,7 @@ fun UnifiedChessWorkspace(
                         onClick = c::showCard, shape = RoundedCornerShape(50), color = CardBg, border = BorderStroke(1.dp, CardBorder),
                     ) { Text("Show coach", color = CardText, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp), style = MaterialTheme.typography.labelMedium) }
                 }
-                Row(Modifier.fillMaxWidth().height(StatusRowH).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (hooks.showAccuracy) if (st.insightsLocked) LockedPill(hooks.onUpgrade) else LiveAccuracy(st, Modifier)
-                    if (hooks.timerRow) Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { ThinkTimer(st, c, Modifier) }
-                }
+                ScoreRow(st, hooks.showAccuracy, hooks.onUpgrade, if (hooks.timerRow) ({ ThinkTimer(st, c) }) else null)
             },
             meter = { ThrottledEvalBar(c, st.flipped, Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 4.dp).height(5.dp)) },
             below = {
@@ -441,15 +439,29 @@ internal fun boardBadges(t: com.mrchess.core.rules.GameTimeline): List<Pair<Int,
 }
 
 /**
- * Live White / Black accuracy ("W 85.2%"), from the moves classified so far. The bot's chip carries a
- * fixed-size thinking slot, so the indicator appears beside the bot's side without moving anything.
+ * White's and Black's accuracy, each centred in its own equal part of the row like a scoreboard, with
+ * [middle] (the move timer, the review's progress) centred between them.
  */
 @Composable
-internal fun LiveAccuracy(st: WorkspaceState, modifier: Modifier) {
+internal fun ScoreRow(st: WorkspaceState, showAccuracy: Boolean, onUpgrade: () -> Unit, middle: (@Composable () -> Unit)?) {
+    @Composable fun RowScope.cell(content: @Composable () -> Unit) = Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { content() }
+    Row(Modifier.fillMaxWidth().height(StatusRowH).tourSpot(TourSpot.SCORE).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        when {
+            showAccuracy && st.insightsLocked -> { cell { LockedPill(onUpgrade) }; middle?.let { cell(it) } }
+            showAccuracy -> { cell { AccuracyChip(st, Side.WHITE) }; middle?.let { cell(it) }; cell { AccuracyChip(st, Side.BLACK) } }
+            middle != null -> cell(middle)
+        }
+    }
+}
+
+/**
+ * One side's live accuracy ("W 85.2%"), from the moves classified so far. The bot's chip carries a
+ * fixed-size thinking slot, so the indicator appears without moving anything.
+ */
+@Composable
+private fun AccuracyChip(st: WorkspaceState, side: Side) {
     val sum = st.summary
     val botSide = if (st.mode == SessionMode.PLAY_AI && !st.analysisMode) st.userSide.opposite else null
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (side in Side.entries) {
             val white = side == Side.WHITE
             Surface(
                 color = if (white) MrTokens.WhiteChip else MrTokens.BlackChip,
@@ -463,7 +475,7 @@ internal fun LiveAccuracy(st: WorkspaceState, modifier: Modifier) {
                     Text(
                         " " + (sum.accuracy(side)?.let { "%.1f%%".format(it) } ?: "–"),
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TNUM), fontWeight = FontWeight.Bold,
-                        modifier = Modifier.widthIn(min = 40.dp), maxLines = 1, softWrap = false,
+                        maxLines = 1, softWrap = false,
                     )
                     if (side == botSide) Box(Modifier.size(12.dp).alpha(if (st.engineThinking) 1f else 0f), contentAlignment = Alignment.Center) {
                         if (st.engineThinking) CircularProgressIndicator(
@@ -473,8 +485,6 @@ internal fun LiveAccuracy(st: WorkspaceState, modifier: Modifier) {
                     }
                 }
             }
-        }
-    }
 }
 
 /**
@@ -508,16 +518,21 @@ private fun PredictionBar(st: WorkspaceState, c: WorkspaceController) {
 }
 
 /**
- * Move countdown: "Move 4 · 7s" with a draining ring; red in the last seconds, "Time's up" at 0.
+ * Move countdown: "7s" with a draining ring; red in the last seconds, "Time's up" at 0. Before move 6
+ * only a quiet "from 6" beside a clock says when it starts.
  * A lock shows while the countdown keeps the pieces locked, and trying to move then reads
- * "Think… 7s left" for a moment. Reads its own flow, so the per-second tick redraws only this badge. In a tabletop Two Player game it turns to face the player at the top edge on their turn.
+ * "Wait 7s" for a moment. Reads its own flow, so the per-second tick redraws only this badge. In a tabletop Two Player game it turns to face the player at the top edge on their turn.
  */
 @Composable
-private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Modifier) {
+private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController) {
     val clock by c.think.collectAsState()
     val k = clock ?: return
     if (k.book) {
-        Text("Timer from move ${com.mrchess.core.learn.ThinkTime.BOOK_MOVES + 1}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+        val from = com.mrchess.core.learn.ThinkTime.BOOK_MOVES + 1
+        Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "Move timer starts at move $from" }, verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Timer, null, Modifier.size(13.dp), tint = MrTokens.TextMuted)
+            Text(" from $from", style = MaterialTheme.typography.labelSmall, color = MrTokens.TextMuted, maxLines = 1, softWrap = false)
+        }
         return
     }
     val nudged by c.lockNudge.collectAsState()
@@ -528,9 +543,8 @@ private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Mod
         shape = RoundedCornerShape(50),
         color = if (urgent) MrTokens.SemanticCrimson else MrTokens.AccentPrimary,
         contentColor = fg,
-        modifier = modifier.graphicsLayer {
-            rotationZ = if (st.tabletop && st.topPlayerToMove) 180f else 0f
-        },
+        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "Move timer, move ${k.moveNumber}" }
+            .graphicsLayer { rotationZ = if (st.tabletop && st.topPlayerToMove) 180f else 0f },
     ) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(
@@ -541,9 +555,9 @@ private fun ThinkTimer(st: WorkspaceState, c: WorkspaceController, modifier: Mod
             if (!k.timeUp) { Icon(Icons.Filled.Lock, "Pieces locked", Modifier.size(12.dp)); Spacer(Modifier.width(3.dp)) }
             Text(
                 when {
-                    k.timeUp -> "Move ${k.moveNumber} · Time's up"
-                    nudged -> "Think… ${k.left}s left"
-                    else -> "Move ${k.moveNumber} · ${k.left}s"
+                    k.timeUp -> "Time's up"
+                    nudged -> "Wait ${k.left}s"
+                    else -> "${k.left}s"
                 },
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TNUM), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
@@ -693,29 +707,21 @@ private fun MovePill(
 private fun ActionBar(st: WorkspaceState, c: WorkspaceController) {
     val t = st.timeline
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-    // The hint button gets what the five 48 dp arrows leave and picks the longest label that
-    // fits at the current font scale (never an ellipsised "Best mo…").
-    val room = maxWidth - 12.dp - 48.dp * 5 - 20.dp - 22.dp
-    val fs = LocalDensity.current.fontScale
-    val label = when {
-        room >= 104.dp * fs -> "Best move + why"
-        room >= 64.dp * fs -> "Best move"
-        else -> "Hint"
-    }
-    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        GradientButton(
-            onClick = c::requestHint, enabled = !st.gameOver, contentPadding = PaddingValues(horizontal = 10.dp),
-            modifier = Modifier.weight(1f),
-        ) {
-            Icon(Icons.Filled.Lightbulb, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-            Text(tr(label), maxLines = 1, softWrap = false, fontSize = 13.sp)
+        // What five 48 dp arrows leave; with very large fonts the short word keeps the label whole.
+        val short = maxWidth - 12.dp - 48.dp * 5 < 98.dp * LocalDensity.current.fontScale
+        Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // As tall as the arrows' icons and captions look, and only as wide as its label.
+            GradientButton(onClick = c::requestHint, modifier = Modifier.tourSpot(TourSpot.BEST_MOVE), enabled = !st.gameOver, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), minHeight = 34.dp) {
+                Icon(Icons.Filled.Lightbulb, null, Modifier.size(16.dp)); Spacer(Modifier.width(3.dp))
+                Text(tr(if (short) "Hint" else "Best move"), maxLines = 1, softWrap = false, fontSize = 12.sp)
+            }
+            Spacer(Modifier.weight(1f))
+            NavButton(Icons.Filled.FirstPage, "Start", t.canBack, c::toStart)
+            NavButton(Icons.Filled.ChevronLeft, "Back", t.canBack, c::back)
+            NavButton(Icons.Filled.ChevronRight, "Next", t.canForward, c::forward)
+            NavButton(Icons.Filled.LastPage, "Latest", t.canForward, c::toEnd)
+            NavButton(Icons.Filled.SwapVert, "Flip board", true, c::flip)
         }
-        NavButton(Icons.Filled.FirstPage, "Start", t.canBack, c::toStart)
-        NavButton(Icons.Filled.ChevronLeft, "Back", t.canBack, c::back)
-        NavButton(Icons.Filled.ChevronRight, "Next", t.canForward, c::forward)
-        NavButton(Icons.Filled.LastPage, "Latest", t.canForward, c::toEnd)
-        NavButton(Icons.Filled.SwapVert, "Flip board", true, c::flip)
-    }
     }
 }
 
@@ -1070,7 +1076,9 @@ internal fun SectionTitle(text: String, top: androidx.compose.ui.unit.Dp = 10.dp
 @Composable
 internal fun QualityDot(q: MoveQuality, size: androidx.compose.ui.unit.Dp) {
     Box(Modifier.size(size).background(Color(q.color), RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
-        Text(q.symbol, color = Color(MoveQuality.GLYPH_COLOR), fontSize = (size.value * 0.5f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        // Sized by the dot, not by the phone's font size, and with its own line height: the symbol stays centred.
+        val glyph = with(LocalDensity.current) { (size * 0.5f).toSp() }
+        Text(q.symbol, color = Color(MoveQuality.GLYPH_COLOR), fontSize = glyph, lineHeight = glyph * 1.2f, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 
@@ -1088,7 +1096,7 @@ private fun RatingPill(text: String, side: Side, modifier: Modifier) {
 
 /**
  * Headline accuracy for one side: big tabular percentage over a rounded progress bar, near white
- * for White and light violet for Black.
+ * for White and pastel blue for Black.
  */
 @Composable
 internal fun AccuracyCard(name: String, side: Side, accuracy: Double?, modifier: Modifier = Modifier) {

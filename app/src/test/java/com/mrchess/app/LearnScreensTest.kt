@@ -31,7 +31,7 @@ class LearnScreensTest(private val font: Float) {
         app.go(Screen.LEARN)
         for (tab in LearnTab.entries) { learn.setTab(tab); app.settle(); app.shot("learn-${tab.name.lowercase()}") }
 
-        // Nothing is locked: the last lesson opens on a fresh profile.
+        // With a plan nothing is locked: the last lesson opens on a fresh profile.
         val last = Curriculum.chapters(LearnTrack.FUNDAMENTALS).last()
         learn.openLesson(last, last.lessons.last())
         assertNotNull(learn.state.value.lesson ?: learn.state.value.practiceLesson)

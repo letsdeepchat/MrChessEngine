@@ -74,6 +74,7 @@ import com.mrchess.app.ui.theme.TightButtonPadding
 import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -161,9 +162,7 @@ fun ReviewScreen(
         above = {
             MoveStrip(t, hooks.showAccuracy, ::go)
             Spacer(Modifier.weight(1f))
-            Row(Modifier.fillMaxWidth().height(StatusRowH).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (st.insightsLocked) LockedPill(hooks.onUpgrade) else LiveAccuracy(st, Modifier)
-                Spacer(Modifier.weight(1f))
+            ScoreRow(st, showAccuracy = true, hooks.onUpgrade) {
                 Text(reviewStatus(st), style = MaterialTheme.typography.labelSmall, color = MrTokens.AccentPrimaryLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Verdict(st, narrator, speaking)
@@ -386,6 +385,21 @@ private fun InsightCard(
     val note = node?.annotation
     val hint = st.currentHint?.takeIf { st.cardOpen || st.liveCoach }
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+            // First, so the buttons are whole above the playback bar on every phone; the text below may scroll.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                when {
+                    node == null -> InsightButton("Start Review", Icons.Filled.PlayArrow, st.timeline.nodes.isNotEmpty(), Modifier.weight(1f), onStart)
+                    retry != null -> {
+                        InsightButton("Show answer", Icons.Filled.Route, !retry.solved, Modifier.weight(1f), onReveal)
+                        InsightButton("Back to game", Icons.Filled.Replay, true, Modifier.weight(1f), onRetry)
+                    }
+                    else -> {
+                        InsightButton(if (preview != null) "Back to game" else "Show Best Line", Icons.Filled.Route, preview != null || canShowLine, Modifier.weight(1f), onShowLine)
+                        InsightButton("Retry Move", Icons.Filled.Replay, note?.bestMoveUci != null && note.bestMoveUci != node.uci, Modifier.weight(1f), onRetry)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             when {
                 retry != null -> Text(retry.message, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (retry.solved) MrTokens.SemanticEmerald else MrTokens.TextPrimary)
                 preview != null -> Text(
@@ -405,20 +419,6 @@ private fun InsightCard(
                 else {
                     Text(hint.headline, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                     HintBody(hint, st.position, onPlay = onPlayHint, canPlay = st.canMovePieces)
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                when {
-                    node == null -> InsightButton("Start Review", Icons.Filled.PlayArrow, st.timeline.nodes.isNotEmpty(), Modifier.weight(1f), onStart)
-                    retry != null -> {
-                        InsightButton("Show answer", Icons.Filled.Route, !retry.solved, Modifier.weight(1f), onReveal)
-                        InsightButton("Back to game", Icons.Filled.Replay, true, Modifier.weight(1f), onRetry)
-                    }
-                    else -> {
-                        InsightButton(if (preview != null) "Back to game" else "Show Best Line", Icons.Filled.Route, preview != null || canShowLine, Modifier.weight(1f), onShowLine)
-                        InsightButton("Retry Move", Icons.Filled.Replay, note?.bestMoveUci != null && note.bestMoveUci != node.uci, Modifier.weight(1f), onRetry)
-                    }
                 }
             }
     }
@@ -496,6 +496,9 @@ private fun WinGraph(t: GameTimeline, onGoTo: (Int) -> Unit) {
 
 // ---------------------------------------------------------------------------- classification grid
 
+/** Icon, gap and the longest label ("Inaccuracy"). */
+private val ClassBlockW = 116.dp
+
 /** Every class with White's and Black's counts; tapping a count steps through those moves. */
 @Composable
 private fun ClassificationGrid(st: WorkspaceState, onGoTo: (Int) -> Unit) {
@@ -521,9 +524,14 @@ private fun ClassificationGrid(st: WorkspaceState, onGoTo: (Int) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CountCell(sum.count(Side.WHITE, q), "White", q, color) { next(Side.WHITE, q)?.let(onGoTo) }
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    QualityDot(q, 22.dp); Spacer(Modifier.width(8.dp))
-                    Text(q.label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (star) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                // One block of the same width in every row, so the icons stand in a straight column
+                // whatever the label's length (each row used to centre its own icon and label).
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Row(Modifier.width(ClassBlockW * LocalDensity.current.fontScale.coerceAtLeast(1f)), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.testTag("classIcon")) { QualityDot(q, 22.dp) }
+                        Spacer(Modifier.width(8.dp))
+                        Text(q.label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (star) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
+                    }
                 }
                 CountCell(sum.count(Side.BLACK, q), "Black", q, color) { next(Side.BLACK, q)?.let(onGoTo) }
             }
@@ -551,10 +559,7 @@ private fun PlaybackBar(
     Row(Modifier.fillMaxWidth().background(MrTokens.BgNavSurface).heightIn(min = 52.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         PlaybackButton(Icons.Filled.FirstPage, "Start", canBack, Modifier.weight(1f), onFirst)
         PlaybackButton(Icons.Filled.ChevronLeft, "Back", canBack, Modifier.weight(1f), onBack)
-        GradientButton(onAuto, Modifier.weight(1.45f), contentPadding = TightButtonPadding) {
-            if (LocalDensity.current.fontScale <= 1.15f) Icon(if (auto) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
-            Text(tr(if (auto) "Stop" else "Auto"), fontSize = 13.sp, maxLines = 1, softWrap = false)
-        }
+        PlaybackButton(if (auto) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (auto) "Stop" else "Auto", true, Modifier.weight(1f), onAuto)
         PlaybackButton(Icons.Filled.ChevronRight, "Next", canForward, Modifier.weight(1f), onForward)
         PlaybackButton(Icons.Filled.LastPage, "End", canForward, Modifier.weight(1f), onLast)
         PlaybackButton(Icons.Filled.SwapVert, "Flip", true, Modifier.weight(1f), onFlip)

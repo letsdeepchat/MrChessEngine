@@ -146,6 +146,16 @@ class SettingsRepository(private val context: Context) {
     val language: StateFlow<AppLanguage> = _language
     fun setLanguage(l: AppLanguage) { prefs.edit().putString(KEY_LANGUAGE, l.id).commit(); _language.value = l }
 
+    private val _learnCode = MutableStateFlow(prefs.getBoolean(KEY_LEARN_CODE, false))
+    /** Every Learn section was opened with the test code on this phone. */
+    val learnUnlockedByCode: StateFlow<Boolean> = _learnCode
+    fun setLearnUnlockedByCode(on: Boolean) { prefs.edit().putBoolean(KEY_LEARN_CODE, on).commit(); _learnCode.value = on }
+
+    /** The walkthrough was finished or skipped. */
+    var tourSeen: Boolean
+        get() = prefs.getBoolean(KEY_TOUR_SEEN, false)
+        set(v) { prefs.edit().putBoolean(KEY_TOUR_SEEN, v).apply() }
+
     /** Last Live TV time-control channel (key of [com.mrchess.core.tv.TvChannel]). */
     var tvChannel: String?
         get() = prefs.getString(KEY_TV_CHANNEL, null)
@@ -218,6 +228,8 @@ class SettingsRepository(private val context: Context) {
         private const val KEY_LIVE_COACH = "live_coach_enabled"
         private const val KEY_TWO_PLAYER_VIEW = "two_player_view"
         private const val KEY_THEME_COLOR = "theme_color"
+        private const val KEY_LEARN_CODE = "learn_unlocked_by_code"
+        private const val KEY_TOUR_SEEN = "app_tour_seen"
         private const val KEY_LANGUAGE = "app_language"
         private const val KEY_USERNAME = "username"
         private const val KEY_ONLINE_ELO = "online_elo"

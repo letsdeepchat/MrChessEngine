@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,8 +58,8 @@ import com.mrchess.app.ui.theme.accentTint
 import com.mrchess.app.ui.theme.MrTokens
 import com.mrchess.app.ui.theme.tabular
 
-/** A journey step is never locked: these states only describe progress. */
-enum class NodeState(val label: String) { COMPLETED("Completed"), IN_PROGRESS("In progress"), AVAILABLE("Available") }
+/** Progress only; whether a step can be opened is [JourneyNode.locked]. */
+enum class NodeState(val label: String) { COMPLETED("Completed"), IN_PROGRESS("In progress"), AVAILABLE("Not started") }
 
 /** One node of a journey. [glyph] is a chess piece or short symbol; [stars] null = no star row. */
 class JourneyNode(
@@ -72,11 +73,13 @@ class JourneyNode(
     val stars: Int? = null,
     /** Where "Continue" leads: drawn with a soft glow. */
     val active: Boolean = false,
+    /** Needs Premium: a tap opens the unlock sheet instead. */
+    val locked: Boolean = false,
     val onClick: () -> Unit,
 )
 
 /** A titled part of a journey with its nodes. */
-class JourneySection(val key: String, val stage: String, val title: String, val summary: String, val nodes: List<JourneyNode>)
+class JourneySection(val key: String, val stage: String, val title: String, val summary: String, val nodes: List<JourneyNode>, val locked: Boolean = false)
 
 private val NodeSize = 60.dp
 /** The path winds down the screen: horizontal node centres as a fraction of the width. */
@@ -85,20 +88,23 @@ internal fun windingX(i: Int): Float = Winding[i.mod(Winding.size)]
 
 /** Section banner: stage, title, what it teaches and how much of it is done. */
 @Composable
-internal fun JourneySectionHeader(s: JourneySection, number: Int, accent: Color) {
+internal fun JourneySectionHeader(s: JourneySection, number: Int, accent: Color, onUnlock: () -> Unit) {
     val done = s.nodes.count { it.state == NodeState.COMPLETED }
     Surface(
         color = MrTokens.BgSurface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Row(Modifier.background(accentTint(0.26f, MrTokens.BgSurface)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.then(if (s.locked) Modifier.clickable(onClickLabel = "Unlock ${s.title}", onClick = onUnlock) else Modifier).background(accentTint(0.26f, MrTokens.BgSurface)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("SECTION $number · ${s.stage.uppercase()}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(s.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(s.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.width(12.dp))
-            Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+            if (s.locked) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Filled.Lock, null, Modifier.size(22.dp), tint = MrTokens.AccentPrimaryLight)
+                Tag(tr("Premium"), MrTokens.AccentPrimaryLight)
+            } else Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(
                     progress = { if (s.nodes.isEmpty()) 0f else done / s.nodes.size.toFloat() }, modifier = Modifier.fillMaxSize(),
                     color = if (done == s.nodes.size) MrTokens.SemanticEmerald else accent, trackColor = accent.copy(alpha = 0.18f), strokeWidth = 4.dp, strokeCap = StrokeCap.Round,
@@ -112,7 +118,7 @@ internal fun JourneySectionHeader(s: JourneySection, number: Int, accent: Color)
 /**
  * One row of the path: the round node with its icon and progress ring, the title and state beside
  * it, and the connector to the previous and next node drawn behind. The two halves of a connector
- * meet at the row border, so rows may grow with the font size. Every node opens on tap.
+ * meet at the row border, so rows may grow with the font size. A [JourneyNode.locked] one shows a lock.
  */
 @Composable
 internal fun JourneyNodeRow(n: JourneyNode, index: Int, count: Int, accent: Color) {
@@ -140,8 +146,8 @@ internal fun JourneyNodeRow(n: JourneyNode, index: Int, count: Int, accent: Colo
                 from?.let { link(size.width * it, 0f) }
                 to?.let { link(size.width * it, size.height) }
             }
-            .clickable(onClickLabel = "Open ${n.title}", onClick = n.onClick)
-            .semantics(mergeDescendants = true) { stateDescription = n.state.label + if (n.active) ", next up" else "" },
+            .clickable(onClickLabel = (if (n.locked) "Unlock " else "Open ") + n.title, onClick = n.onClick)
+            .semantics(mergeDescendants = true) { stateDescription = (if (n.locked) "Locked, Premium. " else "") + n.state.label + if (n.active) ", next up" else "" },
         contentAlignment = Alignment.CenterStart,
     ) {
         val nodeLeft = maxWidth * x - NodeSize / 2
@@ -152,9 +158,10 @@ internal fun JourneyNodeRow(n: JourneyNode, index: Int, count: Int, accent: Colo
             CircularProgressIndicator(
                 progress = { n.progress }, modifier = Modifier.fillMaxSize(), color = color, trackColor = color.copy(alpha = 0.28f), strokeWidth = 4.dp, strokeCap = StrokeCap.Round,
             )
-            // Next up: the full violet-blue blend. Still to come: the same blend as a tint.
+            // Next up: the full accent blend. Still to come: the same blend as a tint.
             Box(Modifier.size(NodeSize - 14.dp).clip(CircleShape).background(when { done -> SolidColor(color); n.active -> AccentBrush; else -> accentTint(0.34f, MrTokens.BgElevated) }), contentAlignment = Alignment.Center) {
-                Text(n.glyph, fontSize = 24.sp, maxLines = 1, color = when { done -> MrTokens.OnAccentDark; n.active -> MrTokens.OnGradient; else -> MrTokens.TextPrimary })
+                if (n.locked && !done) Icon(Icons.Filled.Lock, null, Modifier.size(20.dp), tint = MrTokens.TextSecondary)
+                else Text(n.glyph, fontSize = 24.sp, maxLines = 1, color = when { done -> MrTokens.OnAccentDark; n.active -> MrTokens.OnGradient; else -> MrTokens.TextPrimary })
             }
             if (done) Box(
                 Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(MrTokens.BgCanvas).padding(2.dp).clip(CircleShape).background(MrTokens.SemanticEmerald),
@@ -173,7 +180,7 @@ internal fun JourneyNodeRow(n: JourneyNode, index: Int, count: Int, accent: Colo
             Text(n.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align, maxLines = 2, overflow = TextOverflow.Ellipsis)
             n.stars?.let { StarRow(it) }
             Text(
-                when { n.active -> "Next up"; done -> "✓ Completed"; else -> n.state.label },
+                when { n.active -> "Next up"; done -> "✓ Completed"; n.locked -> "Premium"; else -> n.state.label },
                 style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, textAlign = align, maxLines = 1,
                 color = when { n.active -> accent; done -> MrTokens.SemanticEmerald; n.state == NodeState.IN_PROGRESS -> MrTokens.SemanticWarning; else -> MrTokens.TextMuted },
             )

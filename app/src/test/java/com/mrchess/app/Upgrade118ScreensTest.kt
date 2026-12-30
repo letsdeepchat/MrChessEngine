@@ -63,7 +63,8 @@ class Upgrade118ScreensTest(private val qualifiers: String, private val font: Fl
         val quota = vm.getApplication<MrChessApp>().quota
         assertEquals("3 / 3 free reviews left today", vm.quota.value.label)
         assertTrue(quota.tryUse("a")); assertTrue(quota.tryUse("a")); assertTrue(quota.tryUse("b"))
-        assertEquals("the same game counts once", 1, quota.status.also { app.settle() }.value.left)
+        BoardRig.waitUntil { app.settle(20); quota.status.value.left != 3 && quota.status.value.left != 2 } // the count is shown from a background flow
+        assertEquals("the same game counts once", 1, quota.status.value.left)
         assertTrue(quota.tryUse("c")); assertFalse(quota.tryUse("d")); app.settle()
 
         vm.setMoveTimer(false)

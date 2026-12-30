@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** What a horizontal button means; each has its own two-colour blend. */
@@ -54,13 +55,14 @@ val ButtonIconGap = 6.dp
 @Composable
 fun GradientButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, kind: ButtonKind = ButtonKind.PRIMARY,
-    loading: Boolean = false, contentPadding: PaddingValues = ButtonPadding, content: @Composable RowScope.() -> Unit,
+    loading: Boolean = false, contentPadding: PaddingValues = ButtonPadding, minHeight: Dp = ButtonMinHeight, content: @Composable RowScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val on = enabled && !loading
     val colors = if (kind == ButtonKind.DESTRUCTIVE) MrTokens.DestructiveGradient else MrTokens.ButtonGradient
     val secondary = kind == ButtonKind.SECONDARY
+    val onFill = if (kind == ButtonKind.DESTRUCTIVE) Color.White else MrTokens.OnGradient
     val fill = when {
         !enabled -> SolidColor(MrTokens.DisabledFill)
         secondary -> Brush.horizontalGradient(colors.map { it.copy(alpha = if (pressed) 0.42f else 0.28f).compositeOver(MrTokens.BgSurface) })
@@ -68,17 +70,17 @@ fun GradientButton(
     }
     Surface(
         onClick = onClick, enabled = on, interactionSource = interaction, shape = ButtonShape, color = Color.Transparent,
-        contentColor = when { !enabled -> MrTokens.DisabledText; secondary -> MrTokens.TextPrimary; else -> MrTokens.OnGradient },
+        contentColor = when { !enabled -> MrTokens.DisabledText; secondary -> MrTokens.TextPrimary; else -> onFill },
         border = if (secondary && enabled) BorderStroke(1.dp, Brush.horizontalGradient(colors.map { Color.White.copy(alpha = 0.22f).compositeOver(it) })) else null,
         shadowElevation = if (on && !secondary) 2.dp else 0.dp,
         modifier = modifier.pressScale(interaction).semantics { role = Role.Button },
     ) {
         Row(
-            Modifier.background(fill).heightIn(min = ButtonMinHeight).padding(contentPadding),
+            Modifier.background(fill).heightIn(min = minHeight).padding(contentPadding),
             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
         ) {
             if (loading) {
-                CircularProgressIndicator(Modifier.size(16.dp), color = MrTokens.OnGradient, strokeWidth = 2.dp)
+                CircularProgressIndicator(Modifier.size(16.dp), color = if (secondary) MrTokens.TextPrimary else onFill, strokeWidth = 2.dp)
                 Spacer(Modifier.width(ButtonIconGap))
             }
             ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)) { content() }

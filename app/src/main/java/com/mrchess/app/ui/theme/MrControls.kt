@@ -1,7 +1,12 @@
 package com.mrchess.app.ui.theme
 
+import com.mrchess.app.ui.tourSpot
+import com.mrchess.app.ui.TourSpot
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -52,7 +57,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -64,22 +72,23 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mrchess.app.R
+import com.mrchess.app.ui.rememberReducedMotion
 import com.mrchess.app.ui.tr
 import kotlinx.coroutines.launch
 
-/** The two-colour blend of buttons, tabs, chips, switches and the bottom bar. */
+/** The two-colour blend of buttons, tabs, chips, switches and the bottom bar's oval. */
 val AccentBrush: Brush get() = Brush.horizontalGradient(MrTokens.ButtonGradient)
 
 /** The same blend as a faint tint over [base], for bars and headers. */
 fun accentTint(alpha: Float, base: Color = MrTokens.BgCanvas): Brush =
-    Brush.horizontalGradient(MrTokens.ButtonGradient.map { it.copy(alpha = alpha).compositeOver(base) })
+    Brush.horizontalGradient(MrTokens.ButtonGradient.map { it.copy(alpha = alpha * MrTokens.themeColor.tint).compositeOver(base) })
 
 /** Behind every tab: the blend glows along the top edge and fades into the dark canvas. */
 fun Modifier.landingBackground(): Modifier = this
     .background(accentTint(0.30f))
     .background(Brush.verticalGradient(0f to MrTokens.BgCanvas.copy(alpha = 0f), 0.42f to MrTokens.BgCanvas))
 
-/** The app's mark: a white knight on violet-blue, the same artwork as the launcher icon. */
+/** The app's mark: a white knight on violet-blue in every theme, the same artwork as the launcher icon. */
 @Composable
 fun MrLogo(size: Dp, modifier: Modifier = Modifier) {
     Box(
@@ -117,31 +126,56 @@ fun MrSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: 
 }
 
 /** One item of [MrBottomBar]. */
-class BottomTab(val label: String, val icon: ImageVector, val selected: Boolean, val onClick: () -> Unit)
+class BottomTab(val label: String, val icon: ImageVector, val selected: Boolean, val spot: TourSpot? = null, val onClick: () -> Unit)
 
 /**
- * The bottom bar: a violet-to-blue tint with the full gradient behind the open tab, like the tabs at the
- * top of Play. It paints under the system navigation bar and keeps its items above it.
+ * The bottom bar. The open tab has an outlined oval around its icon only; the caption stays below it.
+ * A tap gives the icon a short wiggle and a light tick, and never delays the change of screen. It paints
+ * under the system navigation bar and keeps its items above it.
  */
 @Composable
 fun MrBottomBar(tabs: List<BottomTab>) {
-    Column(Modifier.background(accentTint(0.20f, MrTokens.BgNavSurface)).navigationBarsPadding()) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(Brush.horizontalGradient(MrTokens.ButtonGradient.map { it.copy(alpha = 0.7f) })))
+    Column(Modifier.background(accentTint(0.16f, MrTokens.BgNavSurface)).navigationBarsPadding()) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(Brush.horizontalGradient(MrTokens.ButtonGradient.map { it.copy(alpha = 0.45f) })))
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 6.dp, vertical = 5.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
-            for (t in tabs) {
-                val color = if (t.selected) MrTokens.OnGradient else MrTokens.TextSecondary
-                Column(
-                    Modifier.weight(1f).padding(horizontal = 2.dp).clip(RoundedCornerShape(16.dp))
-                        .then(if (t.selected) Modifier.background(AccentBrush) else Modifier)
-                        .selectable(t.selected, role = Role.Tab, onClick = t.onClick).heightIn(min = 54.dp).padding(vertical = 5.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                ) {
-                    Icon(t.icon, null, Modifier.size(24.dp), tint = color)
-                    Text(t.label, color = color, maxLines = 1, softWrap = false, fontSize = 11.sp, overflow = TextOverflow.Visible, fontWeight = if (t.selected) FontWeight.Bold else FontWeight.Medium)
-                }
-            }
+            for (t in tabs) BottomItem(t, Modifier.weight(1f).then(t.spot?.let { Modifier.tourSpot(it) } ?: Modifier))
         }
     }
+}
+
+@Composable
+private fun BottomItem(t: BottomTab, modifier: Modifier) {
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val still = rememberReducedMotion()
+    val turn = remember { Animatable(0f) }
+    val color = if (t.selected) MrTokens.AccentPrimaryLight else MrTokens.TextSecondary
+    Column(
+        modifier.clip(RoundedCornerShape(16.dp)).selectable(t.selected, role = Role.Tab) {
+            t.onClick()
+            // Follows the phone's own touch-vibration setting and needs no permission.
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            if (!still) scope.launch { turn.snapTo(0f); turn.animateTo(0f, Wiggle) }
+        }.heightIn(min = 54.dp).padding(vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        Box(
+            Modifier.testTag(if (t.selected) "navOval" else "navIcon").size(54.dp, 30.dp)
+                .then(if (t.selected) Modifier.background(accentTint(0.22f, MrTokens.BgNavSurface), CircleShape).border(1.5.dp, AccentBrush, CircleShape) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) { Icon(t.icon, null, Modifier.size(22.dp).graphicsLayer { rotationZ = turn.value; translationX = turn.value * 0.12f * density }, tint = color) }
+        Text(t.label, color = color, maxLines = 1, softWrap = false, fontSize = 11.sp, lineHeight = 13.sp, overflow = TextOverflow.Visible, fontWeight = if (t.selected) FontWeight.Bold else FontWeight.Medium)
+    }
+}
+
+/** Degrees of the tap wiggle, dying out within a quarter of a second. */
+private val Wiggle = keyframes {
+    durationMillis = 260
+    -14f at 45
+    12f at 100
+    -8f at 155
+    5f at 210
+    0f at 260
 }
 
 /** A titled block of choices in a [DropdownSelector]. */

@@ -1,5 +1,14 @@
 package com.mrchess.app.ui
 
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.filled.Lock
 import com.mrchess.app.ui.theme.GradientButton
 import com.mrchess.app.ui.theme.SecondaryButton
 import com.mrchess.app.ui.theme.DestructiveButton
@@ -86,7 +95,7 @@ private fun accentFor(i: Int): Color = MrTokens.CategoryAccents[i.mod(MrTokens.C
  * draws the shared board screen for a practice lesson against the bot.
  */
 @Composable
-fun LearnScreen(st: LearnUiState, c: LearnController, menu: List<MenuGroup>, practiceBoard: @Composable (notice: (@Composable () -> Unit)?) -> Unit) {
+fun LearnScreen(st: LearnUiState, c: LearnController, menu: List<MenuGroup>, onPlans: () -> Unit = {}, practiceBoard: @Composable (notice: (@Composable () -> Unit)?) -> Unit) {
     // One scroll position per tab, kept while a lesson or drill is open.
     val lists = LearnTab.entries.associateWith { rememberLazyListState() }
     when {
@@ -95,6 +104,39 @@ fun LearnScreen(st: LearnUiState, c: LearnController, menu: List<MenuGroup>, pra
         st.drill != null -> DrillBoard(st, c)
         st.editor != null -> OpeningEditorScreen(st.editor, c)
         else -> LearnHome(st, c, menu, lists.getValue(st.tab))
+    }
+    st.unlock?.let { UnlockSheet(it, st.codeError, onPlans, c::submitCode, c::closeUnlock) }
+}
+
+/** What a locked section shows instead of opening: Premium, or a code. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UnlockSheet(section: String, error: Boolean, onPlans: () -> Unit, onCode: (String) -> Unit, onDismiss: () -> Unit) {
+    var code by remember { mutableStateOf("") }
+    // The message belongs to what was submitted; typing on clears it.
+    var submitted by remember { mutableStateOf<String?>(null) }
+    val wrong = error && submitted == code
+    val submit = { submitted = code; onCode(code) }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MrTokens.BgCanvas) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 18.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Lock, null, tint = MrTokens.AccentPrimaryLight)
+                Spacer(Modifier.width(10.dp))
+                Text("Unlock “$section”", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
+            Text(
+                "Section 1 of Fundamentals, Openings and Endgames is free. Every later section comes with any Premium plan. Your own openings are always free.",
+                style = MaterialTheme.typography.bodyMedium, color = MrTokens.TextSecondary,
+            )
+            GradientButton({ onDismiss(); onPlans() }, Modifier.fillMaxWidth()) { ButtonLabel("See Premium plans") }
+            HorizontalDivider(color = MrTokens.BorderSubtle)
+            OutlinedTextField(
+                code, { code = it.take(40) }, Modifier.fillMaxWidth(), label = { Text(tr("Unlock code")) }, singleLine = true, isError = wrong,
+                supportingText = if (wrong) ({ Text(tr("That code isn't valid. The section stays locked.")) }) else null,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { submit() }),
+            )
+            SecondaryButton(submit, Modifier.fillMaxWidth(), enabled = code.isNotBlank()) { ButtonLabel("Unlock with code") }
+        }
     }
 }
 
@@ -109,16 +151,27 @@ private fun TopRow(title: String, subtitle: String? = null, onBack: (() -> Unit)
     }
 }
 
-/** The tab bar over one scrolling path: hero card, then sections of connected nodes. Nothing is ever locked. */
+/** The tab bar over one scrolling path: hero card, then sections of connected nodes. Later sections are Premium. */
 @Composable
 private fun LearnHome(st: LearnUiState, c: LearnController, menu: List<MenuGroup>, list: LazyListState) {
     val scope = rememberCoroutineScope()
+    var confirmReset by remember { mutableStateOf(false) }
     val openings = st.tab == LearnTab.OPENINGS
-    val sections = remember(st.tab, st.openingSide, st.progress) {
-        if (openings) openingSections(st.openingSide, st.progress, c) else trackSections(st.tab.track!!, st.progress, c)
+    val sections = remember(st.tab, st.openingSide, st.progress, st.unlocked) {
+        if (openings) openingSections(st.openingSide, st, c) else trackSections(st.tab.track!!, st, c)
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Learn", menu = menu)
+        ScreenHeader("Learn", menu = listOf(MenuGroup("Learn", buildList {
+            add(MenuRow("Reset Learn progress", "Every lesson back to not started", Icons.Filled.Replay, destructive = true) { confirmReset = true })
+            if (st.byCode) add(MenuRow("Lock Learn again", "Undo the unlock code on this phone", Icons.Filled.Lock) { c.lockAgain() })
+        })) + menu)
+        if (confirmReset) AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Reset Learn progress?") },
+            text = { Text("Completed lessons and opening stars start again, also in your backup. Your own openings are kept.") },
+            confirmButton = { DestructiveButton(onClick = { confirmReset = false; c.resetProgress() }) { ButtonLabel("Reset") } },
+            dismissButton = { SecondaryButton(onClick = { confirmReset = false }) { ButtonLabel("Cancel") } },
+        )
         StickyTabs(LearnTab.entries, st.tab, LearnTab::label, onSelect = c::setTab)
         st.message?.let {
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -138,6 +191,8 @@ private fun LearnHome(st: LearnUiState, c: LearnController, menu: List<MenuGroup
                         else -> "Defences you play as Black against 1.e4 and 1.d4. The app plays White's moves."
                     },
                     done = nodes.count { it.state == NodeState.COMPLETED }, total = nodes.size, active = active,
+                    // The free part is done and the rest is Premium.
+                    onUnlock = sections.firstOrNull { it.locked }?.let { l -> { c.askToUnlock(l.title) } },
                 ) {
                     // Jump to the active node: its section header's position plus the node rows before it.
                     var index = 1 + if (openings) 1 else 0
@@ -152,7 +207,7 @@ private fun LearnHome(st: LearnUiState, c: LearnController, menu: List<MenuGroup
             if (openings) item(key = "openingTools") { OpeningTools(st, c) }
             sections.forEachIndexed { si, sec ->
                 val accent = accentFor(si)
-                item(key = "s:${sec.key}") { JourneySectionHeader(sec, si + 1, accent) }
+                item(key = "s:${sec.key}") { JourneySectionHeader(sec, si + 1, accent) { c.askToUnlock(sec.title) } }
                 itemsIndexed(sec.nodes, key = { _, n -> "n:${n.key}" }) { i, n -> JourneyNodeRow(n, i, sec.nodes.size, accent) }
             }
         }
@@ -160,7 +215,7 @@ private fun LearnHome(st: LearnUiState, c: LearnController, menu: List<MenuGroup
 }
 
 @Composable
-private fun JourneyHero(title: String, subtitle: String, done: Int, total: Int, active: JourneyNode?, onShow: () -> Unit) {
+private fun JourneyHero(title: String, subtitle: String, done: Int, total: Int, active: JourneyNode?, onUnlock: (() -> Unit)?, onShow: () -> Unit) {
     WalnutCard(Modifier.fillMaxWidth().padding(12.dp), accent = Accent, padding = 14.dp) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -173,6 +228,9 @@ private fun JourneyHero(title: String, subtitle: String, done: Int, total: Int, 
                 ButtonLabel((if (done == 0) "Start: " else "Continue: ") + active.title)
             }
             SecondaryButton(onShow) { ButtonLabel("Show") }
+        } else if (onUnlock != null) GradientButton(onUnlock, Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.Lock, null, Modifier.size(18.dp)); Spacer(Modifier.width(ButtonIconGap))
+            ButtonLabel("Unlock the next sections")
         } else Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.EmojiEvents, null, tint = Accent); Spacer(Modifier.width(6.dp))
             Text("Journey complete! Replay any step below.", fontWeight = FontWeight.SemiBold)
@@ -200,10 +258,12 @@ private fun glyphFor(chapter: String, title: String): String {
     }
 }
 
-private fun trackSections(track: LearnTrack, p: LearnProgress, c: LearnController): List<JourneySection> {
-    val next = p.nextLesson(track)?.let { (ch, l) -> ch.key(l) }
+private fun trackSections(track: LearnTrack, st: LearnUiState, c: LearnController): List<JourneySection> {
+    val p = st.progress
+    val next = p.nextLesson(track, st::isOpen)?.let { (ch, l) -> ch.key(l) }
     val last = p.lastLesson[track.id]?.first
     return Curriculum.chapters(track).map { ch ->
+        val locked = !st.isOpen(ch)
         JourneySection(ch.id, "${Curriculum.stage(ch)} · ${ch.difficulty.label}", ch.title, ch.summary, ch.lessons.map { l ->
             val key = ch.key(l)
             val done = p.isDone(key)
@@ -212,26 +272,27 @@ private fun trackSections(track: LearnTrack, p: LearnProgress, c: LearnControlle
                 when { l.practice != null -> "Play it out against the bot"; l.tasks.size == 1 -> "1 board exercise"; else -> "${l.tasks.size} board exercises" },
                 glyphFor(ch.id, l.title),
                 when { done -> NodeState.COMPLETED; key == last -> NodeState.IN_PROGRESS; else -> NodeState.AVAILABLE },
-                progress = if (done) 1f else 0f, active = key == next, onClick = { c.openLesson(ch, l) },
+                progress = if (done) 1f else 0f, active = key == next, locked = locked, onClick = { c.openLesson(ch, l) },
             )
-        })
+        }, locked)
     }
 }
 
-private fun openingSections(side: Side, p: LearnProgress, c: LearnController): List<JourneySection> {
+private fun openingSections(side: Side, st: LearnUiState, c: LearnController): List<JourneySection> {
+    val p = st.progress
     val families = OpeningCatalog.families(side)
-    val next = families.flatMap { it.second }.firstOrNull { p.line(it.id, side).mastery < 2 }?.id
+    val next = families.flatMap { it.second }.firstOrNull { st.isOpen(it, side) && p.line(it.id, side).mastery < 2 }?.id
     fun node(line: OpeningLine, active: Boolean): JourneyNode {
         val lp = p.line(line.id, side)
         return JourneyNode(
             line.id, line.name.substringAfter(": ", line.name), "${line.eco} · " + if (lp.completions > 0) "practised ${lp.completions}×" else "${(line.moves.size + 1) / 2} moves",
             if (side == Side.WHITE) "♙\uFE0E" else "♟\uFE0E",
             when { lp.mastery >= 2 -> NodeState.COMPLETED; lp.completions > 0 -> NodeState.IN_PROGRESS; else -> NodeState.AVAILABLE },
-            progress = lp.mastery / 3f, stars = lp.mastery, active = active, onClick = { c.startDrill(line, side) },
+            progress = lp.mastery / 3f, stars = lp.mastery, active = active, locked = !st.isOpen(line, side), onClick = { c.startDrill(line, side) },
         )
     }
     return families.map { (family, lines) ->
-        JourneySection("$side:$family", if (side == Side.WHITE) "White repertoire" else "Black repertoire", family, lines.first().idea, lines.map { node(it, it.id == next) })
+        JourneySection("$side:$family", if (side == Side.WHITE) "White repertoire" else "Black repertoire", family, lines.first().idea, lines.map { node(it, it.id == next) }, locked = !st.isOpen(lines.first(), side))
     }
 }
 

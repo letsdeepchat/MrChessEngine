@@ -76,6 +76,27 @@ class OnlineShellTest {
         assertTrue(c.state.value.ratingChange!! < 0)
     }
 
+    @Test fun theLobbyIsAnEvenGrid() = lobbyGrid()
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi") fun theLobbyIsAnEvenGridOnASmallPhone() = lobbyGrid()
+
+    private fun lobbyGrid() {
+        val app = ApplicationProvider.getApplicationContext<MrChessApp>()
+        val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
+        shadowOf(cm).setNetworkCapabilities(cm.activeNetwork, org.robolectric.shadows.ShadowNetworkCapabilities.newInstance().also { shadowOf(it).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) })
+        val c = OnlineController(app, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), FakeOnline(), app.settings, app.sounds, app.history, MutableStateFlow("me"), { _, _ -> })
+        c.setTimeControl(TimeControl.BLITZ_3)
+        rule.setContent { MrChessTheme { val st by c.state.collectAsState(); androidx.compose.material3.Surface { OnlineScreen(st, c, "me", emptyList(), {}, null) } } }
+        rule.waitForIdle()
+        fun box(m: androidx.compose.ui.test.SemanticsMatcher) = rule.onAllNodes(m and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().first().boundsInRoot
+        val find = box(androidx.compose.ui.test.hasText("Find Match")); val join = box(androidx.compose.ui.test.hasContentDescription("Join a friend's game with a code"))
+        val tc = box(androidx.compose.ui.test.hasText("Blitz 3+0", substring = true)); val rating = box(androidx.compose.ui.test.hasText("Any", substring = true) or androidx.compose.ui.test.hasText("±", substring = true))
+        shot("online-lobby-${app.resources.configuration.screenHeightDp}")
+        for (b in listOf(join, tc, rating)) { assertEquals(find.width, b.width, 2f); assertEquals(find.height, b.height, 2f) }
+        val dp = app.resources.displayMetrics.density
+        assertEquals(find.left, rating.left, 1f); assertEquals(join.left, tc.left, 1f)
+        assertTrue(join.left - find.right >= 10 * dp); assertTrue("${find.top - tc.bottom}", find.top - tc.bottom >= 6 * dp)
+    }
+
     /** Signing in, searching, the offer of another player, no match, and a failure with its reason: each has its own words. */
     @Test fun everyStateOfTheSearchIsShown() {
         val app = ApplicationProvider.getApplicationContext<MrChessApp>()

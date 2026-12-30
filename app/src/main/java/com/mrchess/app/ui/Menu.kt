@@ -91,7 +91,7 @@ internal fun List<MenuGroup>.withMatchRows(own: List<MenuRow>): List<MenuGroup> 
 @Composable
 internal fun OverflowMenu(groups: List<MenuGroup>) {
     var open by remember { mutableStateOf(false) }
-    IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, tr("More")) }
+    IconButton(onClick = { open = true }, Modifier.tourSpot(TourSpot.MENU)) { Icon(Icons.Filled.MoreVert, tr("More")) }
     if (open) MenuSheet(groups) { open = false }
 }
 

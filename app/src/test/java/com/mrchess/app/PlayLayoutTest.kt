@@ -26,7 +26,7 @@ class PlayLayoutTest(private val qualifiers: String, private val font: Float) {
             vm.play.newGame(Side.WHITE, 800)
             app.settle()
             app.assertAboveBoard("Play Online")
-            app.assertAboveBoard("Timer from move 6")
+            app.assertAboveBoard(" from 6")
             app.assertBelowBoard("New Game")
             app.shot("play-bot")
             val bot = app.board()
@@ -36,13 +36,13 @@ class PlayLayoutTest(private val qualifiers: String, private val font: Float) {
             vm.twoPlayer.newTwoPlayerGame()
             BoardRig.OPENING.forEach { vm.twoPlayer.playUci(it); BoardRig.advance(1) }
             app.settle()
-            val badge = "Move 6 · ${vm.twoPlayer.think.value!!.left}s"
+            val badge = "${vm.twoPlayer.think.value!!.left}s"
             for (view in TwoPlayerView.entries) {
                 vm.twoPlayer.setTwoPlayerView(view)
                 vm.twoPlayer.onSquareTap(8)
                 app.settle(50)
-                val now = "Move 6 · ${vm.twoPlayer.think.value!!.left}s"
-                app.assertAboveBoard(if (app.has(now)) now else badge.takeIf(app::has) ?: "Move 6 · Time's up")
+                val now = "${vm.twoPlayer.think.value!!.left}s"
+                app.assertAboveBoard(if (app.has(now)) now else badge.takeIf(app::has) ?: "Time's up")
                 app.assertAboveBoard("P1 to move")
                 app.assertBelowBoard("Undo")
                 app.shot("two-player-${view.name.lowercase()}")

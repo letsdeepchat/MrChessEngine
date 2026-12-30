@@ -1,5 +1,7 @@
 package com.mrchess.app.ui
 
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -89,16 +91,23 @@ fun MoreScreen(username: String, savedGames: Int, signIn: (() -> Unit)?, vm: Mai
         }))
         MenuCard(MenuGroup("Preferences & info", listOf(
             MenuRow("Settings", "Theme, gameplay, payments, help", Icons.Filled.Settings) { vm.go(Screen.SETTINGS) },
+            rateRow(LocalUriHandler.current),
         )))
         AdBanner(vm.ads)
     }
+}
+
+/** Opens the app's page in the Play Store app, or in the browser on a phone without it. */
+private fun rateRow(uri: UriHandler) = MenuRow("Rate Your App", "Tell other players what you think", Icons.Filled.StarRate) {
+    runCatching { uri.openUri("market://details?id=${BuildConfig.APPLICATION_ID}") }
+        .onFailure { runCatching { uri.openUri(STORE_URL + BuildConfig.APPLICATION_ID) } }
 }
 
 @Composable
 private fun PremiumCard(tier: Tier, quota: QuotaStatus, onOpen: () -> Unit) {
     Surface(shape = RoundedCornerShape(18.dp), border = MrTokens.CardBorder, color = Color.Transparent) {
         Column(
-            Modifier.fillMaxWidth().background(Brush.linearGradient(MrTokens.ButtonGradient.map { it.copy(alpha = 0.32f).compositeOver(MrTokens.BgSurface) })).padding(16.dp),
+            Modifier.fillMaxWidth().background(Brush.linearGradient(MrTokens.ButtonGradient.map { it.copy(alpha = 0.32f * MrTokens.themeColor.tint).compositeOver(MrTokens.BgSurface) })).padding(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MrLogo(36.dp)
@@ -106,7 +115,7 @@ private fun PremiumCard(tier: Tier, quota: QuotaStatus, onOpen: () -> Unit) {
                 Text("MrChess Premium", style = MaterialTheme.typography.titleLarge)
             }
             Spacer(Modifier.height(4.dp))
-            Text(if (tier.paid) "${tier.label} plan · no ads" else "No ads, and more game reviews every day.", style = MaterialTheme.typography.bodyMedium, color = MrTokens.TextSecondary)
+            Text(if (tier.paid) "${tier.label} plan · no ads" else "All lessons, more game reviews, no ads.", style = MaterialTheme.typography.bodyMedium, color = MrTokens.TextSecondary)
             Spacer(Modifier.height(8.dp))
             QuotaBadge(quota)
             Spacer(Modifier.height(12.dp))
@@ -143,16 +152,14 @@ fun SettingsScreen(menus: SharedMenus, language: AppLanguage, vm: MainViewModel)
         }))
         MenuCard(MenuGroup("General & feedback", listOf(
             MenuRow("Help & FAQ", "Short answers to common questions", Icons.AutoMirrored.Filled.HelpOutline) { vm.openSheet(InfoSheet.HELP) },
-            MenuRow("Rate the App", "Tell other players what you think", Icons.Filled.StarRate) {
-                runCatching { uri.openUri("market://details?id=${BuildConfig.APPLICATION_ID}") }
-                    .onFailure { runCatching { uri.openUri(STORE_URL + BuildConfig.APPLICATION_ID) } }
-            },
+            MenuRow("App tour", "See again what the app can do", Icons.Filled.Explore) { vm.startTour() },
+            rateRow(uri),
             MenuRow("App version", "Credits and licenses", Icons.Filled.Info, badge = BuildConfig.VERSION_NAME) { vm.openSheet(InfoSheet.ABOUT) },
         )))
     }
     when (picker) {
         "Theme Color" -> MenuSheet(listOf(MenuGroup("Theme Color", ThemeColor.entries.map { c ->
-            MenuRow(c.label, if (c == ThemeColor.VIOLET) "The original look" else "Same dark screens, new accent", Icons.Filled.Palette, selected = c == MrTokens.themeColor, swatch = c.gradient) { vm.setThemeColor(c) }
+            MenuRow(c.label, if (c == ThemeColor.BLOSSOM) "Soft pink with pastel blue" else "Same dark screens, new accent", Icons.Filled.Palette, selected = c == MrTokens.themeColor, swatch = c.gradient) { vm.setThemeColor(c) }
         }))) { picker = null }
         "Test plan" -> MenuSheet(listOf(MenuGroup("Test plan", listOf(MenuRow("Off", "What Google Play says", Icons.Filled.BugReport, selected = debugTier == null) { vm.debugTier.set(null) }) +
             Tier.entries.map { t -> MenuRow(t.label, t.dailyReviews?.let { "$it reviews a day" } ?: "Unlimited reviews", Icons.Filled.BugReport, selected = t == debugTier) { vm.debugTier.set(t) } } +
@@ -203,6 +210,7 @@ fun InfoSheets(sheet: InfoSheet, onDismiss: () -> Unit, plans: @Composable (mana
                     Faq("What does accuracy % mean?", "How close a side's moves were to the engine's choices. 100% means every move kept the best winning chances.")
                     Faq("Why can't I move at once?", "The move timer keeps the pieces locked from move 6 so you think first. Switch it off in ⋮ or in Settings.")
                     Faq("How are puzzles chosen?", "“For you” picks puzzles near your puzzle Elo. Pick a level at the top to choose the difficulty yourself.")
+                    Faq("Which lessons are free?", "Section 1 of Fundamentals, of Endgames and of the White and Black openings, and every opening you add yourself. The later sections come with any Premium plan.")
                     Faq("What counts as a game review?", "Live insights, Game Summary and Game Review of one game count once a day together. Free includes ${Tier.FREE.dailyReviews} games a day; the count starts again at midnight. With Show Move Accuracy off, a game only counts when you open its summary.")
                     Faq("Where are my old games?", "More → Review. They stay on this phone, and in your backup if you sign in.")
                     Faq("How do I open a game from another app?", "More → Import fetches your games from Chess.com or Lichess by username. You can also share a PGN or a board screenshot to MrChess.")

@@ -107,15 +107,16 @@ internal fun PremiumPlans(tier: Tier, shop: ShopState, quota: QuotaStatus, resto
         Spacer(Modifier.width(12.dp))
         Column {
             Text("MrChess Premium", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(if (tier.paid) "Your plan: ${tier.label}. Thank you!" else "No ads, and more game reviews every day", style = MaterialTheme.typography.bodyMedium, color = MrTokens.TextSecondary)
+            Text(if (tier.paid) "Your plan: ${tier.label}. Thank you!" else "All lessons, more game reviews, no ads", style = MaterialTheme.typography.bodyMedium, color = MrTokens.TextSecondary)
         }
     }
     QuotaBadge(quota)
     if (!tier.paid) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Benefit("Live insights, Game Summary and Game Review for more games")
         Benefit("Review games imported from Chess.com and Lichess")
+        Benefit("Every Learn section: Fundamentals, Openings and Endgames")
         Benefit("No ads anywhere")
-        Text("Free: ${reviewsText(Tier.FREE)}, with ads. Playing, puzzles and lessons stay free without limit.", style = MaterialTheme.typography.bodySmall, color = MrTokens.TextMuted)
+        Text("Free: ${reviewsText(Tier.FREE)}, with ads. Playing, puzzles and section 1 of each Learn track stay free without limit.", style = MaterialTheme.typography.bodySmall, color = MrTokens.TextMuted)
     }
     val fromPlay = shop.prices.isNotEmpty()
     for (p in Tier.PLANS) PlanCard(p, shop.prices[p], preview = !fromPlay, current = p == tier, selected = p == picked) { picked = p }

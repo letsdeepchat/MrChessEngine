@@ -30,7 +30,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -147,9 +150,9 @@ data class WorkspaceState(
 }
 
 /**
- * State and engine work for one board session. All engine work for a session runs in one worker
- * coroutine in priority order (opponent move → coach hint → move-quality annotation), so it never
- * fights itself for the single Stockfish process; any user action cancels and reschedules it.
+ * State and engine work for one board session, in three jobs that share the one Stockfish process:
+ * the bot's reply ([bot]), the coach hint ([worker], cancelled and restarted by any user action) and
+ * the move badges ([classifier], which no move or navigation ever cancels).
  */
 class WorkspaceController(
     private val context: Context,
@@ -180,7 +183,10 @@ class WorkspaceController(
     val state: StateFlow<WorkspaceState> = _state
     private val s get() = _state.value
 
+    /** The coach hint for the position on the board. */
     private var worker: Job? = null
+    /** Move badges; see [classify]. */
+    private var classifier: Job? = null
     private var active = false
 
     /**
@@ -201,8 +207,9 @@ class WorkspaceController(
     private var summaryWhenDone = false
     /** Room id of this game's history record, once it has been saved. */
     private var recordId: String? = null
-    private var annotator: TimelineAnnotator? = null
-    private val annotationDepth = if (mode == SessionMode.POST_GAME_REVIEW) 14 else 12
+    private val annotationDepth = SearchLimit.Depth(if (mode == SessionMode.POST_GAME_REVIEW) 14 else 12)
+    /** Asks for the coach on every search: Android may have ended the engine process since the last one. */
+    private val annotator = TimelineAnnotator { p -> EngineProvider.coach(context).analyse(p, annotationDepth) }
 
     private val _evalBar = MutableStateFlow(0f)
     /**
@@ -312,7 +319,7 @@ class WorkspaceController(
 
     init {
         // A new plan, a new day or the accuracy switch may open what was closed.
-        quota?.let { q -> scope.launch { combine(q.status, insightsOn) { a, b -> a to b }.drop(1).collect { if (s.insightsLocked || worker?.isActive != true) reschedule() } } }
+        quota?.let { q -> scope.launch { combine(q.status, insightsOn) { a, b -> a to b }.drop(1).collect { if (s.insightsLocked || worker?.isActive != true) reschedule() else classify() } } }
         scope.launch { coach.collect(::applyLiveCoach) }
         scope.launch {
             _state.map { st -> evalOf(st) }.distinctUntilChanged().conflate().collect { v ->
@@ -379,9 +386,9 @@ class WorkspaceController(
         active = a
         onScreen.value = a
         when {
-            !a -> { worker?.cancel(); if (changed) cancelBot() }
+            !a -> { worker?.cancel(); classifier?.cancel(); if (changed) cancelBot() }
             // Already on screen: a repeated call must not cancel and restart a running search.
-            !changed && (worker?.isActive == true || bot?.busy == true) -> Unit
+            !changed && (worker?.isActive == true || classifier?.isActive == true || bot?.busy == true) -> Unit
             else -> { bot?.prewarm(); reschedule() }
         }
     }
@@ -653,70 +660,105 @@ class WorkspaceController(
         worker?.cancel()
         val st = s
         if (botToMove(st)) {
-            // The bot's reply comes first; badges and hints resume once it has moved.
+            // The bot's reply comes first; the hint waits until it has moved.
             dispatchBot(st)
+            classify()
             return
         }
         if (botKey != null) cancelBot()
+        classify()
         worker = scope.launch {
             try {
-                runWork()
+                coachHint()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(engineThinking = false, hintLoading = false, annotating = false, error = "Engine error: ${e.message}") }
+                _state.update { it.copy(hintLoading = false, error = "Engine error: ${e.message}") }
             }
         }
     }
 
-    private suspend fun runWork() {
-        val coach = EngineProvider.coach(context)
-        val ann = annotator ?: TimelineAnnotator(coach, SearchLimit.Depth(annotationDepth)).also { annotator = it }
-        // 0. Badge the newest moves of both sides first, before the engine answers and before any
-        //    coach hint, so each side's latest badge and the live accuracy are filled in every turn
-        //    (a fast player or Live coach used to keep this step waiting until the chips went
-        //    stale). Consecutive moves share a position, so this is usually one or two searches.
-        if (mayAnnotate()) annotateLatest(ann)
-        else if (summaryWhenDone && s.insightsLocked) {
-            summaryWhenDone = false
-            _state.update { it.copy(showSummary = true) }
-        }
-        // 1. The opponent's move is played by [bot] (see dispatchBot), never from this worker.
-        // 2. Coach hint for the current position.
+    private suspend fun coachHint() {
         val now = s
-        val hintAllowed = !now.gameOver && !(now.engineToMove && now.timeline.atEnd)
-        if (hintAllowed && (hintRequested || now.liveCoach) && now.currentHint == null && !now.inspecting && openInsights()) {
-            _state.update { it.copy(hintLoading = true) }
-            val fen = now.fen
-            val limit = if (now.analysisMode || now.mode != SessionMode.PLAY_AI) SearchLimit.MoveTime(1800) else SearchLimit.MoveTime(1200)
-            val e = try {
-                withContext(Dispatchers.Default) { coach.hint(now.position, limit) }
-            } finally { _state.update { it.copy(hintLoading = false) } }
-            hintRequested = false
-            if (s.fen == fen) _state.update { it.copy(hint = e, hintFen = fen) }
-        }
-        // 3. Move-quality badges for every ply, White's and Black's alike: the move on the board
-        //    and the two latest moves first (so a fast player never starves one side), then the
-        //    rest of the game in order.
-        val t0 = s.timeline
-        val order = buildList {
-            t0.currentNode?.let { add(t0.currentPly - 1) }
-            if (t0.nodes.isNotEmpty()) add(t0.nodes.lastIndex)
-            if (t0.nodes.size > 1) add(t0.nodes.lastIndex - 1)
-            addAll(t0.nodes.indices)
-        }.distinct().filter { t0.nodes[it].annotation == null }
-        if (order.isNotEmpty() && mayAnnotate()) {
-            _state.update { it.copy(annotating = true) }
+        val allowed = !now.gameOver && !(now.engineToMove && now.timeline.atEnd)
+        if (!allowed || !(hintRequested || now.liveCoach) || now.currentHint != null || now.inspecting || !openInsights()) return
+        _state.update { it.copy(hintLoading = true) }
+        val fen = now.fen
+        val limit = if (now.analysisMode || now.mode != SessionMode.PLAY_AI) SearchLimit.MoveTime(1800) else SearchLimit.MoveTime(1200)
+        val e = try {
+            withContext(Dispatchers.Default) { EngineProvider.coach(context).hint(now.position, limit) }
+        } finally { _state.update { it.copy(hintLoading = false) } }
+        hintRequested = false
+        if (s.fen == fen) _state.update { it.copy(hint = e, hintFen = fen) }
+    }
+
+    // ------------------------------------------------------------------ move badges
+
+    /**
+     * Gives every move its badge. One long-lived job that looks for the next move without a badge until
+     * none is left, so it needs starting only when it is not running. Moves, take-backs, navigation and
+     * the bot's turn never cancel it: badges used to share [worker], where each of those threw the
+     * unfinished search away, and a fast player's moves went without one. It stops only when the board
+     * leaves the screen, and goes on when the board is back.
+     */
+    private fun classify() {
+        if (classifier?.isActive == true) return
+        classifier = scope.launch {
+            var failures = 0
             try {
-                for (i in order) annotateOne(ann, i)
+                while (true) {
+                    // The bot's search goes first; a badge then holds it up by one short search at most.
+                    if (s.engineThinking) _state.first { !it.engineThinking }
+                    val i = nextWithoutBadge() ?: break
+                    if (!mayAnnotate()) break
+                    if (!s.annotating) _state.update { it.copy(annotating = true) }
+                    try {
+                        annotateOne(i)
+                        failures = 0
+                    } catch (e: Exception) {
+                        // Only leaving the screen may end this job; an engine time-out is a failure like any other.
+                        currentCoroutineContext().ensureActive()
+                        if (++failures > MAX_RETRIES) {
+                            _state.update { it.copy(error = "Engine error: ${e.message}") }
+                            break
+                        }
+                        delay(RETRY_MS * failures)
+                    }
+                }
             } finally {
-                _state.update { it.copy(annotating = false) }
+                if (s.annotating) _state.update { it.copy(annotating = false) }
             }
+            // No suspension from the last look for a move to here, so a new move always finds the job running or ended.
+            afterBadges()
         }
+    }
+
+    /** The move on the board first, then the newest of each side, then the rest of the game in order. */
+    private fun nextWithoutBadge(): Int? {
+        val t = s.timeline
+        fun open(i: Int) = i in t.nodes.indices && t.nodes[i].annotation == null
+        return listOf(t.currentPly - 1, t.nodes.lastIndex, t.nodes.lastIndex - 1).firstOrNull(::open) ?: t.nodes.indices.firstOrNull(::open)
+    }
+
+    /** Classifies move [i] and stores it, unless the line changed under it meanwhile. */
+    private suspend fun annotateOne(i: Int) {
+        val t = s.timeline
+        val a = withContext(Dispatchers.Default) { annotator.annotate(t, i) }
+        classifiedSinceSave = true
+        _state.update { cur ->
+            val now = cur.timeline
+            // The same move in another game or branch is a different move.
+            if (i < now.nodes.size && now.fenAt(i) == t.fenAt(i) && now.fenAt(i + 1) == t.fenAt(i + 1)) cur.copy(timeline = now.annotate(i, a)) else cur
+        }
+    }
+    private var classifiedSinceSave = false
+
+    private fun afterBadges() {
         val allDone = s.timeline.nodes.isNotEmpty() && s.timeline.nodes.all { it.annotation != null }
         // Keep the history record's accuracy and badges up to date once analysis finishes.
-        if (allDone && order.isNotEmpty() && (recordId != null || s.mode == SessionMode.POST_GAME_REVIEW)) saveHistory()
-        if (summaryWhenDone && allDone) {
+        if (allDone && classifiedSinceSave && (recordId != null || s.mode == SessionMode.POST_GAME_REVIEW)) saveHistory()
+        if (allDone) classifiedSinceSave = false
+        if (summaryWhenDone && (allDone || s.insightsLocked)) {
             summaryWhenDone = false
             _state.update { it.copy(showSummary = true) }
         }
@@ -776,40 +818,18 @@ class WorkspaceController(
     /** The board session is gone for good: stop the bot and any analysis. */
     fun dispose() {
         worker?.cancel()
+        classifier?.cancel()
         cancelBot()
         bot?.shutdown()
-    }
-
-    /** Annotates the move on the board and the newest move of each side, if they have no badge yet. */
-    private suspend fun annotateLatest(ann: TimelineAnnotator) {
-        val t = s.timeline
-        if (t.nodes.isEmpty()) return
-        val idx = listOf(t.currentPly - 1, t.nodes.lastIndex - 1, t.nodes.lastIndex)
-            .filter { it >= 0 }.distinct().sorted().filter { t.nodes[it].annotation == null }
-        if (idx.isEmpty()) return
-        _state.update { it.copy(annotating = true) }
-        try {
-            for (i in idx) annotateOne(ann, i)
-        } finally {
-            _state.update { it.copy(annotating = false) }
-        }
-    }
-
-    /** Classifies move [i] (unless it already has a badge) and stores it if the line is unchanged. */
-    private suspend fun annotateOne(ann: TimelineAnnotator, i: Int) {
-        val node = s.timeline.nodes.getOrNull(i) ?: return
-        if (node.annotation != null) return
-        val t = s.timeline
-        val a = withContext(Dispatchers.Default) { ann.annotate(t, i) }
-        _state.update { cur ->
-            if (cur.timeline.nodes.getOrNull(i)?.uci == node.uci) cur.copy(timeline = cur.timeline.annotate(i, a)) else cur
-        }
     }
 
     companion object {
         private const val EVAL_THROTTLE_MS = 250L
         private const val RESTART_DEBOUNCE_MS = 500L
         private const val NUDGE_MS = 1_200L
+        /** Badges: tries after a failed search, waiting a little longer each time (an engine restart takes up to a second). */
+        private const val MAX_RETRIES = 4
+        private const val RETRY_MS = 400L
         /** PGN tag that tells one game from another for the daily review limit. */
         const val GAME_ID = "GameId"
         /** Half-moves of a new game that are analysed before it counts as one of today's reviews. */

@@ -62,7 +62,7 @@ private val Muted = MrTokens.TextSecondary
 
 /**
  * First-launch screen (also opened later from ⋮ or the Review tab). Signing in only backs up the
- * game history; "Play as Guest" opens the full app with every feature.
+ * game history; "Play as Guest" opens the app without an account.
  */
 @Composable
 fun WelcomeScreen(
@@ -118,7 +118,7 @@ fun WelcomeScreen(
                 ButtonLabel(if (dismissible) "Not now" else "Play as Guest")
             }
             Text(
-                "Every feature works as a guest. Signing in only backs up your game history so you can review it on any phone.",
+                "You can play as a guest. Signing in only backs up your game history so you can review it on any phone.",
                 color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 24.dp),
             )
         }

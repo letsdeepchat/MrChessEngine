@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -315,6 +316,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             initialTab = LearnTab.byId(mrApp.settings.learnTab),
             onTabChanged = { mrApp.settings.learnTab = it.id },
             onChanged = { activate() },
+            premium = tier.map { it.paid }, unlockedByCode = mrApp.settings.learnUnlockedByCode, setUnlockedByCode = mrApp.settings::setLearnUnlockedByCode,
         )
     }
     private val _importWs = MutableStateFlow<WorkspaceController?>(null)
@@ -364,6 +366,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         activate()
         if (s == Screen.PUZZLES && was != Screen.PUZZLES) puzzles.onOpened()
     }
+
+    private val _tour = MutableStateFlow<TourStep?>(null)
+    /** The walkthrough's current step; null while it isn't running. */
+    val tour: StateFlow<TourStep?> = _tour
+    /** After the welcome screen, once; a file or link that opened the app comes first. */
+    fun tourIfNew() { if (!mrApp.settings.tourSeen && _screen.value == Screen.PLAY && _tour.value == null) startTour() }
+    fun startTour() { setPlayMode(PlayMode.BOT); showTour(TourStep.WELCOME) }
+    fun tourNext() { _tour.value?.let { s -> TourStep.entries.getOrNull(s.ordinal + 1)?.let(::showTour) ?: endTour() } }
+    fun tourBack() { _tour.value?.let { s -> TourStep.entries.getOrNull(s.ordinal - 1)?.let(::showTour) } }
+    fun endTour() { mrApp.settings.tourSeen = true; _tour.value = null; go(Screen.PLAY) }
+    private fun showTour(s: TourStep) { if (_screen.value != s.screen) go(s.screen); _tour.value = s }
 
     /** Only the visible session may use the engine. */
     private fun activate() {

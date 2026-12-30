@@ -102,11 +102,16 @@ data class LearnProgress(
     val custom: Map<String, CustomOpening> = emptyMap(),
     /** Last local change (for sync status). */
     val updatedAt: Long = 0,
+    /** "Reset Learn progress": lessons and lines finished up to then no longer count, on any device. */
+    val resetAt: Long = 0,
 ) {
     fun isDone(key: String) = key in completed
 
     fun complete(key: String, now: Long): LearnProgress =
         if (key in completed) this else copy(completed = completed + (key to now), updatedAt = now)
+
+    /** Every lesson and line back to not started; the player's own openings stay. */
+    fun reset(now: Long): LearnProgress = copy(completed = emptyMap(), lastLesson = emptyMap(), lines = emptyMap(), updatedAt = now, resetAt = now)
 
     fun touch(track: LearnTrack, key: String, now: Long): LearnProgress =
         copy(lastLesson = lastLesson + (track.id to (key to now)), updatedAt = now)
@@ -116,10 +121,11 @@ data class LearnProgress(
 
     /**
      * Where "Continue" leads in a journey: the first unfinished lesson at or after the lesson last
-     * opened, else the first unfinished lesson of the journey; null once everything is done.
+     * opened, else the first unfinished lesson of the journey; null once everything is done. Only
+     * sections that are [open] count.
      */
-    fun nextLesson(track: LearnTrack): Pair<Chapter, Lesson>? {
-        val all = Curriculum.chapters(track).flatMap { c -> c.lessons.map { c to it } }
+    fun nextLesson(track: LearnTrack, open: (Chapter) -> Boolean = { true }): Pair<Chapter, Lesson>? {
+        val all = Curriculum.chapters(track).filter(open).flatMap { c -> c.lessons.map { c to it } }
         val last = lastLesson[track.id]?.first
         val from = all.indexOfFirst { (c, l) -> c.key(l) == last }.coerceAtLeast(0)
         return (all.drop(from) + all.take(from)).firstOrNull { (c, l) -> c.key(l) !in completed }
@@ -178,6 +184,7 @@ data class LearnProgress(
             )
         },
         "updatedAt" to updatedAt,
+        "resetAt" to resetAt,
     )
 
     companion object {
@@ -213,25 +220,30 @@ data class LearnProgress(
                     )
                 }.toMap(),
                 updatedAt = m["updatedAt"].long(),
+                resetAt = m["resetAt"].long(),
             )
         }
 
-        /** Conflict-safe merge of two devices' progress: nothing completed is ever lost. */
-        fun merge(a: LearnProgress, b: LearnProgress): LearnProgress = LearnProgress(
-            completed = (a.completed.keys + b.completed.keys).associateWith { k ->
-                listOfNotNull(a.completed[k], b.completed[k]).min()
-            },
-            lastLesson = (a.lastLesson.keys + b.lastLesson.keys).associateWith { k ->
-                listOfNotNull(a.lastLesson[k], b.lastLesson[k]).maxBy { it.second }
-            },
-            lines = (a.lines.keys + b.lines.keys).associateWith { k ->
-                val x = a.lines[k]; val y = b.lines[k]
-                if (x != null && y != null) x.merge(y) else x ?: y!!
-            },
-            custom = (a.custom.keys + b.custom.keys).associateWith { k ->
-                listOfNotNull(a.custom[k], b.custom[k]).maxBy { it.updatedAt }
-            },
-            updatedAt = maxOf(a.updatedAt, b.updatedAt),
+        /** Conflict-safe merge of two devices' progress: nothing completed since the last reset is ever lost. */
+        fun merge(x: LearnProgress, y: LearnProgress): LearnProgress {
+            val resetAt = maxOf(x.resetAt, y.resetAt)
+            val a = x.since(resetAt); val b = y.since(resetAt)
+            return LearnProgress(
+                completed = (a.completed.keys + b.completed.keys).associateWith { k -> listOfNotNull(a.completed[k], b.completed[k]).min() },
+                lastLesson = (a.lastLesson.keys + b.lastLesson.keys).associateWith { k -> listOfNotNull(a.lastLesson[k], b.lastLesson[k]).maxBy { it.second } },
+                lines = (a.lines.keys + b.lines.keys).associateWith { k ->
+                    val p = a.lines[k]; val q = b.lines[k]
+                    if (p != null && q != null) p.merge(q) else p ?: q!!
+                },
+                custom = (a.custom.keys + b.custom.keys).associateWith { k -> listOfNotNull(a.custom[k], b.custom[k]).maxBy { it.updatedAt } },
+                updatedAt = maxOf(a.updatedAt, b.updatedAt),
+                resetAt = resetAt,
+            )
+        }
+
+        /** Without what was finished up to a reset; [at] = 0: never reset, keep everything. */
+        private fun LearnProgress.since(at: Long) = if (at == 0L || resetAt == at) this else copy(
+            completed = completed.filterValues { it > at }, lastLesson = lastLesson.filterValues { it.second > at }, lines = lines.filterValues { it.lastPracticedAt > at },
         )
     }
 }

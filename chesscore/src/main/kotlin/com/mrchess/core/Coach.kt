@@ -89,6 +89,8 @@ class TimelineAnnotator(
         val key = pos.repetitionKey
         cache[key]?.let { return it }
         val r = if (pos.legalMoves().isEmpty()) SearchResult(null, null, emptyList()) else analyse(pos)
+            // An interrupted search can end without a line. Never keep that: it would be the verdict for good.
+            .also { if (it.lines.isEmpty()) throw java.io.IOException("The engine gave no evaluation") }
         cache[key] = r
         return r
     }

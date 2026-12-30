@@ -37,6 +37,8 @@ class MoveHintsSettingTest {
         assertTrue(SettingsRepository(context).showMoveHints.value)
         awaitText("Play as Guest")
         compose.onNodeWithText("Play as Guest").performClick()
+        awaitText("Skip") // the walkthrough of a first launch
+        compose.onNodeWithText("Skip").performClick()
         awaitText("New Game")
         compose.onNodeWithContentDescription("More").performClick()
         compose.waitForIdle() // the sheet slides in

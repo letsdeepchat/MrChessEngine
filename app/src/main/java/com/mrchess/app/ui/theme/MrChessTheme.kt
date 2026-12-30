@@ -38,25 +38,33 @@ import androidx.core.view.WindowCompat
  * logo on the sign-in button.
  *
  * Since 1.16 the app is dark violet again: violet-black canvas, violet cards (#1E1B2E, borders
- * #3D3654) and one soft violet accent (#A78BFA, text on it #17122B at about 7:1).
+ * #3D3654) and one soft accent. Since 1.19 that accent is light pink with pastel blue ([ThemeColor.BLOSSOM]).
  */
 /**
  * More → Settings → Theme Color. Only the accent, its tints and the button gradient change; the dark
- * canvas, cards, board themes and move colours stay. White labels keep at least 4.5:1 (WCAG AA) on
- * both ends of every [gradient].
+ * canvas, cards, board themes and move colours stay. [onGradient] keeps at least 4.5:1 (WCAG AA) on both
+ * ends of every [gradient]: dark plum on the pastels, white on the deep blends ([ThemeContrastTest]).
+ * [tint] scales the faint tints behind bars, headers and cards, because pastels are much brighter.
  */
-enum class ThemeColor(val id: String, val label: String, val accent: Color, val pressed: Color, val light: Color, val container: Color, val tonal: Color, val gradient: List<Color>) {
-    VIOLET("violet", "Violet", Color(0xFFA78BFA), Color(0xFF8F6FF0), Color(0xFFCDBEFF), Color(0xFF322A54), Color(0xFF3A3160), listOf(Color(0xFF7C3AED), Color(0xFF2563EB))),
+enum class ThemeColor(
+    val id: String, val label: String, val accent: Color, val pressed: Color, val light: Color, val container: Color, val tonal: Color,
+    val gradient: List<Color>, val onGradient: Color = Color.White, val tint: Float = 1f,
+) {
+    /** The default since 1.19: light pink with pastel blue, easy on the eyes. */
+    BLOSSOM("blossom", "Pink & Pastel Blue", Color(0xFFF6B8CF), Color(0xFFE59BB8), Color(0xFFFFDCE8), Color(0xFF3F2B3D), Color(0xFF4A3347),
+        listOf(Color(0xFFF9C2D6), Color(0xFFBAD5F5)), onGradient = Color(0xFF33202F), tint = 0.6f),
+    /** The violet-blue of 1.18 and before. A stored "violet" was that default, so it becomes [BLOSSOM]. */
+    VIOLET("violet_blue", "Violet", Color(0xFFA78BFA), Color(0xFF8F6FF0), Color(0xFFCDBEFF), Color(0xFF322A54), Color(0xFF3A3160), listOf(Color(0xFF7C3AED), Color(0xFF2563EB))),
     OCEAN("ocean", "Ocean", Color(0xFF7DB4FF), Color(0xFF5A97EE), Color(0xFFBFDBFF), Color(0xFF1F3358), Color(0xFF263C66), listOf(Color(0xFF1D4ED8), Color(0xFF0E7490))),
     EMERALD("emerald", "Emerald", Color(0xFF5FD6A8), Color(0xFF3FBB8C), Color(0xFFB5F2D9), Color(0xFF17402F), Color(0xFF1D4A38), listOf(Color(0xFF047857), Color(0xFF0E7490))),
     ROSE("rose", "Rose", Color(0xFFF58BB8), Color(0xFFE06A9E), Color(0xFFFFC6DD), Color(0xFF4A2140), Color(0xFF55284A), listOf(Color(0xFFBE185D), Color(0xFF7C3AED)));
 
-    companion object { fun byId(id: String?) = entries.firstOrNull { it.id == id } ?: VIOLET }
+    companion object { fun byId(id: String?) = entries.firstOrNull { it.id == id } ?: BLOSSOM }
 }
 
 object MrTokens {
     /** The chosen accent; every token below that depends on it is read live, so a change repaints at once. */
-    var themeColor by mutableStateOf(ThemeColor.VIOLET)
+    var themeColor by mutableStateOf(ThemeColor.BLOSSOM)
 
     val BgCanvas = Color(0xFF13111F)
     val BgNavSurface = Color(0xFF181527)
@@ -76,6 +84,8 @@ object MrTokens {
     val AccentPrimaryContainer get() = themeColor.container
     val AccentCoral = Color(0xFFFF7A66)
     val AccentBerry = Color(0xFFF07AB0)
+    /** The pastel blue that goes with the pink. */
+    val AccentSky = Color(0xFFAECBF2)
 
     val SemanticEmerald = Color(0xFF3ECF72)
     /** Pending / offline / attention: warm orange. */
@@ -84,13 +94,13 @@ object MrTokens {
 
     val TextPrimary = Color(0xFFECE9F5)
     val TextSecondary = Color(0xFFB4ADC9)
-    val TextMuted = Color(0xFF9189A8)
+    val TextMuted = Color(0xFF978FAE)
     /** Text and icons on [AccentPrimary] (about 7:1) and on the other bright accents. */
     val OnAccentDark = Color(0xFF17122B)
 
-    /** Accuracy accents: White = near white, Black = light violet. */
+    /** Accuracy accents: White = near white, Black = pastel blue. */
     val WhiteSideAccent = TextPrimary
-    val BlackSideAccent = Color(0xFFB79CFF)
+    val BlackSideAccent = AccentSky
     /** The two side chips (W / B markers, clocks): near white and deep violet. */
     val WhiteChip = Color(0xFFF4F1FA)
     val WhiteChipText = Color(0xFF221D35)
@@ -107,7 +117,7 @@ object MrTokens {
     val EvalBlack = Color(0xFF2B2640)
 
     /** Category accents rotated over Learn / Puzzle cards. */
-    val CategoryAccents get() = listOf(AccentPrimary, AccentCoral, AccentBerry, SemanticEmerald)
+    val CategoryAccents get() = listOf(AccentPrimary, AccentSky, AccentCoral, SemanticEmerald)
 
     /** Two-colour fill of every main horizontal button (see [GradientButton]). */
     val ButtonGradient get() = themeColor.gradient
@@ -116,8 +126,8 @@ object MrTokens {
     /** Disabled buttons: neutral slate, clearly not the enabled gradient. */
     val DisabledFill = Color(0xFF2F2B40)
     val DisabledText = Color(0xFF8D86A3)
-    /** Labels and icons on the gradients. */
-    val OnGradient = Color(0xFFFFFFFF)
+    /** Labels and icons on [ButtonGradient]. */
+    val OnGradient get() = themeColor.onGradient
 
     /** Card fill: subtle vertical violet gradient. */
     val CardGradient: Brush get() = Brush.verticalGradient(listOf(BgSurfaceGradientTop, BgSurfaceGradientBot))

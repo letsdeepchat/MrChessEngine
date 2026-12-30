@@ -5,6 +5,7 @@ import com.mrchess.app.data.ProgressStore
 import com.mrchess.core.learn.Chapter
 import com.mrchess.core.learn.CustomOpening
 import com.mrchess.core.learn.Curriculum
+import com.mrchess.core.learn.LearnAccess
 import com.mrchess.core.learn.LearnProgress
 import com.mrchess.core.learn.LearnTrack
 import com.mrchess.core.learn.Lesson
@@ -24,8 +25,10 @@ import com.mrchess.core.rules.Side
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -49,6 +52,8 @@ data class LessonRun(
     val position: Position = Position.fromFen(lesson.tasks[0].fen),
     val lastMove: Move? = null,
     val done: Boolean = false,
+    /** Exercises answered with Show Solution and not yet solved by the player: the lesson isn't complete with them. */
+    val shown: Set<Int> = emptySet(),
 ) {
     val current get() = lesson.tasks[task]
     val last: Boolean get() = task == lesson.tasks.lastIndex
@@ -94,7 +99,17 @@ data class LearnUiState(
     val message: String? = null,
     val good: Boolean? = null,
     val progress: LearnProgress = LearnProgress(),
+    /** All sections are open: a paid plan, or the test code. */
+    val unlocked: Boolean = false,
+    /** Those sections were opened with the test code. */
+    val byCode: Boolean = false,
+    /** The locked section the player tapped: the unlock sheet is open. */
+    val unlock: String? = null,
+    val codeError: Boolean = false,
 ) {
+    fun isOpen(c: Chapter) = unlocked || LearnAccess.isFree(c)
+    fun isOpen(l: OpeningLine, side: Side) = unlocked || LearnAccess.isFree(l, side)
+
     val practice get() = practiceLesson?.second?.practice
     /** A board is on screen (the screen stays on). */
     val boardOpen: Boolean get() = lesson != null || drill != null || practiceLesson != null || editor != null
@@ -115,6 +130,10 @@ class LearnController(
     initialTab: LearnTab,
     private val onTabChanged: (LearnTab) -> Unit,
     private val onChanged: () -> Unit,
+    /** A plan that includes all of Learn. */
+    premium: Flow<Boolean>,
+    unlockedByCode: Flow<Boolean>,
+    private val setUnlockedByCode: (Boolean) -> Unit,
 ) {
     private val _state = MutableStateFlow(LearnUiState(tab = initialTab, progress = store.learn.value))
     val state: StateFlow<LearnUiState> = _state
@@ -124,6 +143,7 @@ class LearnController(
 
     init {
         scope.launch { store.learn.collect { p -> _state.update { it.copy(progress = p) } } }
+        scope.launch { combine(premium, unlockedByCode) { p, c -> p to c }.collect { (p, c) -> _state.update { it.copy(unlocked = p || c, byCode = c) } } }
         // Practice lessons complete when their goal is reached on the board.
         scope.launch {
             practice.state.map { it.timeline }.distinctUntilChanged().collect { t ->
@@ -167,11 +187,30 @@ class LearnController(
 
     /** "Continue" on a journey: the exact next unfinished lesson. */
     fun continueTrack(track: LearnTrack) {
-        val (c, l) = s.progress.nextLesson(track) ?: return
+        val (c, l) = s.progress.nextLesson(track, s::isOpen) ?: return
         openLesson(c, l)
     }
 
+    /** Opens the unlock sheet for a section that needs Premium. */
+    fun askToUnlock(section: String) = _state.update { it.copy(unlock = section, codeError = false) }
+    fun closeUnlock() = _state.update { it.copy(unlock = null, codeError = false) }
+
+    /** The code typed into the unlock sheet; a wrong one only shows the error. */
+    fun submitCode(input: String) {
+        if (!LearnAccess.codeMatches(input)) { _state.update { it.copy(codeError = true) }; return }
+        setUnlockedByCode(true)
+        _state.update { it.copy(unlock = null, codeError = false, unlocked = true, byCode = true, message = "All Learn sections are open on this phone.", good = true) }
+    }
+    /** Testing: closes again what the code opened. */
+    fun lockAgain() = setUnlockedByCode(false)
+
+    fun resetProgress() {
+        store.updateLearn { it.reset(now()) }
+        _state.update { it.copy(message = "Learn progress is back to the start. Your own openings are kept.", good = null) }
+    }
+
     fun openLesson(c: Chapter, l: Lesson) {
+        if (!s.isOpen(c)) { askToUnlock(c.title); return }
         store.updateLearn { it.touch(c.track, c.key(l), now()) }
         if (l.practice != null) startPractice(c, l)
         else _state.update {
@@ -183,6 +222,14 @@ class LearnController(
 
     fun nextTask() {
         val run = s.lesson ?: return
+        if (run.last && run.shown.isNotEmpty()) {
+            val i = run.shown.min()
+            _state.update {
+                it.copy(lesson = run.copy(task = i, position = Position.fromFen(run.lesson.tasks[i].fen), lastMove = null, done = false),
+                    selected = null, targets = emptySet(), hintSquare = null, message = "Now solve it without the solution to complete the lesson.", good = null)
+            }
+            return
+        }
         if (run.last) {
             store.updateLearn { it.complete(run.key, now()) }
             // Straight on to the next lesson of the chapter, or back to the journey when it is finished.
@@ -223,7 +270,7 @@ class LearnController(
         val san = run.position.toSan(m)
         playSound(run.position, m)
         _state.update {
-            it.copy(lesson = run.copy(position = run.position.play(m), lastMove = m, done = true), selected = null, targets = emptySet(),
+            it.copy(lesson = run.copy(position = run.position.play(m), lastMove = m, done = true, shown = run.shown + run.task), selected = null, targets = emptySet(),
                 hintSquare = null, message = "Solution: $san. ${run.current.success}", good = null)
         }
     }
@@ -261,6 +308,7 @@ class LearnController(
     // ------------------------------------------------------------------ opening drills
 
     fun startDrill(line: OpeningLine, side: Side = line.side) {
+        if (!s.isOpen(line, side)) { askToUnlock(line.family); return }
         job?.cancel()
         _state.update {
             it.copy(drill = OpeningDrill(line, side), drillOpening = null, selected = null, targets = emptySet(), hintSquare = null,
@@ -431,7 +479,7 @@ class LearnController(
             if (task.goal.accepts(run.position, m)) {
                 playSound(run.position, m)
                 _state.update {
-                    it.copy(lesson = run.copy(position = run.position.play(m), lastMove = m, done = true), hintSquare = null, message = task.success, good = true)
+                    it.copy(lesson = run.copy(position = run.position.play(m), lastMove = m, done = true, shown = run.shown - run.task), hintSquare = null, message = task.success, good = true)
                 }
             } else {
                 sounds.play(BoardSoundManager.Sfx.CHECK)

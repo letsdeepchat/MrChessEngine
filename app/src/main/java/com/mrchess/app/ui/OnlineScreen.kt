@@ -35,6 +35,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -208,12 +211,18 @@ private fun WaitRow(text: String, onCancel: (() -> Unit)?) {
     }
 }
 
+/** The lobby's controls form a 2×2 grid: four equal cells, 12 dp apart sideways and at least 8 dp up and down. */
+private val LobbyCellH = 42.dp
+@Composable
+private fun LobbyRow(align: Alignment.Vertical, content: @Composable RowScope.() -> Unit) =
+    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = align, content = content)
+
 /** Opponent and time control side by side. */
 @Composable
 private fun MatchOptions(st: OnlineUiState, c: OnlineController, enabled: Boolean) {
-    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        DropdownSelector("Opponent rating", st.filter, listOf(DropdownGroup("Around your ${st.rating}", RatingFilter.entries)), RatingFilter::label, c::setFilter, Modifier.weight(1f), enabled)
-        TimeControlDropdown(st.timeControl, Modifier.weight(1f), enabled, c::setTimeControl)
+    LobbyRow(Alignment.CenterVertically) {
+        DropdownSelector("Opponent rating", st.filter, listOf(DropdownGroup("Around your ${st.rating}", RatingFilter.entries)), RatingFilter::label, c::setFilter, Modifier.weight(1f).height(LobbyCellH), enabled)
+        TimeControlDropdown(st.timeControl, Modifier.weight(1f).height(LobbyCellH), enabled, c::setTimeControl)
     }
 }
 
@@ -227,11 +236,10 @@ internal fun TimeControlDropdown(value: TimeControl, modifier: Modifier = Modifi
 @Composable
 private fun MatchRow(st: OnlineUiState, c: OnlineController) {
     var joining by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().height(DockRowH).padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        GradientButton(c::findMatch, Modifier.weight(1.3f)) { ButtonLabel("Find Match") }
-        SecondaryButton(onClick = { joining = true }, modifier = Modifier.weight(1f), contentPadding = TightButtonPadding) {
-            ButtonLabel("Join with code")
-        }
+    LobbyRow(Alignment.Bottom) {
+        val cell = Modifier.weight(1f).height(LobbyCellH)
+        GradientButton(c::findMatch, cell, contentPadding = TightButtonPadding) { ButtonLabel("Find Match") }
+        SecondaryButton({ joining = true }, cell.semantics { contentDescription = "Join a friend's game with a code" }, contentPadding = TightButtonPadding) { ButtonLabel("Join") }
     }
     if (joining) {
         // A friend's challenge code (from a shared challenge or Profile → Challenge).
