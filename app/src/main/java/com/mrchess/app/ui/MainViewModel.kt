@@ -415,7 +415,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _showThemeSheet.value = false
     }
 
-    fun downloadNaturalVoice() = narrator.installVoiceData(ctx)
 
     fun clearMessage() { _message.value = null }
 

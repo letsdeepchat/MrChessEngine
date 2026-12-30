@@ -38,8 +38,8 @@ android {
         applicationId = "com.mrchess.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 29
-        versionName = "1.19.0"
+        versionCode = 30
+        versionName = "1.20.0"
         buildConfigField("boolean", "CLOUD_SYNC", cloudSyncEnabled.toString())
         buildConfigField("String", "WEB_CLIENT_ID", "\"$webClientId\"")
         // Sent in the User-Agent of Chess.com and Lichess imports, so the sites can reach the maker of the app.
@@ -87,7 +87,7 @@ android {
     buildFeatures { compose = true; buildConfig = true }
 
     packaging {
-        // The engine runs as a separate process, so its "lib" must be extracted to nativeLibraryDir.
+        // The engine and the voice run as separate processes, so their "libs" must be extracted to nativeLibraryDir.
         jniLibs { useLegacyPackaging = true }
     }
 

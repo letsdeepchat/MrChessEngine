@@ -53,7 +53,7 @@ private val HINDI = mapOf(
     // menu rows
     "Game Summary" to "खेल का सारांश", "Move timer" to "चाल का टाइमर", "Show Move Hints" to "चालों के संकेत", "Show Move Accuracy" to "चाल की सटीकता",
     "Move predictions" to "चाल का अनुमान", "Live coach" to "लाइव कोच", "Board theme" to "बोर्ड का रंग", "Board sounds" to "बोर्ड की आवाज़",
-    "Download natural voice" to "बेहतर आवाज़ डाउनलोड करें", "Profile" to "प्रोफ़ाइल", "Settings" to "सेटिंग", "Import" to "इम्पोर्ट",
+    "Profile" to "प्रोफ़ाइल", "Settings" to "सेटिंग", "Import" to "इम्पोर्ट",
     "About & licenses" to "ऐप के बारे में", "Upgrade to Premium" to "प्रीमियम लें", "Theme Color" to "थीम का रंग", "Language" to "भाषा",
     "Support & Payment" to "सहायता और भुगतान", "Help & FAQ" to "मदद और सवाल", "Rate Your App" to "ऐप को रेट करें", "App tour" to "ऐप की सैर", "App version" to "ऐप वर्शन",
     "Sign in to back up" to "बैकअप के लिए साइन इन", "Best move in this position" to "इस स्थिति की सही चाल", "Share review" to "समीक्षा शेयर करें",

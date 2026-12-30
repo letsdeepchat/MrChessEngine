@@ -352,6 +352,7 @@ private fun Verdict(st: WorkspaceState, narrator: ChessVoiceNarrator, speaking: 
     val node = st.timeline.currentNode
     val note = node?.annotation
     val accent = note?.let { Color(it.quality.color) } ?: MrTokens.AccentPrimary
+    LaunchedEffect(Unit) { narrator.prepare() }
     Surface(
         color = accent.copy(alpha = 0.10f).compositeOver(MrTokens.BgSurface), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(40.dp),

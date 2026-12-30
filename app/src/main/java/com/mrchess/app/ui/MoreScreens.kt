@@ -221,6 +221,7 @@ fun InfoSheets(sheet: InfoSheet, onDismiss: () -> Unit, plans: @Composable (mana
                     Text("Version ${BuildConfig.VERSION_NAME}")
                     HorizontalDivider(color = MrTokens.BorderSubtle)
                     Text("Engine Review, the bot and the coach run on the Stockfish chess engine (GPL v3, stockfishchess.org).", color = MrTokens.TextSecondary)
+                    Text("The coach's voice: Piper voice “Kristin” from public-domain LibriVox recordings, spoken by sherpa-onnx (Apache 2.0), ONNX Runtime (MIT) and espeak-ng (GPL v3). Source: github.com/letsdeepchat/mrchessengine.", color = MrTokens.TextSecondary)
                     Text("Opening names: lichess-org/chess-openings (CC0). Puzzles: the Lichess puzzle database (CC0). MrChess is not affiliated with Chess.com or Lichess.", color = MrTokens.TextSecondary)
                     GradientButton(onDismiss, Modifier.fillMaxWidth()) { ButtonLabel("OK") }
                 }

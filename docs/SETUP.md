@@ -73,3 +73,11 @@ Sign Play uploads with a private keystore that is not in this repository: build 
 `LearnAccess.kt` holds a test code that opens every Learn section, marked with a TODO. It works in release
 builds too and this repository is public, so remove it (or allow it only when `BuildConfig.DEBUG` is true)
 before the production release. The store listing text is in [PLAY_STORE_LISTING.md](PLAY_STORE_LISTING.md).
+
+## The coach's voice
+
+`scripts/build_coach_voice_android.sh` builds the speech program and downloads the voice; run it once before
+building the app (the GitHub workflow does it by itself). Without them the app still builds and uses the phone's
+voice. The program contains espeak-ng, which is under the GPL v3 like Stockfish: keep its source (this repository)
+public, or offer it on request, as long as you distribute the app. Both run as separate programs and are not linked
+into the app.

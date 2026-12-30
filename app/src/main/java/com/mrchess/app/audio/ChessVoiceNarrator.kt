@@ -2,105 +2,62 @@ package com.mrchess.app.audio
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioManager
-import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
-import android.content.Intent
 import com.mrchess.core.explain.Explanation
 import com.mrchess.core.review.MoveAnnotation
 import com.mrchess.core.rules.Position
 import com.mrchess.core.speech.SpeechFormatter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
 /**
- * On-demand voice readout of coach explanations. One TextToSpeech instance for the app's
- * lifetime; nothing is ever spoken automatically, only when the user taps the speaker button.
- * Uses the on-device TTS engine, so it works offline once a voice is installed.
+ * On-demand voice readout of coach explanations: nothing is ever spoken automatically, only when the
+ * user taps the speaker button. The voice is the app's own ([PiperVoice]); if it can't run on a phone or
+ * fails, the phone's text-to-speech carries on from the same sentence without a word about it.
  */
-class ChessVoiceNarrator(context: Context) {
+class ChessVoiceNarrator(context: Context, private val voice: PiperVoice = PiperVoice(context)) {
     private val _speaking = MutableStateFlow(false)
     val speaking: StateFlow<Boolean> = _speaking
-    private var ready = false
-    private val _hasNaturalVoice = MutableStateFlow(false)
-    /** False when only low-quality voices are installed: the UI then offers "Download natural voice". */
-    val hasNaturalVoice: StateFlow<Boolean> = _hasNaturalVoice
-    private val _voiceName = MutableStateFlow<String?>(null)
-    val voiceName: StateFlow<String?> = _voiceName
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var job: Job? = null
+    /** Only created when it is needed. */
+    private var phone: PhoneVoice? = null
+    private val app = context.applicationContext
 
-
-    private lateinit var tts: TextToSpeech
-
-    init {
-        tts = TextToSpeech(context.applicationContext) { status -> onInit(status) }
-        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) { _speaking.value = true }
-            override fun onDone(id: String?) { if (id == LAST) _speaking.value = false }
-            @Deprecated("Deprecated in Java")
-            override fun onError(id: String?) { _speaking.value = false }
-            override fun onStop(id: String?, interrupted: Boolean) { _speaking.value = false }
-        })
-    }
-
-    private fun onInit(status: Int) {
-        if (status != TextToSpeech.SUCCESS) return
-        ready = true
-        val best = runCatching { pickVoice(tts.voices.orEmpty()) }.getOrNull()
-        if (best != null) {
-            tts.voice = best
-        } else {
-            val r = tts.setLanguage(Locale.US)
-            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(Locale("en", "IN"))
-        }
-        _hasNaturalVoice.value = best != null && best.quality >= Voice.QUALITY_HIGH
-        _voiceName.value = best?.name
-        // Speech audio attributes: TTS gets transient focus only while speaking, nothing permanent.
-        tts.setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build(),
-        )
-        // Slightly slower and warmer than default for a conversational pace.
-        tts.setSpeechRate(0.95f)
-        tts.setPitch(1.02f)
-    }
-
-    /** Opens the system screen to install TTS voice data (works offline afterwards). */
-    fun installVoiceData(context: Context) {
-        val i = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(i) }.onFailure {
-            runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        }
-    }
-
-    val isAvailable: Boolean get() = ready
+    /** A speaker button is on screen: the voice gets ready, so the first tap is answered quickly. */
+    fun prepare() = voice.prepare()
 
     /** Speaks the parts in order; a second tap while speaking stops. */
     fun toggle(parts: List<String>) {
         if (_speaking.value) { stop(); return }
-        if (!ready || parts.isEmpty()) return
-        val params = Bundle().apply { putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC) }
-        parts.forEachIndexed { i, p ->
-            val id = if (i == parts.lastIndex) LAST else "part$i"
-            tts.speak(p, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, params, id)
-        }
+        if (parts.isEmpty()) return
         _speaking.value = true
+        job = scope.launch {
+            val left = if (!voice.usable) parts else try {
+                voice.speak(parts)
+                emptyList()
+            } catch (e: VoiceFailure) {
+                parts.drop(e.spoken)
+            }
+            if (left.isEmpty()) _speaking.value = false else (phone ?: PhoneVoice(app) { _speaking.value = false }.also { phone = it }).speak(left)
+        }
     }
 
     fun stop() {
-        tts.stop()
+        job?.cancel()
+        phone?.stop()
         _speaking.value = false
     }
 
-    fun shutdown() = tts.shutdown()
-
     companion object {
-        private const val LAST = "last"
-
         /**
          * Best installed English voice that works offline: highest quality first, then preferred
          * accents (US, India, UK), then names that indicate neural/enhanced voices, then latency.
@@ -133,4 +90,48 @@ class ChessVoiceNarrator(context: Context) {
             add(SpeechFormatter.text(a.rationale))
         }
     }
+}
+
+/** Android's text-to-speech with the best English voice that works offline. */
+private class PhoneVoice(context: Context, private val onEnd: () -> Unit) {
+    private var ready = false
+    /** Asked for before the engine was ready. */
+    private var waiting: List<String>? = null
+    private val tts: TextToSpeech
+
+    init {
+        tts = TextToSpeech(context, ::onInit)
+        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) = Unit
+            override fun onDone(id: String?) { if (id == LAST) onEnd() }
+            @Deprecated("Deprecated in Java")
+            override fun onError(id: String?) = onEnd()
+        })
+    }
+
+    private fun onInit(status: Int) {
+        if (status != TextToSpeech.SUCCESS) { waiting = null; onEnd(); return }
+        ready = true
+        val best = runCatching { ChessVoiceNarrator.pickVoice(tts.voices.orEmpty()) }.getOrNull()
+        if (best != null) tts.voice = best
+        else {
+            val r = tts.setLanguage(Locale.US)
+            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(Locale("en", "IN"))
+        }
+        tts.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        // Slightly slower and warmer than default for a conversational pace.
+        tts.setSpeechRate(0.95f)
+        tts.setPitch(1.02f)
+        waiting?.let(::speak)
+        waiting = null
+    }
+
+    fun speak(parts: List<String>) {
+        if (!ready) { waiting = parts; return }
+        parts.forEachIndexed { i, p -> tts.speak(p, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, if (i == parts.lastIndex) LAST else "part$i") }
+    }
+
+    fun stop() { waiting = null; tts.stop() }
+
+    private companion object { const val LAST = "last" }
 }

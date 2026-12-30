@@ -3,7 +3,6 @@ package com.mrchess.app.ui
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MyLocation
@@ -47,7 +46,6 @@ fun sharedMenus(vm: MainViewModel): SharedMenus {
     val view by vm.twoPlayerView.collectAsStateWithLifecycle()
     val theme by vm.boardTheme.collectAsStateWithLifecycle()
     val sound by vm.soundPack.collectAsStateWithLifecycle()
-    val naturalVoice by vm.narrator.hasNaturalVoice.collectAsStateWithLifecycle()
     val account by vm.cloudAccount.collectAsStateWithLifecycle()
     return SharedMenus(
         timer = listOf(MenuRow("Move timer", "Think before you move, from move 6", Icons.Filled.Timer, checked = timerOn) { vm.setMoveTimer(!timerOn) }) +
@@ -64,7 +62,6 @@ fun sharedMenus(vm: MainViewModel): SharedMenus {
         board = buildList {
             add(MenuRow("Board theme", "Colours of the squares", Icons.Filled.GridOn, badge = theme.label) { vm.openThemeSheet() })
             add(MenuRow("Board sounds", "Moves, captures, checks", Icons.Filled.MusicNote, badge = sound.label) { vm.openSoundSheet() })
-            if (!naturalVoice) add(MenuRow("Download natural voice", "A clearer voice for the coach", Icons.Filled.Download) { vm.downloadNaturalVoice() })
         },
         app = buildList {
             add(MenuRow("Profile", "Stats, history and friends", Icons.Filled.AccountCircle) { vm.openProfile() })

@@ -804,6 +804,7 @@ private fun CoachCard(st: WorkspaceState, c: WorkspaceController, narrator: Ches
     val inspectIdx = st.insightIndex?.takeIf { st.inspecting }
     val node = inspectIdx?.let { st.timeline.nodes[it] }
     val hint = st.currentHint
+    LaunchedEffect(Unit) { narrator.prepare() }
     Surface(
         color = CardBg, contentColor = CardText, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, CardBorder),
         shadowElevation = 8.dp,

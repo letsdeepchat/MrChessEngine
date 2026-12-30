@@ -32,6 +32,17 @@ jobs:
         run: echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;27.2.12479018"
       - name: Build Stockfish for arm64
         run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" scripts/build_stockfish_android.sh
+      - name: Keep the built voice
+        id: voice
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/src/main/jniLibs/arm64-v8a/libcoachvoice.so
+            app/src/main/assets/voice
+          key: voice-${{ hashFiles('scripts/build_coach_voice_android.sh', 'native/coachvoice/main.c') }}
+      - name: Build the coach's voice for arm64
+        if: steps.voice.outputs.cache-hit != 'true'
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" scripts/build_coach_voice_android.sh
       - run: ./gradlew :app:assembleRelease
       # The optional cloud-backup module is not linked into the default APK; make sure it still compiles.
       - run: ./gradlew :cloudsync:compileReleaseKotlin
