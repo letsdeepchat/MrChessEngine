@@ -35,7 +35,7 @@ Android 11, screens 360 × 780 and 360 × 640, normal and 130% font. The emulato
 ## Tested
 First start, walkthrough, Play Bot with both colours, Two Player with clocks, Learn, puzzles, review with Auto, a live Lichess game, import from Lichess, Chess.com and PGN, all settings, Hindi, dark theme, unlock code, profile, help, plans page, closing the app during a game, 1,800 random taps (no crash). 126 app tests: 125 pass, 1 skipped; core tests pass; lint has no errors.
 
-Checked by code or automated test only, not again on the emulator: 5, 6, 13, 14, 23.
+Checked by code or automated test only, not again on the emulator: 3, 5, 6, 13, 14, 18, 19, 23, 24.
 
 ## Not covered by an emulator
 - The final APK file itself on a real phone. Its voice program was run separately with real ARM Android 8 libraries and made speech.
