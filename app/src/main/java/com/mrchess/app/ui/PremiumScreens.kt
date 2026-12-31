@@ -91,6 +91,7 @@ internal fun LockedCard(text: String, onUpgrade: () -> Unit, modifier: Modifier 
             }
             Text("$text They open again at midnight, ${untilReset()}.", style = MaterialTheme.typography.bodySmall, color = MrTokens.TextSecondary)
             GradientButton(onUpgrade, Modifier.fillMaxWidth()) { ButtonLabel("Upgrade to Premium") }
+            UnlockCodeEntry()
         }
     }
 }
@@ -106,14 +107,16 @@ internal fun PremiumPlans(tier: Tier, shop: ShopState, quota: QuotaStatus, resto
         MrLogo(48.dp)
         Spacer(Modifier.width(12.dp))
         Column {
-            Text("MrChess Premium", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Mr. Chess Premium", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(if (tier.paid) "Your plan: ${tier.label}. Thank you!" else "All lessons, more game reviews, no ads", style = MaterialTheme.typography.bodyMedium, color = MrTokens.TextSecondary)
         }
     }
     QuotaBadge(quota)
+    UnlockCodeEntry()
     if (!tier.paid) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Benefit("Live insights, Game Summary and Game Review for more games")
         Benefit("Review games imported from Chess.com and Lichess")
+        Benefit("Move badges after every move in Two Player")
         Benefit("Every Learn section: Fundamentals, Openings and Endgames")
         Benefit("No ads anywhere")
         Text("Free: ${reviewsText(Tier.FREE)}, with ads. Playing, puzzles and section 1 of each Learn track stay free without limit.", style = MaterialTheme.typography.bodySmall, color = MrTokens.TextMuted)

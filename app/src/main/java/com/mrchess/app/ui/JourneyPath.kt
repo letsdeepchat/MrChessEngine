@@ -161,12 +161,12 @@ internal fun JourneyNodeRow(n: JourneyNode, index: Int, count: Int, accent: Colo
             // Next up: the full accent blend. Still to come: the same blend as a tint.
             Box(Modifier.size(NodeSize - 14.dp).clip(CircleShape).background(when { done -> SolidColor(color); n.active -> AccentBrush; else -> accentTint(0.34f, MrTokens.BgElevated) }), contentAlignment = Alignment.Center) {
                 if (n.locked && !done) Icon(Icons.Filled.Lock, null, Modifier.size(20.dp), tint = MrTokens.TextSecondary)
-                else Text(n.glyph, fontSize = 24.sp, maxLines = 1, color = when { done -> MrTokens.OnAccentDark; n.active -> MrTokens.OnGradient; else -> MrTokens.TextPrimary })
+                else Text(n.glyph, fontSize = 24.sp, maxLines = 1, color = when { done -> MrTokens.OnAccent; n.active -> MrTokens.OnGradient; else -> MrTokens.TextPrimary })
             }
             if (done) Box(
                 Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(MrTokens.BgCanvas).padding(2.dp).clip(CircleShape).background(MrTokens.SemanticEmerald),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = MrTokens.OnAccentDark) }
+            ) { Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = MrTokens.OnAccent) }
         }
         val gap = 12.dp
         val textX = if (textRight) nodeLeft + NodeSize + gap else 12.dp

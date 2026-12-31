@@ -14,7 +14,9 @@ Everything the app needs from Firebase, Google Play Console and AdMob. No secret
 3. **Firestore Database → Rules:** paste [`firestore.rules`](../firestore.rules) and publish. 1.18 adds the
    `match_proposals` collection and changes the queue; with the old rules a search ends in an error.
    Update every phone you test with to 1.18, because older versions don't know proposals.
-4. Download `google-services.json` again and replace `app/google-services.json`. It holds identifiers, not secrets.
+4. The leaderboard (1.21) needs no new rules and no index. It fills up as players join it.
+   Declare it under Play Console → Data safety: username and rating are shown to other players who open it.
+5. Download `google-services.json` again and replace `app/google-services.json`. It holds identifiers, not secrets.
 
 **Test:** two phones, two accounts, same time control: they pair within seconds. Then use different time controls:
 both get the proposal card, and the game starts only after both press Accept.
@@ -68,15 +70,17 @@ MRCHESS_API_CONTACT=
 Sign Play uploads with a private keystore that is not in this repository: build with `MRCHESS_KEYSTORE`,
 `MRCHESS_KEYSTORE_PASSWORD`, `MRCHESS_KEY_ALIAS` and `MRCHESS_KEY_PASSWORD`. The committed keystore is for sideloading only.
 
-## Before publishing: the Learn unlock code
+## Before publishing: the unlock code
 
-`LearnAccess.kt` holds a test code that opens every Learn section, marked with a TODO. It works in release
-builds too and this repository is public, so remove it (or allow it only when `BuildConfig.DEBUG` is true)
-before the production release. The store listing text is in [PLAY_STORE_LISTING.md](PLAY_STORE_LISTING.md).
+`UnlockCode.kt` holds a test code that opens everything in Premium, marked with a TODO. It works in release builds
+too and this repository is public, so remove it (or allow it only when `BuildConfig.DEBUG` is true) before the
+production release, together with "Relock Premium (QA)". The store listing text is in [PLAY_STORE_LISTING.md](PLAY_STORE_LISTING.md).
 
-## The coach's voice
+## The coach's voices
 
-`scripts/build_coach_voice_android.sh` builds the speech program and downloads the voice; run it once before
+Players download voices in the app (Settings → Coach's voice) from the sherpa-onnx releases on GitHub. The addresses
+and checksums are in `VoiceCatalog.kt`; copy the files to your own storage and change them there if you prefer.
+`scripts/build_coach_voice_android.sh` builds the speech program and its data; run it once before
 building the app (the GitHub workflow does it by itself). Without them the app still builds and uses the phone's
 voice. The program contains espeak-ng, which is under the GPL v3 like Stockfish: keep its source (this repository)
 public, or offer it on request, as long as you distribute the app. Both run as separate programs and are not linked

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.mrchess.app.audio.SoundPack
 import com.mrchess.app.ui.AppLanguage
 import com.mrchess.app.ui.BoardTheme
+import com.mrchess.app.ui.MoveStyle
 import com.mrchess.app.ui.TwoPlayerView
 import com.mrchess.app.ui.theme.ThemeColor
 import com.mrchess.app.ui.BotDefaults
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import com.mrchess.core.online.Elo
 import com.mrchess.core.puzzle.PuzzleHistory
 import com.mrchess.core.puzzle.PuzzleTier
+import com.mrchess.core.rules.ClockPreset
 import com.mrchess.core.learn.TimerPreset
 import kotlin.math.roundToInt
 
@@ -38,6 +40,7 @@ private val Context.settingsStore by preferencesDataStore(name = "settings")
 class SettingsRepository(private val context: Context) {
     private val prefs = context.getSharedPreferences("mrchess_prefs", Context.MODE_PRIVATE)
     private val themeKey = stringPreferencesKey("board_theme")
+    private val moveStyleKey = stringPreferencesKey("move_style")
     private val legacySoundKey = booleanPreferencesKey("board_sounds")
     private val soundPackKey = stringPreferencesKey("sound_pack")
     private val puzzleRatingKey = doublePreferencesKey("puzzle_rating")
@@ -146,10 +149,19 @@ class SettingsRepository(private val context: Context) {
     val language: StateFlow<AppLanguage> = _language
     fun setLanguage(l: AppLanguage) { prefs.edit().putString(KEY_LANGUAGE, l.id).commit(); _language.value = l }
 
-    private val _learnCode = MutableStateFlow(prefs.getBoolean(KEY_LEARN_CODE, false))
-    /** Every Learn section was opened with the test code on this phone. */
-    val learnUnlockedByCode: StateFlow<Boolean> = _learnCode
-    fun setLearnUnlockedByCode(on: Boolean) { prefs.edit().putBoolean(KEY_LEARN_CODE, on).commit(); _learnCode.value = on }
+    /** 1.19 and 1.20 kept the Learn unlock code here. Reads and forgets it. */
+    fun takeOldLearnCode(): Boolean = prefs.getBoolean(KEY_LEARN_CODE, false).also { if (it) prefs.edit().remove(KEY_LEARN_CODE).commit() }
+
+    private val _twoPlayerBadges = MutableStateFlow(prefs.getBoolean(KEY_TWO_PLAYER_BADGES, true))
+    /** Two Player "Move badges" (Premium): the player's wish; it takes effect with a paid plan. */
+    val twoPlayerBadges: StateFlow<Boolean> = _twoPlayerBadges
+    fun setTwoPlayerBadges(on: Boolean) { prefs.edit().putBoolean(KEY_TWO_PLAYER_BADGES, on).commit(); _twoPlayerBadges.value = on }
+
+    private val _gameClock = MutableStateFlow(readGameClock())
+    /** Time control of Two Player games; null = untimed. */
+    val gameClock: StateFlow<ClockPreset?> = _gameClock
+    fun setGameClock(p: ClockPreset?) { prefs.edit().putString(KEY_GAME_CLOCK, p?.id ?: UNTIMED).commit(); _gameClock.value = p }
+    private fun readGameClock(): ClockPreset? = when (val id = prefs.getString(KEY_GAME_CLOCK, null)) { null -> ClockPreset.DEFAULT; else -> ClockPreset.byId(id) }
 
     /** The walkthrough was finished or skipped. */
     var tourSeen: Boolean
@@ -181,6 +193,15 @@ class SettingsRepository(private val context: Context) {
         _onlineElo.value = elo
     }
 
+    private val _onLeaderboard = MutableStateFlow(prefs.getBoolean(KEY_ON_BOARD, false))
+    /** The player asked to be listed. Off until then, because a handle can come from an account name. */
+    val onLeaderboard: StateFlow<Boolean> = _onLeaderboard
+    val leaderboardAnswered: Boolean get() = prefs.contains(KEY_ON_BOARD)
+    fun setOnLeaderboard(on: Boolean) { prefs.edit().putBoolean(KEY_ON_BOARD, on).apply(); _onLeaderboard.value = on }
+    /** The last leaderboard and when it was loaded. */
+    val leaderboard: Pair<Long, String?> get() = prefs.getLong("board_at", 0) to prefs.getString("board", null)
+    fun saveLeaderboard(at: Long, text: String) { prefs.edit().putLong("board_at", at).putString("board", text).apply() }
+
     /** Applies a finished online game's rating change once; returns false if it was already counted. */
     fun markOnlineGameRated(gameId: String): Boolean {
         val done = prefs.getStringSet(KEY_RATED_GAMES, emptySet())!!
@@ -207,6 +228,8 @@ class SettingsRepository(private val context: Context) {
         it[soundPackKey]?.let(SoundPack::byId) ?: if (it[legacySoundKey] == false) SoundPack.MUTED else SoundPack.DEFAULT
     }
 
+    val moveStyle: Flow<MoveStyle> = context.settingsStore.data.map { MoveStyle.byId(it[moveStyleKey]) }
+    suspend fun setMoveStyle(s: MoveStyle) = context.settingsStore.edit { it[moveStyleKey] = s.id }
     suspend fun setBoardTheme(t: BoardTheme) = context.settingsStore.edit { it[themeKey] = t.id }
     suspend fun setSoundPack(p: SoundPack) = context.settingsStore.edit { it[soundPackKey] = p.id }
 
@@ -229,8 +252,12 @@ class SettingsRepository(private val context: Context) {
         private const val KEY_TWO_PLAYER_VIEW = "two_player_view"
         private const val KEY_THEME_COLOR = "theme_color"
         private const val KEY_LEARN_CODE = "learn_unlocked_by_code"
+        private const val KEY_TWO_PLAYER_BADGES = "two_player_badges"
+        private const val KEY_GAME_CLOCK = "two_player_clock"
+        private const val UNTIMED = "untimed"
         private const val KEY_TOUR_SEEN = "app_tour_seen"
         private const val KEY_LANGUAGE = "app_language"
+        private const val KEY_ON_BOARD = "on_leaderboard"
         private const val KEY_USERNAME = "username"
         private const val KEY_ONLINE_ELO = "online_elo"
         private const val KEY_ONLINE_GAMES = "online_games_played"

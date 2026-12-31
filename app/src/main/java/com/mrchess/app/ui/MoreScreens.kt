@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Settings
@@ -59,7 +60,6 @@ import com.mrchess.app.BuildConfig
 import com.mrchess.app.ads.AdBanner
 import com.mrchess.app.premium.QuotaStatus
 import com.mrchess.core.premium.Tier
-import com.mrchess.app.ui.theme.ButtonIconGap
 import com.mrchess.app.ui.theme.ButtonLabel
 import com.mrchess.app.ui.theme.GradientButton
 import androidx.compose.foundation.layout.Box
@@ -70,9 +70,9 @@ import com.mrchess.app.ui.theme.SecondaryButton
 import com.mrchess.app.ui.theme.ThemeColor
 
 /** Sheets any screen can open through [MainViewModel.openSheet]. */
-enum class InfoSheet { PREMIUM, SUPPORT, HELP, ABOUT }
+enum class InfoSheet { PREMIUM, SUPPORT, ABOUT }
 
-private const val ISSUES_URL = "https://github.com/letsdeepchat/mrchessengine/issues"
+internal const val ISSUES_URL = "https://github.com/letsdeepchat/mrchessengine/issues"
 private const val SUBSCRIPTIONS_URL = "https://play.google.com/store/account/subscriptions"
 private const val STORE_URL = "https://play.google.com/store/apps/details?id="
 
@@ -85,12 +85,14 @@ fun MoreScreen(username: String, savedGames: Int, signIn: (() -> Unit)?, vm: Mai
         PremiumCard(tier, quota) { vm.openSheet(InfoSheet.PREMIUM) }
         MenuCard(MenuGroup("Account & tools", buildList {
             add(MenuRow("Profile", "@$username · stats, history and friends", Icons.Filled.AccountCircle) { vm.openProfile() })
+            add(MenuRow("Leaderboard", "The best rated Mr. Chess players", Icons.Filled.Leaderboard) { vm.go(Screen.LEADERBOARD) })
             add(MenuRow("Import", "Chess.com, Lichess, PGN or screenshot", Icons.Filled.FileOpen) { vm.go(Screen.IMPORT) })
             add(MenuRow("Review", if (savedGames == 0) "Go through your games with the engine" else "$savedGames saved games to go through", Icons.Filled.Analytics) { vm.go(Screen.REVIEW) })
             if (signIn != null) add(MenuRow("Sign in to back up", "Keep your games when you change phones", Icons.Filled.CloudUpload, onClick = signIn))
         }))
         MenuCard(MenuGroup("Preferences & info", listOf(
-            MenuRow("Settings", "Theme, gameplay, payments, help", Icons.Filled.Settings) { vm.go(Screen.SETTINGS) },
+            MenuRow("Settings", "Theme, gameplay, voice, payments", Icons.Filled.Settings) { vm.go(Screen.SETTINGS) },
+            MenuRow("Help & FAQ", "Short answers and the app tour", Icons.AutoMirrored.Filled.HelpOutline) { vm.go(Screen.HELP) },
             rateRow(LocalUriHandler.current),
         )))
         AdBanner(vm.ads)
@@ -98,10 +100,12 @@ fun MoreScreen(username: String, savedGames: Int, signIn: (() -> Unit)?, vm: Mai
 }
 
 /** Opens the app's page in the Play Store app, or in the browser on a phone without it. */
-private fun rateRow(uri: UriHandler) = MenuRow("Rate Your App", "Tell other players what you think", Icons.Filled.StarRate) {
-    runCatching { uri.openUri("market://details?id=${BuildConfig.APPLICATION_ID}") }
-        .onFailure { runCatching { uri.openUri(STORE_URL + BuildConfig.APPLICATION_ID) } }
+internal fun openStore(uri: UriHandler, packageName: String) {
+    runCatching { uri.openUri("market://details?id=$packageName") }
+        .onFailure { runCatching { uri.openUri(STORE_URL + packageName) } }
 }
+
+private fun rateRow(uri: UriHandler) = MenuRow("Rate Your App", "Tell other players what you think", Icons.Filled.StarRate) { openStore(uri, BuildConfig.APPLICATION_ID) }
 
 @Composable
 private fun PremiumCard(tier: Tier, quota: QuotaStatus, onOpen: () -> Unit) {
@@ -112,7 +116,7 @@ private fun PremiumCard(tier: Tier, quota: QuotaStatus, onOpen: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MrLogo(36.dp)
                 Spacer(Modifier.width(10.dp))
-                Text("MrChess Premium", style = MaterialTheme.typography.titleLarge)
+                Text("Mr. Chess Premium", style = MaterialTheme.typography.titleLarge)
             }
             Spacer(Modifier.height(4.dp))
             Text(if (tier.paid) "${tier.label} plan · no ads" else "All lessons, more game reviews, no ads.", style = MaterialTheme.typography.bodyMedium, color = MrTokens.TextSecondary)
@@ -141,7 +145,7 @@ fun SettingsScreen(menus: SharedMenus, language: AppLanguage, vm: MainViewModel)
         MenuCard(MenuGroup("Gameplay & match", menus.timer))
         MenuCard(MenuGroup("Display & coaching", menus.hints + menus.coaching))
         MenuCard(MenuGroup("Board & audio", menus.board))
-        MenuCard(MenuGroup("Two Player board", menus.orientation))
+        MenuCard(MenuGroup("Two Player", menus.badges + menus.clock + menus.orientation))
         MenuCard(MenuGroup("Account, billing & support", buildList {
             add(MenuRow("Profile", "Stats, history and friends", Icons.Filled.AccountCircle) { vm.openProfile() })
             add(MenuRow("Your plan", "Plans, daily reviews, ads", Icons.Filled.WorkspacePremium, badge = tier.label) { vm.openSheet(InfoSheet.PREMIUM) })
@@ -151,7 +155,7 @@ fun SettingsScreen(menus: SharedMenus, language: AppLanguage, vm: MainViewModel)
             if (BuildConfig.DEBUG) add(MenuRow("Test plan", "Debug builds only: pretend to own a plan", Icons.Filled.BugReport, badge = debugTier?.label ?: "Off") { picker = "Test plan" })
         }))
         MenuCard(MenuGroup("General & feedback", listOf(
-            MenuRow("Help & FAQ", "Short answers to common questions", Icons.AutoMirrored.Filled.HelpOutline) { vm.openSheet(InfoSheet.HELP) },
+            MenuRow("Help & FAQ", "Short answers to common questions", Icons.AutoMirrored.Filled.HelpOutline) { vm.go(Screen.HELP) },
             MenuRow("App tour", "See again what the app can do", Icons.Filled.Explore) { vm.startTour() },
             rateRow(uri),
             MenuRow("App version", "Credits and licenses", Icons.Filled.Info, badge = BuildConfig.VERSION_NAME) { vm.openSheet(InfoSheet.ABOUT) },
@@ -159,7 +163,7 @@ fun SettingsScreen(menus: SharedMenus, language: AppLanguage, vm: MainViewModel)
     }
     when (picker) {
         "Theme Color" -> MenuSheet(listOf(MenuGroup("Theme Color", ThemeColor.entries.map { c ->
-            MenuRow(c.label, if (c == ThemeColor.BLOSSOM) "Soft pink with pastel blue" else "Same dark screens, new accent", Icons.Filled.Palette, selected = c == MrTokens.themeColor, swatch = c.gradient) { vm.setThemeColor(c) }
+            MenuRow(c.label, if (c.bright) "White and soft pink" else "Dark screens", Icons.Filled.Palette, selected = c == MrTokens.themeColor, swatch = c.gradient) { vm.setThemeColor(c) }
         }))) { picker = null }
         "Test plan" -> MenuSheet(listOf(MenuGroup("Test plan", listOf(MenuRow("Off", "What Google Play says", Icons.Filled.BugReport, selected = debugTier == null) { vm.debugTier.set(null) }) +
             Tier.entries.map { t -> MenuRow(t.label, t.dailyReviews?.let { "$it reviews a day" } ?: "Unlimited reviews", Icons.Filled.BugReport, selected = t == debugTier) { vm.debugTier.set(t) } } +
@@ -172,7 +176,7 @@ fun SettingsScreen(menus: SharedMenus, language: AppLanguage, vm: MainViewModel)
 
 /** Header and a scrolling column of cards. */
 @Composable
-private fun Page(title: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun Page(title: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(title, onBack)
         val scroll = rememberScrollState()
@@ -183,7 +187,7 @@ private fun Page(title: String, onBack: (() -> Unit)? = null, content: @Composab
     }
 }
 
-/** Premium, Support & Payment, Help and About. [plans] is the content of the Premium sheet. */
+/** Premium, Support & Payment and About. [plans] is the content of the Premium sheet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InfoSheets(sheet: InfoSheet, onDismiss: () -> Unit, plans: @Composable (manage: () -> Unit) -> Unit = {}) {
@@ -204,25 +208,13 @@ fun InfoSheets(sheet: InfoSheet, onDismiss: () -> Unit, plans: @Composable (mana
                     SecondaryButton({ open(SUBSCRIPTIONS_URL) }, Modifier.fillMaxWidth()) { ButtonLabel("Manage subscriptions") }
                     GradientButton({ open(ISSUES_URL) }, Modifier.fillMaxWidth()) { ButtonLabel("Report a problem") }
                 }
-                InfoSheet.HELP -> {
-                    SheetTitle("Help & FAQ")
-                    Faq("What works offline?", "The bot, Two Player, puzzles, lessons, games you have imported and Engine Review. Live, Play Online, new imports and backup need the internet.")
-                    Faq("What does accuracy % mean?", "How close a side's moves were to the engine's choices. 100% means every move kept the best winning chances.")
-                    Faq("Why can't I move at once?", "The move timer keeps the pieces locked from move 6 so you think first. Switch it off in ⋮ or in Settings.")
-                    Faq("How are puzzles chosen?", "“For you” picks puzzles near your puzzle Elo. Pick a level at the top to choose the difficulty yourself.")
-                    Faq("Which lessons are free?", "Section 1 of Fundamentals, of Endgames and of the White and Black openings, and every opening you add yourself. The later sections come with any Premium plan.")
-                    Faq("What counts as a game review?", "Live insights, Game Summary and Game Review of one game count once a day together. Free includes ${Tier.FREE.dailyReviews} games a day; the count starts again at midnight. With Show Move Accuracy off, a game only counts when you open its summary.")
-                    Faq("Where are my old games?", "More → Review. They stay on this phone, and in your backup if you sign in.")
-                    Faq("How do I open a game from another app?", "More → Import fetches your games from Chess.com or Lichess by username. You can also share a PGN or a board screenshot to MrChess.")
-                    GradientButton({ open(ISSUES_URL) }, Modifier.fillMaxWidth().padding(top = ButtonIconGap)) { ButtonLabel("Report a problem") }
-                }
                 InfoSheet.ABOUT -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) { MrLogo(44.dp); Spacer(Modifier.width(12.dp)); SheetTitle("About MrChess") }
+                    Row(verticalAlignment = Alignment.CenterVertically) { MrLogo(44.dp); Spacer(Modifier.width(12.dp)); SheetTitle("About Mr. Chess") }
                     Text("Version ${BuildConfig.VERSION_NAME}")
                     HorizontalDivider(color = MrTokens.BorderSubtle)
                     Text("Engine Review, the bot and the coach run on the Stockfish chess engine (GPL v3, stockfishchess.org).", color = MrTokens.TextSecondary)
-                    Text("The coach's voice: Piper voice “Kristin” from public-domain LibriVox recordings, spoken by sherpa-onnx (Apache 2.0), ONNX Runtime (MIT) and espeak-ng (GPL v3). Source: github.com/letsdeepchat/mrchessengine.", color = MrTokens.TextSecondary)
-                    Text("Opening names: lichess-org/chess-openings (CC0). Puzzles: the Lichess puzzle database (CC0). MrChess is not affiliated with Chess.com or Lichess.", color = MrTokens.TextSecondary)
+                    Text("The coach's voices: the Piper voices John, Norman, Kristin and Cori, from public-domain LibriVox recordings, spoken by sherpa-onnx (Apache 2.0), ONNX Runtime (MIT) and espeak-ng (GPL v3). Source: github.com/letsdeepchat/mrchessengine.", color = MrTokens.TextSecondary)
+                    Text("Opening names: lichess-org/chess-openings (CC0). Puzzles: the Lichess puzzle database (CC0). Mr. Chess is not affiliated with Chess.com or Lichess.", color = MrTokens.TextSecondary)
                     GradientButton(onDismiss, Modifier.fillMaxWidth()) { ButtonLabel("OK") }
                 }
             }

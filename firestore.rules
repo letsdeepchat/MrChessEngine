@@ -1,5 +1,5 @@
 rules_version = '2';
-// Mr. Chess Trainer: Firestore security rules. Deploy with `firebase deploy --only firestore:rules`
+// Mr. Chess: Firestore security rules. Deploy with `firebase deploy --only firestore:rules`
 // or paste into Firebase console → Firestore Database → Rules.
 service cloud.firestore {
   match /databases/{database}/documents {

@@ -6,7 +6,8 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -88,11 +89,11 @@ fun Modifier.landingBackground(): Modifier = this
     .background(accentTint(0.30f))
     .background(Brush.verticalGradient(0f to MrTokens.BgCanvas.copy(alpha = 0f), 0.42f to MrTokens.BgCanvas))
 
-/** The app's mark: a white knight on violet-blue in every theme, the same artwork as the launcher icon. */
+/** The app's mark: a white knight on light pink in every theme, the same artwork as the launcher icon. */
 @Composable
 fun MrLogo(size: Dp, modifier: Modifier = Modifier) {
     Box(
-        modifier.size(size).clip(RoundedCornerShape(size * 0.25f)).background(Brush.linearGradient(ThemeColor.VIOLET.gradient)),
+        modifier.size(size).clip(RoundedCornerShape(size * 0.25f)).background(BrandPink),
         contentAlignment = Alignment.Center,
     ) { Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.fillMaxSize().scale(1.42f)) } // the launcher art keeps a wide safe zone
 }
@@ -129,8 +130,8 @@ fun MrSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: 
 class BottomTab(val label: String, val icon: ImageVector, val selected: Boolean, val spot: TourSpot? = null, val onClick: () -> Unit)
 
 /**
- * The bottom bar. The open tab has an outlined oval around its icon only; the caption stays below it.
- * A tap gives the icon a short wiggle and a light tick, and never delays the change of screen. It paints
+ * The bottom bar. The open tab has a thin outlined oval around its icon only; the caption stays below it.
+ * A tap makes the icon hop once and settle, with a light tick, and never delays the change of screen. It paints
  * under the system navigation bar and keeps its items above it.
  */
 @Composable
@@ -148,35 +149,35 @@ private fun BottomItem(t: BottomTab, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val still = rememberReducedMotion()
-    val turn = remember { Animatable(0f) }
+    val hop = remember { Animatable(0f) }
     val color = if (t.selected) MrTokens.AccentPrimaryLight else MrTokens.TextSecondary
     Column(
         modifier.clip(RoundedCornerShape(16.dp)).selectable(t.selected, role = Role.Tab) {
             t.onClick()
             // Follows the phone's own touch-vibration setting and needs no permission.
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            if (!still) scope.launch { turn.snapTo(0f); turn.animateTo(0f, Wiggle) }
+            if (!still) scope.launch { hop.snapTo(0f); hop.animateTo(1f, tween(BOUNCE_MS, easing = LinearEasing)) }
         }.heightIn(min = 54.dp).padding(vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
         Box(
-            Modifier.testTag(if (t.selected) "navOval" else "navIcon").size(54.dp, 30.dp)
-                .then(if (t.selected) Modifier.background(accentTint(0.22f, MrTokens.BgNavSurface), CircleShape).border(1.5.dp, AccentBrush, CircleShape) else Modifier),
+            Modifier.testTag(if (t.selected) "navOval" else "navIcon").size(48.dp, 28.dp)
+                .then(if (t.selected) Modifier.border(1.5.dp, MrTokens.AccentPrimary, CircleShape) else Modifier),
             contentAlignment = Alignment.Center,
-        ) { Icon(t.icon, null, Modifier.size(22.dp).graphicsLayer { rotationZ = turn.value; translationX = turn.value * 0.12f * density }, tint = color) }
+        ) { Icon(t.icon, null, Modifier.size(22.dp).graphicsLayer {
+            val b = bounce(hop.value)
+            translationY = -7f * density * b; rotationZ = 9f * b
+            scaleX = 1f + 0.16f * b; scaleY = scaleX
+        }, tint = color) }
         Text(t.label, color = color, maxLines = 1, softWrap = false, fontSize = 11.sp, lineHeight = 13.sp, overflow = TextOverflow.Visible, fontWeight = if (t.selected) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
-/** Degrees of the tap wiggle, dying out within a quarter of a second. */
-private val Wiggle = keyframes {
-    durationMillis = 260
-    -14f at 45
-    12f at 100
-    -8f at 155
-    5f at 210
-    0f at 260
-}
+/** How long the tap bounce takes to settle. */
+private const val BOUNCE_MS = 260
+
+/** One damped swing: up fast, back through the middle once, and at rest at the end. [t] and the result start and end at 0. */
+internal fun bounce(t: Float): Float = kotlin.math.sin(t * 2f * Math.PI.toFloat()) * (1f - t) * (1f - t)
 
 /** A titled block of choices in a [DropdownSelector]. */
 class DropdownGroup<T>(val title: String?, val items: List<T>)

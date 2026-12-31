@@ -547,7 +547,7 @@ private fun CountCell(n: Int, side: String, q: MoveQuality, color: Color, onClic
         Modifier.width(72.dp).heightIn(min = 40.dp).clickable(enabled = n > 0, onClickLabel = "Next ${q.label} by $side", onClick = onClick)
             .semantics { contentDescription = "$side: $n ${q.label}" },
         contentAlignment = Alignment.Center,
-    ) { Text(n.toString(), style = MaterialTheme.typography.titleMedium.tabular(), fontWeight = FontWeight.Bold, color = if (n > 0) color else MrTokens.TextMuted) }
+    ) { Text(n.toString(), style = MaterialTheme.typography.titleMedium.tabular(), fontWeight = FontWeight.Bold, color = if (n > 0) MrTokens.readable(color) else MrTokens.TextMuted) }
 }
 
 // ---------------------------------------------------------------------------- playback bar

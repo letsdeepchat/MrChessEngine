@@ -20,6 +20,8 @@ import com.mrchess.core.review.GameSummary
 import com.mrchess.core.review.OpeningBook
 import com.mrchess.core.review.OpeningTracker
 import com.mrchess.core.review.MoveQuality
+import com.mrchess.core.rules.ClockPreset
+import com.mrchess.core.rules.GameClock
 import com.mrchess.core.rules.GameResult
 import com.mrchess.core.rules.GameTimeline
 import com.mrchess.core.rules.Move
@@ -45,6 +47,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class SessionMode { PLAY_AI, TWO_PLAYER, IMPORT_ANALYSIS, POST_GAME_REVIEW }
 
@@ -59,6 +62,12 @@ data class ThinkClock(val moveNumber: Int, val total: Int, val left: Int, val bo
     /** The last seconds of the move (or time is up): the badge turns red. */
     val urgent: Boolean get() = !book && left <= minOf(3, total / 2)
     val timeUp: Boolean get() = !book && left <= 0
+}
+
+/** Both clocks of a timed Two Player game as the board shows them. */
+@Immutable
+data class ClockFace(val preset: ClockPreset, val whiteMs: Long, val blackMs: Long, val toMove: Side, val running: Boolean, val started: Boolean) {
+    fun ms(side: Side) = if (side == Side.WHITE) whiteMs else blackMs
 }
 
 /** How the 2 Player board faces the players. The board grid only turns in [SOLO_FLIP]. */
@@ -87,6 +96,8 @@ data class WorkspaceState(
     val twoPlayerView: TwoPlayerView = TwoPlayerView.OPPOSITE,
     /** 2 Player: the colour of Player 1, who sits at the bottom edge. */
     val player1Side: Side = Side.WHITE,
+    /** Timed Two Player game stopped with the pause button: nobody can move until it goes on. */
+    val paused: Boolean = false,
     /** Free moves for both sides without engine replies (always on for import/review). */
     val analysisMode: Boolean = mode == SessionMode.IMPORT_ANALYSIS || mode == SessionMode.POST_GAME_REVIEW,
     val liveCoach: Boolean = false,
@@ -143,7 +154,7 @@ data class WorkspaceState(
     val summary: GameSummary get() = timeline.summary
     val engineToMove: Boolean
         get() = mode == SessionMode.PLAY_AI && !analysisMode && position.sideToMove != userSide
-    val canMovePieces: Boolean get() = !engineThinking && !gameOver && !engineToMove
+    val canMovePieces: Boolean get() = !engineThinking && !gameOver && !engineToMove && !paused
     /** A player is choosing a move in Play Bot / Two Player: the prediction chips can be offered. */
     val canPredict: Boolean
         get() = (mode == SessionMode.PLAY_AI || mode == SessionMode.TWO_PLAYER) && !analysisMode && canMovePieces && insightIndex == null
@@ -167,6 +178,8 @@ class WorkspaceController(
     private val timerEnabled: StateFlow<Boolean> = MutableStateFlow(true),
     /** The ⋮ "Timer Preset": seconds per move, from move 6. */
     private val timerPreset: StateFlow<TimerPreset> = MutableStateFlow(TimerPreset.DEFAULT),
+    /** Two Player: the time control of the next game; null = untimed. */
+    private val gameClock: StateFlow<ClockPreset?> = MutableStateFlow(null),
     /** The stored "Live coach" switch, shared by every board. */
     private val coach: StateFlow<Boolean> = MutableStateFlow(false),
     private val setCoach: (Boolean) -> Unit = {},
@@ -203,6 +216,10 @@ class WorkspaceController(
     private var botKey: String? = null
     /** The board is on screen; the move countdown only runs then. */
     private val onScreen = MutableStateFlow(false)
+    /** The two clocks of a timed Two Player game. */
+    private val chessClock = MutableStateFlow<GameClock?>(null)
+    private val _clock = MutableStateFlow<ClockFace?>(null)
+    val clock: StateFlow<ClockFace?> = _clock
     private var hintRequested = false
     private var summaryWhenDone = false
     /** Room id of this game's history record, once it has been saved. */
@@ -245,7 +262,7 @@ class WorkspaceController(
      * screen, from the player's sixth move.
      */
     private fun thinkKey(st: WorkspaceState, shown: Boolean, preset: TimerPreset = timerPreset.value): ThinkKey? {
-        if (!thinkTime || !shown || !timerEnabled.value || st.analysisMode || st.gameOver || st.engineToMove) return null
+        if (chessClock.value != null || !thinkTime || !shown || !timerEnabled.value || st.analysisMode || st.gameOver || st.engineToMove) return null
         if (st.mode != SessionMode.PLAY_AI && st.mode != SessionMode.TWO_PLAYER) return null
         if (!st.timeline.atEnd || st.insightIndex != null) return null
         val ply = st.timeline.currentPly
@@ -285,6 +302,52 @@ class WorkspaceController(
         clockEpoch.value++
     }
 
+    // ------------------------------------------------------------------ chess clocks (Two Player)
+
+    /** Clocks run while the board is on screen, the game goes on and nobody has pressed pause. */
+    private fun runClock() {
+        val c = chessClock.value ?: return
+        // Looking back through a finished game must not start it again.
+        val over = s.timeline.toEnd().result != GameResult.ONGOING
+        chessClock.value = if (onScreen.value && !s.paused && !over) c.resumed(now()) else c.paused(now())
+    }
+
+    /** The pause button between the two clocks. */
+    fun togglePause() {
+        if (chessClock.value?.plies == 0 || chessClock.value == null || s.gameOver) return
+        _state.update { it.copy(paused = !it.paused, selected = null, targets = emptySet()) }
+        runClock()
+    }
+
+    private fun setUpClock(p: ClockPreset?) {
+        chessClock.value = p?.let { GameClock(it, s.position.sideToMove) }
+        _state.update { it.copy(timeline = it.timeline.copy(tags = if (p == null) it.timeline.tags - "TimeControl" else it.timeline.tags + ("TimeControl" to p.pgn)), paused = false) }
+        clockEpoch.value++
+    }
+
+    /** Shows the clocks and ends the game when one runs out. Wakes only when a shown digit changes. */
+    private suspend fun showClock(c: GameClock?) {
+        if (c == null) { _clock.value = null; return }
+        while (true) {
+            val t = now()
+            _clock.value = ClockFace(c.preset, c.left(Side.WHITE, t), c.left(Side.BLACK, t), c.toMove, c.running, c.plies > 0)
+            if (!c.running) return
+            val left = c.left(c.toMove, t)
+            if (left <= 0) { onFlag(c.toMove); return }
+            val step = if (left > 10_000) 1000L else 100L
+            delay((left % step).let { if (it == 0L) step else it })
+        }
+    }
+
+    private fun onFlag(loser: Side) {
+        val end = s.timeline.toEnd()
+        if (s.gameOver && s.timeline.atEnd) return
+        _state.update { it.copy(timeline = end.copy(tags = end.tags + GameClock.timeoutTags(loser, end.position)), selected = null, targets = emptySet(), pendingPromotion = null, insightIndex = null, prediction = null) }
+        sounds.play(BoardSoundManager.Sfx.GAME_END)
+        onGameOver()
+        reschedule()
+    }
+
     // ------------------------------------------------------------------ daily review limit
 
     /** The game whose review is open on this board; it stays open past midnight. */
@@ -321,6 +384,11 @@ class WorkspaceController(
         // A new plan, a new day or the accuracy switch may open what was closed.
         quota?.let { q -> scope.launch { combine(q.status, insightsOn) { a, b -> a to b }.drop(1).collect { if (s.insightsLocked || worker?.isActive != true) reschedule() else classify() } } }
         scope.launch { coach.collect(::applyLiveCoach) }
+        if (mode == SessionMode.TWO_PLAYER) {
+            scope.launch { chessClock.collectLatest(::showClock) }
+            // A game that has begun keeps its clock; the choice is for the next one.
+            scope.launch { gameClock.collect { p -> if (s.timeline.nodes.isEmpty() && s.timeline.tags.containsKey(GAME_ID)) setUpClock(p) } }
+        }
         scope.launch {
             _state.map { st -> evalOf(st) }.distinctUntilChanged().conflate().collect { v ->
                 _evalBar.value = v
@@ -385,6 +453,7 @@ class WorkspaceController(
         val changed = a != active
         active = a
         onScreen.value = a
+        runClock()
         when {
             !a -> { worker?.cancel(); classifier?.cancel(); if (changed) cancelBot() }
             // Already on screen: a repeated call must not cancel and restart a running search.
@@ -439,6 +508,7 @@ class WorkspaceController(
             s.mode, timeline = t, twoPlayerView = s.twoPlayerView, player1Side = player1, flipped = player1 == Side.BLACK,
             liveCoach = s.liveCoach, cardOpen = s.liveCoach, title = "Two Player",
         )
+        setUpClock(gameClock.value)
         recordId = null
         resetClock()
         cancelBot()
@@ -491,7 +561,16 @@ class WorkspaceController(
      */
     private fun play(m: Move) {
         if (moveLocked()) { nudgeLocked(); return }
-        val t = s.timeline.play(m, prediction = s.prediction?.takeIf { s.canPredict })
+        val old = s.timeline
+        val played = old.play(m, prediction = s.prediction?.takeIf { s.canPredict })
+        // Playing on from an earlier position takes the old ending back.
+        val t = if (old.canForward && played.nodes !== old.nodes) played.copy(tags = played.tags - "Result" - "Termination") else played
+        // The clock changes sides with the move itself. Stepping forward along the line is not a move.
+        chessClock.value?.takeIf { t.nodes !== old.nodes }?.let { c ->
+            val at = c.backTo(old.currentPly, now())
+            if (at.flagged(now())) { onFlag(at.toMove); return }
+            chessClock.value = at.moved(now())
+        }
         applyTimeline(t, playSound = true)
         if (s.mode == SessionMode.TWO_PLAYER && s.autoFlip) {
             // Let the move land visually, then turn the board to the player whose turn it is.
@@ -501,6 +580,7 @@ class WorkspaceController(
             }
         }
         if (s.gameOver && s.timeline.atEnd) onGameOver()
+        runClock()
         reschedule()
     }
 
@@ -568,9 +648,11 @@ class WorkspaceController(
         val t = t0.copy(nodes = t0.nodes.take(target), currentPly = target)
         cancelBot()
         _state.update {
-            it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null, prediction = null,
+            it.copy(timeline = t, selected = null, targets = emptySet(), status = null, insightIndex = null, prediction = null, paused = it.paused && target > 0,
                 flipped = if (it.autoFlip) t.position.sideToMove == Side.BLACK else it.flipped)
         }
+        chessClock.value = chessClock.value?.backTo(target, now())
+        runClock()
         resetClock() // after a take-back the move gets its full time again
         reschedule()
     }
@@ -637,6 +719,7 @@ class WorkspaceController(
 
     private fun onGameOver() {
         val st = s
+        runClock()
         val reason = st.timeline.resultReasonAtCurrent() ?: st.timeline.tags["Termination"] ?: ""
         _state.update { it.copy(status = "Game over: ${st.result.pgn} $reason".trim()) }
         summaryWhenDone = true
@@ -658,6 +741,7 @@ class WorkspaceController(
     private fun reschedule() {
         if (!active) return
         worker?.cancel()
+        quickBadges()
         val st = s
         if (botToMove(st)) {
             // The bot's reply comes first; the hint waits until it has moved.
@@ -683,6 +767,8 @@ class WorkspaceController(
         val allowed = !now.gameOver && !(now.engineToMove && now.timeline.atEnd)
         if (!allowed || !(hintRequested || now.liveCoach) || now.currentHint != null || now.inspecting || !openInsights()) return
         _state.update { it.copy(hintLoading = true) }
+        // One engine for everything: the badge of the move just played goes first, the longer hint after it.
+        if (classifier?.isActive == true) withTimeoutOrNull(BADGE_FIRST_MS) { _state.first { st -> st.timeline.currentNode?.let { it.annotation != null } ?: true } }
         val fen = now.fen
         val limit = if (now.analysisMode || now.mode != SessionMode.PLAY_AI) SearchLimit.MoveTime(1800) else SearchLimit.MoveTime(1200)
         val e = try {
@@ -730,6 +816,25 @@ class WorkspaceController(
             }
             // No suspension from the last look for a move to here, so a new move always finds the job running or ended.
             afterBadges()
+        }
+    }
+
+    /**
+     * Book moves and forced moves need no engine: their badges appear with the move, even while the bot is
+     * thinking. The engine's full verdict replaces them quietly.
+     */
+    private fun quickBadges() {
+        val t = s.timeline
+        val due = t.nodes.indices.reversed().take(2).filter { t.nodes[it].annotation == null && t.nodes[it].quick == null }
+        if (due.isEmpty() || !mayAnnotate()) return
+        scope.launch {
+            for (i in due) {
+                val q = withContext(Dispatchers.Default) { t.quickBadge(i) } ?: continue
+                _state.update { cur ->
+                    val n = cur.timeline
+                    if (i < n.nodes.size && n.nodes[i].annotation == null && n.fenAt(i) == t.fenAt(i) && n.fenAt(i + 1) == t.fenAt(i + 1)) cur.copy(timeline = n.withQuickBadge(i, q)) else cur
+                }
+            }
         }
     }
 
@@ -830,6 +935,8 @@ class WorkspaceController(
         /** Badges: tries after a failed search, waiting a little longer each time (an engine restart takes up to a second). */
         private const val MAX_RETRIES = 4
         private const val RETRY_MS = 400L
+        /** The coach hint waits this long at most for the newest badge. */
+        private const val BADGE_FIRST_MS = 1_500L
         /** PGN tag that tells one game from another for the daily review limit. */
         const val GAME_ID = "GameId"
         /** Half-moves of a new game that are analysed before it counts as one of today's reviews. */

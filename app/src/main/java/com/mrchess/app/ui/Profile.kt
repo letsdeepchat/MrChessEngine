@@ -242,7 +242,7 @@ fun ProfileAvatar(details: ProfileDetails, photo: AvatarPhoto?, googleUrl: Strin
 @Composable
 fun PresetAvatar(p: Avatars.Preset, size: Dp, modifier: Modifier = Modifier) {
     Box(modifier.size(size).background(Color(p.color), CircleShape), contentAlignment = Alignment.Center) {
-        Text(p.symbol, color = MrTokens.OnAccentDark, fontSize = (size.value * 0.55f).sp)
+        Text(p.symbol, color = MrTokens.BoardInk, fontSize = (size.value * 0.55f).sp)
     }
 }
 
@@ -251,7 +251,7 @@ fun Monogram(name: String, size: Dp, modifier: Modifier = Modifier) {
     val palette = AVATAR_PALETTE
     val color = Color(palette[(name.hashCode() and 0x7fffffff) % palette.size])
     Box(modifier.size(size).background(color, CircleShape), contentAlignment = Alignment.Center) {
-        Text(name.trim().removePrefix("@").firstOrNull()?.uppercase() ?: "?", color = MrTokens.OnAccentDark, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
+        Text(name.trim().removePrefix("@").firstOrNull()?.uppercase() ?: "?", color = MrTokens.BoardInk, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
     }
 }
 
@@ -276,7 +276,7 @@ fun Avatar(photoUrl: String?, name: String, size: Dp) {
         val palette = AVATAR_PALETTE
         val color = Color(palette[(name.hashCode() and 0x7fffffff) % palette.size])
         Box(Modifier.size(size).background(color, CircleShape), contentAlignment = Alignment.Center) {
-            Text(name.trim().firstOrNull()?.uppercase() ?: "?", color = MrTokens.OnAccentDark, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
+            Text(name.trim().firstOrNull()?.uppercase() ?: "?", color = MrTokens.BoardInk, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
         }
     }
 }

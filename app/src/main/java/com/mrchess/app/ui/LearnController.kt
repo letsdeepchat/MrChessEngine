@@ -28,8 +28,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -99,13 +99,8 @@ data class LearnUiState(
     val message: String? = null,
     val good: Boolean? = null,
     val progress: LearnProgress = LearnProgress(),
-    /** All sections are open: a paid plan, or the test code. */
+    /** All sections are open: a paid plan, or the unlock code. */
     val unlocked: Boolean = false,
-    /** Those sections were opened with the test code. */
-    val byCode: Boolean = false,
-    /** The locked section the player tapped: the unlock sheet is open. */
-    val unlock: String? = null,
-    val codeError: Boolean = false,
 ) {
     fun isOpen(c: Chapter) = unlocked || LearnAccess.isFree(c)
     fun isOpen(l: OpeningLine, side: Side) = unlocked || LearnAccess.isFree(l, side)
@@ -132,8 +127,8 @@ class LearnController(
     private val onChanged: () -> Unit,
     /** A plan that includes all of Learn. */
     premium: Flow<Boolean>,
-    unlockedByCode: Flow<Boolean>,
-    private val setUnlockedByCode: (Boolean) -> Unit,
+    /** A locked section was tapped: the app's one unlock sheet opens. */
+    private val onLocked: (LockedFeature) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(LearnUiState(tab = initialTab, progress = store.learn.value))
     val state: StateFlow<LearnUiState> = _state
@@ -143,7 +138,7 @@ class LearnController(
 
     init {
         scope.launch { store.learn.collect { p -> _state.update { it.copy(progress = p) } } }
-        scope.launch { combine(premium, unlockedByCode) { p, c -> p to c }.collect { (p, c) -> _state.update { it.copy(unlocked = p || c, byCode = c) } } }
+        scope.launch { premium.collect { p -> _state.update { it.copy(unlocked = p) } } }
         // Practice lessons complete when their goal is reached on the board.
         scope.launch {
             practice.state.map { it.timeline }.distinctUntilChanged().collect { t ->
@@ -191,18 +186,12 @@ class LearnController(
         openLesson(c, l)
     }
 
-    /** Opens the unlock sheet for a section that needs Premium. */
-    fun askToUnlock(section: String) = _state.update { it.copy(unlock = section, codeError = false) }
-    fun closeUnlock() = _state.update { it.copy(unlock = null, codeError = false) }
+    /** The unlock sheet for a section that needs Premium; [then] runs once it is open. */
+    fun askToUnlock(section: String, then: () -> Unit = {}) = onLocked(LockedFeature(
+        section, "Section 1 of Fundamentals, Openings and Endgames is free. Every later section comes with any Premium plan. Your own openings are always free.", then,
+    ))
 
-    /** The code typed into the unlock sheet; a wrong one only shows the error. */
-    fun submitCode(input: String) {
-        if (!LearnAccess.codeMatches(input)) { _state.update { it.copy(codeError = true) }; return }
-        setUnlockedByCode(true)
-        _state.update { it.copy(unlock = null, codeError = false, unlocked = true, byCode = true, message = "All Learn sections are open on this phone.", good = true) }
-    }
-    /** Testing: closes again what the code opened. */
-    fun lockAgain() = setUnlockedByCode(false)
+    private fun whenUnlocked(go: () -> Unit) { scope.launch { state.first { it.unlocked }; go() } }
 
     fun resetProgress() {
         store.updateLearn { it.reset(now()) }
@@ -210,7 +199,7 @@ class LearnController(
     }
 
     fun openLesson(c: Chapter, l: Lesson) {
-        if (!s.isOpen(c)) { askToUnlock(c.title); return }
+        if (!s.isOpen(c)) { askToUnlock(c.title) { whenUnlocked { openLesson(c, l) } }; return }
         store.updateLearn { it.touch(c.track, c.key(l), now()) }
         if (l.practice != null) startPractice(c, l)
         else _state.update {
@@ -308,7 +297,7 @@ class LearnController(
     // ------------------------------------------------------------------ opening drills
 
     fun startDrill(line: OpeningLine, side: Side = line.side) {
-        if (!s.isOpen(line, side)) { askToUnlock(line.family); return }
+        if (!s.isOpen(line, side)) { askToUnlock(line.family) { whenUnlocked { startDrill(line, side) } }; return }
         job?.cancel()
         _state.update {
             it.copy(drill = OpeningDrill(line, side), drillOpening = null, selected = null, targets = emptySet(), hintSquare = null,

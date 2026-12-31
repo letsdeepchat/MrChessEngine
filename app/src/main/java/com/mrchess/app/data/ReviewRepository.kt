@@ -70,7 +70,7 @@ class ReviewRepository(private val context: Context, val cloud: CloudSync) {
             result = game.result.pgn,
             whiteAccuracy = summary.accuracyWhite ?: existing?.whiteAccuracy,
             blackAccuracy = summary.accuracyBlack ?: existing?.blackAccuracy,
-            moveClassificationsJson = JSONArray(t.nodes.map { it.moveQualityBadge?.name ?: "" }).toString(),
+            moveClassificationsJson = JSONArray(t.nodes.map { it.annotation?.quality?.name ?: "" }).toString(),
             timestamp = existing?.timestamp ?: System.currentTimeMillis(),
             isSynced = false,
         ).withStats(t, mode, summary, userRating ?: existing?.userRating)

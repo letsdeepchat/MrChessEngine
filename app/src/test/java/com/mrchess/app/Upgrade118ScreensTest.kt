@@ -77,8 +77,9 @@ class Upgrade118ScreensTest(private val qualifiers: String, private val font: Fl
         assertTrue(app.has("  Today's reviews are used up")); vm.twoPlayer.closeSummary()
         vm.reviewFrom(vm.twoPlayer); app.settle()
         assertEquals("Review stays closed", Screen.PLAY, vm.screen.value)
-        assertEquals("and the plans open", InfoSheet.PREMIUM, vm.sheet.value)
-        app.shotDialog("plans"); vm.closeSheet()
+        assertNotNull("and the way to unlock it opens", vm.lockedFeature.value)
+        app.shotDialog("locked-review"); vm.closeUnlock()
+        vm.openSheet(InfoSheet.PREMIUM); app.settle(); app.shotDialog("plans"); vm.closeSheet()
 
         // A plan opens everything at once, on the very game that was locked.
         vm.debugTier.set(Tier.LIFETIME); app.settle()

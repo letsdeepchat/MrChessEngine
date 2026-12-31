@@ -3,10 +3,12 @@ package com.mrchess.app
 import android.app.Application
 import com.mrchess.app.audio.BoardSoundManager
 import com.mrchess.app.audio.ChessVoiceNarrator
+import com.mrchess.app.audio.VoiceStore
 import com.mrchess.app.data.EngineProvider
 import com.mrchess.app.data.ReviewRepository
 import com.mrchess.app.data.SettingsRepository
 import com.mrchess.app.ads.AdsManager
+import com.mrchess.app.premium.CodeUnlock
 import com.mrchess.app.premium.DebugTier
 import com.mrchess.app.premium.EntitlementRepository
 import com.mrchess.app.premium.PlayBilling
@@ -32,6 +34,8 @@ class MrChessApp : Application() {
         private set
     lateinit var debugTier: DebugTier
         private set
+    lateinit var codeUnlock: CodeUnlock
+        private set
     lateinit var quota: ReviewQuota
         private set
     lateinit var ads: AdsManager
@@ -42,14 +46,15 @@ class MrChessApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        narrator = ChessVoiceNarrator(this)
+        narrator = ChessVoiceNarrator(this, VoiceStore(this, appScope))
         sounds = BoardSoundManager(this)
         settings = SettingsRepository(this)
         history = ReviewRepository(this, ReviewRepository.createCloudSync(this))
         val prefs = getSharedPreferences("mrchess_premium", MODE_PRIVATE)
         entitlements = PlayBilling(this, prefs, appScope)
         debugTier = DebugTier(prefs)
-        val tier = debugTier.over(entitlements.tier, appScope)
+        codeUnlock = CodeUnlock(prefs).also { it.adopt(settings.takeOldLearnCode()) }
+        val tier = codeUnlock.over(debugTier.over(entitlements.tier, appScope), appScope)
         quota = ReviewQuota(prefs, tier, appScope)
         ads = AdsManager(this, tier, appScope)
         // Warm up off the main thread so the first move, first badge and first bot reply are instant:

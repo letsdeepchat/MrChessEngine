@@ -26,7 +26,7 @@ class PlayLayoutTest(private val qualifiers: String, private val font: Float) {
             vm.play.newGame(Side.WHITE, 800)
             app.settle()
             app.assertAboveBoard("Play Online")
-            app.assertAboveBoard(" from 6")
+            app.assertAboveBoard(" Move 6+")
             app.assertBelowBoard("New Game")
             app.shot("play-bot")
             val bot = app.board()

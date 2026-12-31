@@ -4,6 +4,7 @@ import com.mrchess.core.learn.Curriculum
 import com.mrchess.core.learn.LearnAccess
 import com.mrchess.core.learn.LearnProgress
 import com.mrchess.core.learn.LearnTrack
+import com.mrchess.core.premium.UnlockCode
 import com.mrchess.core.rules.Side
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,8 +14,8 @@ import org.junit.Test
 
 class LearnAccessTest {
     @Test fun codeIgnoresCaseAndOuterSpaces() {
-        for (ok in listOf("developer testing", "DEVELOPER TESTING", " Developer Testing\n")) assertTrue(ok, LearnAccess.codeMatches(ok))
-        for (bad in listOf("", " ", "developer", "developer  testing", "developertesting", "developer testing!")) assertFalse(bad, LearnAccess.codeMatches(bad))
+        for (ok in listOf("developer testing", "DEVELOPER TESTING", " Developer Testing\n")) assertTrue(ok, UnlockCode.matches(ok))
+        for (bad in listOf("", " ", "developer", "developer  testing", "developertesting", "developer testing!")) assertFalse(bad, UnlockCode.matches(bad))
     }
 
     @Test fun continueStaysInsideTheFreeSection() {

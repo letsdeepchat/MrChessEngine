@@ -77,7 +77,7 @@ enum class TourSpot { PLAY_MODES, SCORE, BEST_MOVE, MENU, NAV_LEARN, NAV_PUZZLES
  * about. Shown once after the welcome screen; More → Settings → App tour plays it again. Fully offline.
  */
 enum class TourStep(val title: String, val text: String, val icon: ImageVector, val screen: Screen, val spot: TourSpot?) {
-    WELCOME("Welcome to Mr. Chess Trainer", "A quick look around: what each part does and where to find it. It takes under a minute.", Icons.Filled.AutoAwesome, Screen.PLAY, null),
+    WELCOME("Welcome to Mr. Chess", "A quick look around: what each part does and where to find it. It takes under a minute.", Icons.Filled.AutoAwesome, Screen.PLAY, null),
     MODES("Three ways to play", "Play the bot at your level, share one phone with a friend, or find an opponent online.", Icons.Filled.SportsEsports, Screen.PLAY, TourSpot.PLAY_MODES),
     SCORE("Every move gets a verdict", "The engine marks each move with a badge, from Brilliant to Blunder, and keeps White's and Black's accuracy up to date here.", Icons.Filled.QueryStats, Screen.PLAY, TourSpot.SCORE),
     HINT("Stuck? Ask for the best move", "It shows the strongest move on the board and explains why it works.", Icons.Filled.Lightbulb, Screen.PLAY, TourSpot.BEST_MOVE),
@@ -115,7 +115,7 @@ fun AppTour(step: TourStep, onBack: () -> Unit, onNext: () -> Unit, onSkip: () -
                 fillType = PathFillType.EvenOdd
                 addRect(Rect(0f, 0f, size.width, size.height))
                 if (target != null) addRoundRect(RoundRect(hole, r))
-            }, MrTokens.BgCanvas.copy(alpha = 0.80f))
+            }, MrTokens.Dim.copy(alpha = if (MrTokens.isLight) 0.62f else 0.80f))
             if (target != null) drawRoundRect(AccentBrush, hole.topLeft, Size(hole.width, hole.height), r, style = Stroke(2.5.dp.toPx()))
         }
         val gap = 12.dp

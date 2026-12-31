@@ -1,13 +1,5 @@
 package com.mrchess.app.ui
 
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.filled.Lock
 import com.mrchess.app.ui.theme.GradientButton
 import com.mrchess.app.ui.theme.SecondaryButton
@@ -84,7 +76,7 @@ import com.mrchess.core.review.OpeningTracker
 import com.mrchess.core.rules.Position
 import com.mrchess.core.rules.Side
 
-private val Green = MrTokens.SemanticEmerald
+private val Green get() = MrTokens.SemanticEmerald
 private val Accent get() = MrTokens.AccentPrimary
 
 /** Category accent for card [i]: violet, coral, berry, emerald in turn. */
@@ -95,7 +87,7 @@ private fun accentFor(i: Int): Color = MrTokens.CategoryAccents[i.mod(MrTokens.C
  * draws the shared board screen for a practice lesson against the bot.
  */
 @Composable
-fun LearnScreen(st: LearnUiState, c: LearnController, menu: List<MenuGroup>, onPlans: () -> Unit = {}, practiceBoard: @Composable (notice: (@Composable () -> Unit)?) -> Unit) {
+fun LearnScreen(st: LearnUiState, c: LearnController, menu: List<MenuGroup>, practiceBoard: @Composable (notice: (@Composable () -> Unit)?) -> Unit) {
     // One scroll position per tab, kept while a lesson or drill is open.
     val lists = LearnTab.entries.associateWith { rememberLazyListState() }
     when {
@@ -104,39 +96,6 @@ fun LearnScreen(st: LearnUiState, c: LearnController, menu: List<MenuGroup>, onP
         st.drill != null -> DrillBoard(st, c)
         st.editor != null -> OpeningEditorScreen(st.editor, c)
         else -> LearnHome(st, c, menu, lists.getValue(st.tab))
-    }
-    st.unlock?.let { UnlockSheet(it, st.codeError, onPlans, c::submitCode, c::closeUnlock) }
-}
-
-/** What a locked section shows instead of opening: Premium, or a code. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun UnlockSheet(section: String, error: Boolean, onPlans: () -> Unit, onCode: (String) -> Unit, onDismiss: () -> Unit) {
-    var code by remember { mutableStateOf("") }
-    // The message belongs to what was submitted; typing on clears it.
-    var submitted by remember { mutableStateOf<String?>(null) }
-    val wrong = error && submitted == code
-    val submit = { submitted = code; onCode(code) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MrTokens.BgCanvas) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 18.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Lock, null, tint = MrTokens.AccentPrimaryLight)
-                Spacer(Modifier.width(10.dp))
-                Text("Unlock “$section”", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
-            Text(
-                "Section 1 of Fundamentals, Openings and Endgames is free. Every later section comes with any Premium plan. Your own openings are always free.",
-                style = MaterialTheme.typography.bodyMedium, color = MrTokens.TextSecondary,
-            )
-            GradientButton({ onDismiss(); onPlans() }, Modifier.fillMaxWidth()) { ButtonLabel("See Premium plans") }
-            HorizontalDivider(color = MrTokens.BorderSubtle)
-            OutlinedTextField(
-                code, { code = it.take(40) }, Modifier.fillMaxWidth(), label = { Text(tr("Unlock code")) }, singleLine = true, isError = wrong,
-                supportingText = if (wrong) ({ Text(tr("That code isn't valid. The section stays locked.")) }) else null,
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { submit() }),
-            )
-            SecondaryButton(submit, Modifier.fillMaxWidth(), enabled = code.isNotBlank()) { ButtonLabel("Unlock with code") }
-        }
     }
 }
 
@@ -163,7 +122,6 @@ private fun LearnHome(st: LearnUiState, c: LearnController, menu: List<MenuGroup
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Learn", menu = listOf(MenuGroup("Learn", buildList {
             add(MenuRow("Reset Learn progress", "Every lesson back to not started", Icons.Filled.Replay, destructive = true) { confirmReset = true })
-            if (st.byCode) add(MenuRow("Lock Learn again", "Undo the unlock code on this phone", Icons.Filled.Lock) { c.lockAgain() })
         })) + menu)
         if (confirmReset) AlertDialog(
             onDismissRequest = { confirmReset = false },

@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Muted = MrTokens.TextSecondary
+private val Muted get() = MrTokens.TextSecondary
 
 /**
  * First-launch screen (also opened later from ⋮ or the Review tab). Signing in only backs up the
@@ -91,7 +91,7 @@ fun WelcomeScreen(
             Spacer(Modifier.height(72.dp))
             MrLogo(112.dp)
             Spacer(Modifier.height(24.dp))
-            Text("MrChess", color = MrTokens.TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Text("Mr. Chess", color = MrTokens.TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text("Play. Analyze. Master Chess.", color = Muted, fontSize = 17.sp)
             Spacer(Modifier.height(20.dp))

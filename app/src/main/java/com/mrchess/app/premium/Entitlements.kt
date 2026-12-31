@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.mrchess.app.BuildConfig
 import com.mrchess.core.premium.DailyReviews
 import com.mrchess.core.premium.Tier
+import com.mrchess.core.premium.UnlockCode
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -51,6 +52,29 @@ class DebugTier(private val prefs: SharedPreferences) {
         if (!BuildConfig.DEBUG) real else combine(_value, real) { d, r -> d ?: r }.stateIn(scope, SharingStarted.Eagerly, _value.value ?: real.value)
 
     private companion object { const val KEY = "debug_tier" }
+}
+
+/**
+ * The test code ([UnlockCode]), kept on this phone. While it is in force the app behaves as with the
+ * Lifetime plan, everywhere and at once; nothing is bought and Google Play is not involved.
+ */
+class CodeUnlock(private val prefs: SharedPreferences) {
+    private val _on = MutableStateFlow(prefs.getBoolean(KEY, false))
+    val on: StateFlow<Boolean> = _on
+
+    /** False = not a valid code; nothing changes. */
+    fun submit(input: String): Boolean = UnlockCode.matches(input).also { if (it) set(true) }
+    fun relock() = set(false)
+
+    /** Before 1.21 the code opened Learn only: a phone that had it stays unlocked. */
+    fun adopt(old: Boolean) { if (old) set(true) }
+
+    private fun set(v: Boolean) { prefs.edit().putBoolean(KEY, v).commit(); _on.value = v }
+
+    fun over(real: StateFlow<Tier>, scope: CoroutineScope): StateFlow<Tier> =
+        combine(_on, real) { c, r -> if (c) Tier.LIFETIME else r }.stateIn(scope, SharingStarted.Eagerly, if (_on.value) Tier.LIFETIME else real.value)
+
+    private companion object { const val KEY = "unlocked_by_code" }
 }
 
 /** How many games may still be opened today. [left] null = unlimited. */

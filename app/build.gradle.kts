@@ -38,8 +38,8 @@ android {
         applicationId = "com.mrchess.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30
-        versionName = "1.20.0"
+        versionCode = 31
+        versionName = "1.21.0"
         buildConfigField("boolean", "CLOUD_SYNC", cloudSyncEnabled.toString())
         buildConfigField("String", "WEB_CLIENT_ID", "\"$webClientId\"")
         // Sent in the User-Agent of Chess.com and Lichess imports, so the sites can reach the maker of the app.
@@ -131,6 +131,8 @@ dependencies {
     implementation(libs.play.billing)
     implementation(libs.play.services.ads)
     implementation(libs.ump)
+    // bzip2, for the coach voices the player downloads (VoiceStore).
+    implementation(libs.commons.compress)
     // JVM tests of the real activity, board sessions and board gestures (Robolectric, test-only).
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

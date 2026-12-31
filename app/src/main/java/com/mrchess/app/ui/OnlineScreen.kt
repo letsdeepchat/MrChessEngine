@@ -295,7 +295,7 @@ private fun Clock(st: OnlineUiState, side: Side) {
     val low = ms < 20_000
     Surface(
         color = Color.Transparent,
-        contentColor = if (running && low) MrTokens.OnAccentDark else if (running) MrTokens.OnGradient else MaterialTheme.colorScheme.onSurfaceVariant,
+        contentColor = if (running && low) MrTokens.OnAccent else if (running) MrTokens.OnGradient else MaterialTheme.colorScheme.onSurfaceVariant,
         shape = RoundedCornerShape(6.dp),
     ) {
         Text(formatClock(ms), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.background(when { running && low -> SolidColor(MrTokens.SemanticCrimson); running -> AccentBrush; else -> SolidColor(MrTokens.BgElevated) }).widthIn(min = 76.dp).padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 1, softWrap = false)

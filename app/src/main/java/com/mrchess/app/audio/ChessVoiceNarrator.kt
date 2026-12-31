@@ -20,10 +20,10 @@ import java.util.Locale
 
 /**
  * On-demand voice readout of coach explanations: nothing is ever spoken automatically, only when the
- * user taps the speaker button. The voice is the app's own ([PiperVoice]); if it can't run on a phone or
- * fails, the phone's text-to-speech carries on from the same sentence without a word about it.
+ * user taps the speaker button. The voice is the one downloaded and chosen in the voice list ([VoiceStore],
+ * [PiperVoice]); without one, or if it fails, the phone's text-to-speech speaks, from the same sentence on.
  */
-class ChessVoiceNarrator(context: Context, private val voice: PiperVoice = PiperVoice(context)) {
+class ChessVoiceNarrator(context: Context, val voices: VoiceStore, private val voice: PiperVoice = PiperVoice(context, voices)) {
     private val _speaking = MutableStateFlow(false)
     val speaking: StateFlow<Boolean> = _speaking
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -119,9 +119,9 @@ private class PhoneVoice(context: Context, private val onEnd: () -> Unit) {
             if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(Locale("en", "IN"))
         }
         tts.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-        // Slightly slower and warmer than default for a conversational pace.
-        tts.setSpeechRate(0.95f)
-        tts.setPitch(1.02f)
+        // Slower than the default: a calm pace for listening while looking at the board.
+        tts.setSpeechRate(0.85f)
+        tts.setPitch(1f)
         waiting?.let(::speak)
         waiting = null
     }

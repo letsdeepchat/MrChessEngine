@@ -69,5 +69,5 @@ jobs:
             gh release upload "$TAG" MrChessTrainer.apk "MrChessTrainer-$TAG.apk" --clobber
             gh release edit "$TAG" --notes "$NOTES"
           else
-            gh release create "$TAG" MrChessTrainer.apk "MrChessTrainer-$TAG.apk" --target "$GITHUB_SHA" --title "MrChess Trainer $TAG" --notes "$NOTES" --latest
+            gh release create "$TAG" MrChessTrainer.apk "MrChessTrainer-$TAG.apk" --target "$GITHUB_SHA" --title "Mr. Chess $TAG" --notes "$NOTES" --latest
           fi

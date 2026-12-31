@@ -20,6 +20,7 @@ import com.mrchess.app.premium.QuotaStatus
 import com.mrchess.app.premium.ShopState
 import com.mrchess.core.importer.PublicGame
 import com.mrchess.core.premium.Tier
+import com.mrchess.core.rules.ClockPreset
 import com.mrchess.core.rules.GameTimeline
 import com.mrchess.core.rules.Pgn
 import com.mrchess.core.rules.Position
@@ -37,8 +38,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** PLAY, LEARN, PUZZLES, TV and MORE are the five tabs; IMPORT, REVIEW and SETTINGS open from More. */
-enum class Screen(val inMore: Boolean = false) { PLAY, LEARN, PUZZLES, TV, MORE(true), IMPORT(true), REVIEW(true), SETTINGS(true) }
+/** PLAY, LEARN, PUZZLES, TV and MORE are the five tabs; IMPORT, REVIEW, SETTINGS and HELP and LEADERBOARD open from More. */
+enum class Screen(val inMore: Boolean = false) { PLAY, LEARN, PUZZLES, TV, MORE(true), IMPORT(true), REVIEW(true), SETTINGS(true), HELP(true), LEADERBOARD(true) }
 
 /** The three tabs at the top of the Play hub. */
 enum class PlayMode(val label: String) { BOT("Play Bot"), TWO_PLAYER("Two Player"), ONLINE("Play Online") }
@@ -73,6 +74,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val cloudAvailable: Boolean get() = history.cloud.available
     val cloudAccount: StateFlow<String?> get() = history.cloud.account
     val cloudName: StateFlow<String?> get() = history.cloud.profileName
+    val moveStyle: StateFlow<MoveStyle> = mrApp.settings.moveStyle.stateIn(viewModelScope, SharingStarted.Eagerly, MoveStyle.DEFAULT)
+    private val _showMoveStyles = MutableStateFlow(false)
+    val showMoveStyles: StateFlow<Boolean> = _showMoveStyles
     private val _showThemeSheet = MutableStateFlow(false)
     val showThemeSheet: StateFlow<Boolean> = _showThemeSheet
     private val _playMode = MutableStateFlow(PlayMode.BOT)
@@ -104,12 +108,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _authBusy = MutableStateFlow(false)
     val authBusy: StateFlow<Boolean> = _authBusy
 
+    /** The code typed into any Premium lock; it opens everything on this phone. */
+    val codeUnlock get() = mrApp.codeUnlock
+    private val _locked = MutableStateFlow<LockedFeature?>(null)
+    /** A locked feature was tapped: the unlock sheet is open for it. */
+    val lockedFeature: StateFlow<LockedFeature?> = _locked
+    fun askToUnlock(f: LockedFeature) { _locked.value = f }
+    fun closeUnlock() { _locked.value = null }
+
+    /** Two Player "Move badges": on only with a paid plan (or the code) and the player's switch. */
+    val twoPlayerBadges: StateFlow<Boolean> by lazy {
+        combine(mrApp.settings.twoPlayerBadges, tier) { on, t -> on && t.paid }.stateIn(viewModelScope, SharingStarted.Eagerly, mrApp.settings.twoPlayerBadges.value && tier.value.paid)
+    }
+    fun setTwoPlayerBadges(on: Boolean) {
+        if (on && !tier.value.paid) askToUnlock(LockedFeature("Move badges in Two Player", "Brilliant, Best, Book, Mistake and the other move types appear on the board after every move of both players.") { setTwoPlayerBadges(true) })
+        else mrApp.settings.setTwoPlayerBadges(on)
+    }
+    val gameClock: StateFlow<ClockPreset?> get() = mrApp.settings.gameClock
+    fun setGameClock(p: ClockPreset?) = mrApp.settings.setGameClock(p)
+
+    fun askForInsights() = askToUnlock(LockedFeature("Live insights", "Today's free game reviews are used up. Accuracy, move badges, hints, Game Summary and Game Review open again at midnight, or now with Premium."))
+
     private fun controller(mode: SessionMode) =
         WorkspaceController(
             ctx, viewModelScope, mode, sounds, history,
             timerEnabled = mrApp.settings.moveTimer, timerPreset = mrApp.settings.timerPreset,
             coach = mrApp.settings.liveCoach, setCoach = mrApp.settings::setLiveCoach,
-            quota = mrApp.quota, insightsOn = mrApp.settings.showMoveAccuracy, onLocked = { openSheet(InfoSheet.PREMIUM) }, onGameEnded = mrApp.ads::gameFinished,
+            quota = mrApp.quota, onLocked = ::askForInsights,
+            insightsOn = if (mode != SessionMode.TWO_PLAYER) mrApp.settings.showMoveAccuracy
+                else combine(mrApp.settings.showMoveAccuracy, twoPlayerBadges) { a, b -> a || b }.stateIn(viewModelScope, SharingStarted.Eagerly, true),
+            gameClock = mrApp.settings.gameClock, onGameEnded = mrApp.ads::gameFinished,
         )
 
     // ------------------------------------------------------------------ plans, daily reviews, ads
@@ -225,6 +253,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             onGameFinished = { opp, room -> mrApp.ads.gameFinished(); profile.onGameFinished(opp, room) })
     }
 
+    val leaderboard: LeaderboardController by lazy { LeaderboardController(ctx, viewModelScope, online, mrApp.settings) }
+    /** Joining needs an account, so that a rating belongs to one player and survives a new phone. */
+    fun setOnLeaderboard(on: Boolean) {
+        if (!Connectivity.isOnline(ctx)) { _message.value = Connectivity.OFFLINE_MESSAGE; return }
+        mrApp.settings.setOnLeaderboard(on); pushProfileSoon()
+    }
+
     /** Puzzles, Learn and social state per account, synced to users/{uid}/data with an offline queue. */
     val progressSync = ProgressSync(ctx, viewModelScope, mrApp.settings.progress, online, history.cloud.account)
     val syncStatus: StateFlow<SyncStatus> get() = progressSync.status
@@ -277,9 +312,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         profileJob?.cancel()
         profileJob = viewModelScope.launch {
             kotlinx.coroutines.delay(1_500)
-            online.saveProfile(Profile.toCloud(username.value, mrApp.settings.puzzleHistory.value, mrApp.settings.onlineElo.value, mrApp.settings.onlineGames))
+            online.saveProfile(Profile.toCloud(username.value, mrApp.settings.puzzleHistory.value, mrApp.settings.onlineElo.value, mrApp.settings.onlineGames) + ("onLeaderboard" to mrApp.settings.onLeaderboard.value))
             // Public @username → uid entry, so friends can find and challenge this player.
-            kotlinx.coroutines.withTimeoutOrNull(15_000) { online.claimUsername(username.value, mrApp.settings.onlineElo.value) }
+            kotlinx.coroutines.withTimeoutOrNull(15_000) { online.claimUsername(username.value, mrApp.settings.onlineElo.value, mrApp.settings.onlineElo.value.takeIf { mrApp.settings.onLeaderboard.value && mrApp.settings.onlineGames > 0 }) }
+            leaderboard.changed(); if (_screen.value == Screen.LEADERBOARD) leaderboard.refresh()
         }
     }
 
@@ -289,6 +325,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val remote = online.loadProfile().getOrNull() ?: return
         val st = mrApp.settings
         (remote["username"] as? String)?.let { if (st.username.value == null) st.setUsername(it) }
+        (remote["onLeaderboard"] as? Boolean)?.let { if (!st.leaderboardAnswered) st.setOnLeaderboard(it) }
         // Puzzles, Learn and social state are merged by ProgressSync (users/{uid}/data).
         val games = (remote["onlineGames"] as? Number)?.toInt() ?: 0
         if (games > st.onlineGames) (remote["onlineElo"] as? Number)?.toInt()?.let { st.setOnlineElo(it, games) }
@@ -316,7 +353,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             initialTab = LearnTab.byId(mrApp.settings.learnTab),
             onTabChanged = { mrApp.settings.learnTab = it.id },
             onChanged = { activate() },
-            premium = tier.map { it.paid }, unlockedByCode = mrApp.settings.learnUnlockedByCode, setUnlockedByCode = mrApp.settings::setLearnUnlockedByCode,
+            premium = tier.map { it.paid }, onLocked = ::askToUnlock,
         )
     }
     private val _importWs = MutableStateFlow<WorkspaceController?>(null)
@@ -358,9 +395,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         mrApp.entitlements.refresh() // silent: restores the plan at every launch
     }
 
+    private var helpFrom = Screen.MORE
+
     fun go(s: Screen) {
         if (s == Screen.LEARN) learnStarted = true
         val was = _screen.value
+        if (s == Screen.HELP && was != Screen.HELP) helpFrom = if (was == Screen.SETTINGS) was else Screen.MORE
         _screen.value = s
         narrator.stop()
         activate()
@@ -401,12 +441,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val _voiceSheet = MutableStateFlow(false)
+    /** The coach's voices: listen, download, switch, delete. */
+    val showVoiceSheet: StateFlow<Boolean> = _voiceSheet
+    fun openVoiceSheet() { narrator.stop(); _voiceSheet.value = true }
+    fun closeVoiceSheet() { _voiceSheet.value = false }
+
     fun openSoundSheet() { _showSoundSheet.value = true }
     fun closeSoundSheet() { _showSoundSheet.value = false }
     fun setSoundPack(p: SoundPack) {
         sounds.preview(p)
         viewModelScope.launch { mrApp.settings.setSoundPack(p) }
     }
+
+    fun openMoveStyles() { _showMoveStyles.value = true }
+    fun closeMoveStyles() { _showMoveStyles.value = false }
+    fun setMoveStyle(s: MoveStyle) { viewModelScope.launch { mrApp.settings.setMoveStyle(s) } }
 
     fun openThemeSheet() { _showThemeSheet.value = true }
     fun closeThemeSheet() { _showThemeSheet.value = false }
@@ -617,7 +667,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun openReview(t: GameTimeline, title: String, recordId: String? = null, origin: ReviewOrigin? = currentOrigin()) {
         // The daily limit is checked here once for every way into Review.
-        if (!mrApp.quota.allows(t.tags[WorkspaceController.GAME_ID] ?: WorkspaceController.gameIdOf(t))) { openSheet(InfoSheet.PREMIUM); return }
+        if (!mrApp.quota.allows(t.tags[WorkspaceController.GAME_ID] ?: WorkspaceController.gameIdOf(t))) { askForInsights(); return }
         reviewOrigin = origin
         _reviewWs.value?.setActive(false)
         val c = controller(SessionMode.POST_GAME_REVIEW)
@@ -657,6 +707,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * came from; from any other tab back to Play. Returns false only on the Play root.
      */
     fun onBack(): Boolean {
+        if (_showMoveStyles.value) { closeMoveStyles(); return true }
         if (_showThemeSheet.value) { closeThemeSheet(); return true }
         if (_showSoundSheet.value) { closeSoundSheet(); return true }
         activeWorkspace()?.let { ws ->
@@ -674,6 +725,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             Screen.TV -> if (!tv.state.value.featured) tv.watchFeatured() else go(Screen.PLAY)
             Screen.SETTINGS -> go(Screen.MORE)
+            Screen.HELP -> go(helpFrom)
+            Screen.LEADERBOARD -> go(Screen.MORE)
             Screen.PUZZLES, Screen.MORE -> go(Screen.PLAY)
         }
         return true

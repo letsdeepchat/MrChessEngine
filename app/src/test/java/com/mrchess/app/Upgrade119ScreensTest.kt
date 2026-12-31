@@ -53,8 +53,8 @@ class Upgrade119ScreensTest(private val qualifiers: String, private val font: Fl
 
         // Leaving the app asks first.
         rule.runOnUiThread { app.back() }; app.settle()
-        assertTrue(app.has("Exit Mr. Chess Trainer?")); app.shotDialog("exit")
-        app.click("Stay"); assertFalse(app.has("Exit Mr. Chess Trainer?"))
+        assertTrue(app.has("Exit Mr. Chess?")); app.shotDialog("exit")
+        app.click("Stay"); assertFalse(app.has("Exit Mr. Chess?"))
     }
 
     @Test fun laterLearnSectionsNeedPremiumOrTheCode() = app(Tier.FREE) { app ->
@@ -66,27 +66,32 @@ class Upgrade119ScreensTest(private val qualifiers: String, private val font: Fl
         for (track in LearnTrack.entries) Curriculum.chapters(track).forEachIndexed { i, c ->
             learn.openLesson(c, c.lessons.first())
             assertEquals("${c.title}: only section 1 is free", i == 0, st().boardOpen)
-            assertEquals(if (i == 0) null else c.title, st().unlock)
-            learn.back(); learn.closeUnlock()
+            assertEquals(if (i == 0) null else c.title, app.vm.lockedFeature.value?.title)
+            learn.back(); app.vm.closeUnlock()
         }
         for (side in Side.entries) OpeningCatalog.families(side).forEachIndexed { i, (family, lines) ->
             learn.startDrill(lines.last(), side)
             assertEquals("$side $family", i == 0, st().boardOpen)
-            learn.back(); learn.closeUnlock()
+            learn.back(); app.vm.closeUnlock()
         }
         learn.setTab(LearnTab.FUNDAMENTALS)
         val second = Curriculum.chapters(LearnTrack.FUNDAMENTALS)[1]
         learn.openLesson(second, second.lessons.first()); app.settle()
         assertTrue(app.has("Unlock “${second.title}”")); app.shotDialog("unlock")
-        for (bad in listOf("", "developer", "developertesting", "test")) { learn.submitCode(bad); assertFalse(st().unlocked); assertTrue(st().codeError) }
-        assertNotNull("the sheet stays open", st().unlock)
-        learn.submitCode("  Developer TESTING ")
-        app.settle()
-        assertTrue(st().unlocked); assertNull(st().unlock)
-        assertTrue("kept on the phone", com.mrchess.app.data.SettingsRepository(app.vm.getApplication()).learnUnlockedByCode.value)
-        learn.openLesson(second, second.lessons.first()); assertTrue(st().boardOpen); learn.back()
+        // The one unlock entry: a wrong code says so under the field, the right one opens everything at once.
+        app.type("Unlock code", "developertesting"); app.click("Unlock with code")
+        assertTrue(app.has("That code isn't valid. Nothing was unlocked.")); assertFalse(st().unlocked); assertNotNull("the sheet stays open", app.vm.lockedFeature.value)
+        app.shotDialog("unlock-wrong")
+        app.type("Unlock code", "  Developer TESTING "); app.click("Unlock with code")
+        BoardRig.waitUntil { app.settle(50); st().boardOpen }
+        assertNull(app.vm.lockedFeature.value); assertTrue(st().unlocked); assertEquals("the tapped lesson opens by itself", second.lessons.first(), st().lesson?.lesson ?: st().practiceLesson?.second)
+        assertEquals("all of Premium, not only Learn", Tier.LIFETIME, app.vm.tier.value); assertTrue(app.vm.twoPlayerBadges.value)
+        assertTrue("kept on the phone", com.mrchess.app.premium.CodeUnlock(app.vm.getApplication<MrChessApp>().getSharedPreferences("mrchess_premium", 0)).on.value)
+        learn.back()
         learn.startDrill(OpeningCatalog.families(Side.BLACK).last().second.first(), Side.BLACK); assertTrue(st().boardOpen); learn.back()
-        learn.lockAgain(); app.settle(); assertFalse(st().unlocked)
+        app.vm.openSheet(com.mrchess.app.ui.InfoSheet.PREMIUM); app.settle(); app.shotDialog("premium-unlocked"); app.click("Relock Premium (QA)")
+        BoardRig.waitUntil { app.settle(50); !st().unlocked }
+        assertEquals(Tier.FREE, app.vm.tier.value); assertFalse(app.vm.twoPlayerBadges.value); app.vm.closeSheet()
     }
 
     @Test fun aShownSolutionDoesNotCompleteALesson() = app(Tier.FREE) { app ->
@@ -112,7 +117,7 @@ class Upgrade119ScreensTest(private val qualifiers: String, private val font: Fl
         vm.setPlayMode(PlayMode.BOT); app.settle(); app.shot("score-bot")
         val row = com.mrchess.app.ui.TourBounds[com.mrchess.app.ui.TourSpot.SCORE]!!
         val oval = bounds("navOval").single()
-        assertEquals("the oval is around the icon only", 30 * app.density, oval.height, 2f)
+        assertEquals("the oval is around the icon only", 28 * app.density, oval.height, 2f)
         assertTrue("its caption is below it", rule.onAllNodes(androidx.compose.ui.test.hasText("Play"), useUnmergedTree = true).fetchSemanticsNodes().any { it.boundsInRoot.top >= oval.bottom - 1 })
         assertTrue(row.width > 300 * app.density)
     }

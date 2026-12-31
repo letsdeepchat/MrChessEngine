@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the coach's voice for arm64 Android and puts its two parts into the app:
 #   app/src/main/jniLibs/arm64-v8a/libcoachvoice.so   the speech program (run as a process, like Stockfish)
-#   app/src/main/assets/voice/                        one Piper voice, "Kristin" (US English)
+#   app/src/main/assets/voice/                        English pronunciation data, the same for every voice (1 MB)
+# The voices themselves are not in the app: players download the one they like (VoiceCatalog.kt).
 #
 # Requirements: Android NDK r26+ (ANDROID_NDK_HOME or ANDROID_HOME/ndk/<ver>), cmake, make, curl, unzip.
 # HOST=1 builds the program for this computer instead, into build/coachvoice/host/coachvoice (for the tests).
@@ -23,12 +24,11 @@ fetch() { # url file sha256
   echo "$3  $2" | sha256sum -c --quiet
 }
 
-# ---- the voice: Piper "Kristin", medium, 8-bit. Public-domain recordings, trained from scratch.
+# ---- pronunciation data, from the archive of the Piper voice "Kristin". The model goes to build/ for the tests only.
 fetch "$GH/k2-fsa/sherpa-onnx/releases/download/tts-models/$VOICE.tar.bz2" voice.tar.bz2 "$VOICE_SHA"
 rm -rf voice "$ASSETS"; mkdir -p voice "$ASSETS/espeak-ng-data/lang/gmw"
 tar xjf voice.tar.bz2 -C voice --strip-components=1
-cp voice/*.onnx "$ASSETS/voice.onnx"
-cp voice/tokens.txt voice/MODEL_CARD "$ASSETS/"
+cp voice/tokens.txt "$ASSETS/"
 # Only what English needs: the other languages' dictionaries are 18 MB.
 D=voice/espeak-ng-data
 cp $D/{phontab,phonindex,phondata,intonations,en_dict} "$ASSETS/espeak-ng-data/"
@@ -72,4 +72,4 @@ mkdir -p "$(dirname "$OUT")"
 "${CC[@]}" -Os -fPIE -pie -Isrc -x c++ "$ROOT/native/coachvoice/main.c" -x none -Wl,--gc-sections \
   -Wl,--start-group "${LIBS[@]}" -Wl,--end-group "${LINK[@]}" -o "$OUT"
 "$STRIP" "$OUT"
-echo "Installed $(du -h "$OUT" | cut -f1) voice program at $OUT, $(du -sh "$ASSETS" | cut -f1) voice at $ASSETS"
+echo "Installed $(du -h "$OUT" | cut -f1) voice program at $OUT, $(du -sh "$ASSETS" | cut -f1) pronunciation data at $ASSETS"

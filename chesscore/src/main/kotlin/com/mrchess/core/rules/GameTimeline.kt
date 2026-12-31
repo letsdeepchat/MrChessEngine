@@ -5,6 +5,7 @@ import com.mrchess.core.review.GameSummary
 import com.mrchess.core.review.MoveAnnotation
 import com.mrchess.core.review.MovePoints
 import com.mrchess.core.review.MoveQuality
+import com.mrchess.core.review.OpeningBook
 
 /** One played move in the timeline, plus whatever the engine has found out about it. */
 data class MoveNode(
@@ -17,12 +18,14 @@ data class MoveNode(
     val annotation: MoveAnnotation? = null,
     /** The quality the player declared before making this move (pre-move prediction), if any. */
     val prediction: MoveQuality? = null,
+    /** A verdict that needs no engine (book or forced), shown until [annotation] arrives. Never counts towards accuracy. */
+    val quick: MoveQuality? = null,
 ) {
     val move: Move get() = Move.fromUci(uci)
     val evalScore: Score? get() = annotation?.evalAfterWhite
     val bestMoveSan: String? get() = annotation?.bestMoveSan
     val rationaleText: String? get() = annotation?.rationale
-    val moveQualityBadge: MoveQuality? get() = annotation?.quality
+    val moveQualityBadge: MoveQuality? get() = annotation?.quality ?: quick
 }
 
 /**
@@ -89,6 +92,18 @@ data class GameTimeline(
 
     fun annotate(index: Int, a: MoveAnnotation?): GameTimeline =
         if (index !in nodes.indices) this else copy(nodes = nodes.toMutableList().also { it[index] = it[index].copy(annotation = a) })
+
+    /** Move [index] with its instant verdict ([MoveNode.quick]), if it has one and isn't classified yet. */
+    fun quickBadge(index: Int): MoveQuality? {
+        val n = nodes.getOrNull(index)?.takeIf { it.annotation == null } ?: return null
+        return when {
+            positionAt(index).legalMoves().size == 1 -> MoveQuality.FORCED
+            OpeningBook.inBook(positionAt(index)) && OpeningBook.lookup(PositionCache.get(n.fenAfterMove)) != null -> MoveQuality.BOOK
+            else -> null
+        }
+    }
+    fun withQuickBadge(index: Int, q: MoveQuality): GameTimeline =
+        if (index !in nodes.indices) this else copy(nodes = nodes.toMutableList().also { it[index] = it[index].copy(quick = q) })
 
     fun withTag(k: String, v: String) = copy(tags = tags + (k to v))
 

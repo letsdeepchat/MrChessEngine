@@ -244,7 +244,7 @@ class OnlineController(
                 "White" to if (mySide == Side.WHITE) "You" else "@${g.whiteName}",
                 "Black" to if (mySide == Side.BLACK) "You" else "@${g.blackName}",
                 "WhiteElo" to g.whiteRating.toString(), "BlackElo" to g.blackRating.toString(),
-                "Site" to "MrChess online", WorkspaceController.GAME_ID to g.id, "Opponent" to g.nameOf(opp),
+                "Site" to "Mr. Chess online", WorkspaceController.GAME_ID to g.id, "Opponent" to g.nameOf(opp),
             ),
         )
         for (uci in g.moves) t = runCatching { t.play(Move.fromUci(uci)) }.getOrElse { return t }

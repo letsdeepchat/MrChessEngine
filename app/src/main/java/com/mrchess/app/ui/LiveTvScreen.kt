@@ -1,8 +1,19 @@
 package com.mrchess.app.ui
 
+import com.mrchess.core.engine.Score
+import com.mrchess.app.ui.theme.tabular
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import com.mrchess.app.ui.theme.SecondaryButton
-import com.mrchess.app.ui.theme.GradientButton
-import com.mrchess.app.ui.theme.ButtonIconGap
 import com.mrchess.app.ui.theme.TightButtonPadding
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,7 +37,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,7 +75,6 @@ fun LiveTvScreen(st: TvUiState, c: LiveTvController, menu: List<MenuGroup>, bann
         c.start()
         onStopOrDispose { c.stop() }
     }
-    val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val panel = remember { PanelState() }
     val frame = st.frame
@@ -74,7 +82,7 @@ fun LiveTvScreen(st: TvUiState, c: LiveTvController, menu: List<MenuGroup>, bann
     BoardScaffold(
         header = {
             ScreenHeader("Live", menu = menu) {
-                Surface(color = MrTokens.SemanticCrimson, contentColor = MrTokens.OnAccentDark, shape = RoundedCornerShape(50)) {
+                Surface(color = MrTokens.SemanticCrimson, contentColor = MrTokens.OnAccent, shape = RoundedCornerShape(50)) {
                     Text("LIVE", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                 }
                 IconButton(onClick = c::flip) { Icon(Icons.Filled.SwapVert, "Flip board") }
@@ -88,7 +96,7 @@ fun LiveTvScreen(st: TvUiState, c: LiveTvController, menu: List<MenuGroup>, bann
                     when {
                         st.error != null -> st.error
                         st.ended != null -> st.ended
-                        st.connecting || frame == null -> "Connecting to Lichess…"
+                        st.connecting || frame == null -> "Connecting…"
                         st.featured -> "Featured ${st.channel.label.lowercase()} game · the next one follows by itself"
                         else -> "Watching a game you picked"
                     },
@@ -98,15 +106,14 @@ fun LiveTvScreen(st: TvUiState, c: LiveTvController, menu: List<MenuGroup>, bann
             Spacer(Modifier.weight(1f))
             TvPlayerBar(if (top == Side.WHITE) st.white else st.black, top, frame)
         },
-        below = { TvPlayerBar(if (st.bottom == Side.WHITE) st.white else st.black, st.bottom, frame) },
+        meter = { LiveEvalBar(st.eval.takeIf { frame != null }, st.bottom == Side.BLACK) },
+        below = {
+            TvPlayerBar(if (st.bottom == Side.WHITE) st.white else st.black, st.bottom, frame)
+            LiveMoves(st.moves)
+        },
         panelState = panel,
         panel = {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!st.featured) SecondaryButton(c::watchFeatured, Modifier.weight(1f), contentPadding = TightButtonPadding) { ButtonLabel("Back to featured game") }
-                GradientButton(
-                    { st.gameId?.let { id -> runCatching { uri.openUri(LichessTv.watchUrl(id)) } } }, Modifier.weight(1f), enabled = st.gameId != null, contentPadding = TightButtonPadding,
-                ) { Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(ButtonIconGap)); ButtonLabel("Open on Lichess") }
-            }
+            if (!st.featured) SecondaryButton(c::watchFeatured, Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentPadding = TightButtonPadding) { ButtonLabel("Back to featured game") }
             // ---- best ongoing games of the channel: last in the scrolling region
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Top ${st.channel.label} Games", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -130,15 +137,44 @@ fun LiveTvScreen(st: TvUiState, c: LiveTvController, menu: List<MenuGroup>, bann
             }
             // Only while the list is pulled up over the board, never beside a visible one.
             if (panel.open) banner()
-            Text(
-                "Live games from lichess.org via its public API. Tap a game to watch it move by move.",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            )
         },
     ) {
         if (frame != null) ChessBoard(position = frame.position, modifier = Modifier.fillMaxSize(), flipped = st.bottom == Side.BLACK, lastMove = frame.lastMove, onTap = null)
         else Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxSize().testTag("chessboard")) {}
+    }
+}
+
+/** Who stands better, right above the board: White's share fills from White's side, with the score on the leader's part. */
+@Composable
+private fun LiveEvalBar(score: Score?, flipped: Boolean) {
+    val shown by animateFloatAsState((score?.winningChances ?: 0.0).toFloat(), tween(350), label = "liveEval")
+    val text = score?.let { s -> s.mate?.let { m -> if (m > 0) "M$m" else "-M${-m}" } ?: "%+.1f".format(java.util.Locale.US, (s.cp ?: 0) / 100.0) } ?: ""
+    val whiteAhead = (score?.comparable ?: 0) >= 0
+    Box(Modifier.fillMaxSize().testTag("liveEval").semantics(mergeDescendants = true) { contentDescription = if (score == null) "Evaluation" else "Evaluation $text" }) {
+        EvalBar(shown.toDouble(), flipped, Modifier.fillMaxSize())
+        // Sized by the bar, not by the phone's font size.
+        val size = with(LocalDensity.current) { 10.dp.toSp() }
+        Text(
+            text, Modifier.align(if (whiteAhead != flipped) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 6.dp).clearAndSetSemantics {},
+            color = if (whiteAhead) MrTokens.BoardInk else MrTokens.EvalWhite, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+        )
+    }
+}
+
+/** The game so far on one line, "1. e4 e5  2. Nf3 Nc6 …", always scrolled to the newest move. */
+@Composable
+private fun LiveMoves(moves: List<String>) {
+    val list = rememberLazyListState()
+    LaunchedEffect(moves) { if (moves.isNotEmpty()) list.animateScrollToItem(moves.lastIndex) }
+    LazyRow(
+        Modifier.fillMaxWidth().height(StripH).testTag("liveMoves"), list, contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (moves.isEmpty()) item { Text("No moves yet", style = MaterialTheme.typography.labelMedium, color = MrTokens.TextMuted) }
+        itemsIndexed(moves) { i, m ->
+            val newest = i == moves.lastIndex
+            Text(m, style = MaterialTheme.typography.labelLarge.tabular(), fontWeight = if (newest) FontWeight.Bold else FontWeight.Normal, color = if (newest) MrTokens.AccentPrimary else MrTokens.TextPrimary, maxLines = 1, softWrap = false)
+        }
     }
 }
 

@@ -7,7 +7,6 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.util.Log
-import com.mrchess.app.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,12 +41,13 @@ interface AudioSink {
 class VoiceFailure(val spoken: Int, cause: Throwable) : IOException(cause.message, cause)
 
 /**
- * The coach's own voice: one Piper voice that comes inside the app, so it needs neither a download nor
- * the internet. It runs as a program of its own (native/coachvoice), like Stockfish, and is asked for one
- * sentence at a time while the one before is playing. Unused, it ends after [IDLE_MS] and frees its memory.
+ * A downloaded coach voice ([VoiceStore]) speaking without the internet. It runs as a program of its own
+ * (native/coachvoice), like Stockfish, and is asked for one sentence at a time while the one before is
+ * playing. Unused, it ends after [IDLE_MS] and frees its memory.
  */
 class PiperVoice(
     private val context: Context,
+    private val store: VoiceStore,
     private val command: File = File(context.applicationInfo.nativeLibraryDir, "libcoachvoice.so"),
     private val newSink: (rate: Int) -> AudioSink = { SpeakerSink(context, it) },
 ) {
@@ -58,10 +58,12 @@ class PiperVoice(
     private var idle: Job? = null
     private var failures = 0
 
-    /** False without the program (other processors) or after repeated failures: use the phone's voice. */
-    val usable: Boolean get() = failures < MAX_FAILURES && command.exists()
+    private var failedVoice: String? = null
 
-    private class Running(val process: Process, val rate: Int, val from: DataInputStream) {
+    /** False while no voice is chosen, without the program (other processors) or after repeated failures of this voice: use the phone's. */
+    val usable: Boolean get() = command.exists() && store.current?.let { failures < MAX_FAILURES || failedVoice != it.voice.id } == true
+
+    private class Running(val voice: InstalledVoice, val process: Process, val rate: Int, val from: DataInputStream) {
         fun int(): Int = Integer.reverseBytes(from.readInt())
     }
 
@@ -85,7 +87,7 @@ class PiperVoice(
                             idle?.cancel()
                             val r = start()
                             sink = newSink(r.rate)
-                            for (s in sentences) { ensureActive(); sentence(r, s) { audio.trySend(it) }; audio.trySend(END) }
+                            for (s in sentences) { ensureActive(); sentence(r, s) { audio.trySend(it) }; audio.trySend(ShortArray((r.rate * PAUSE_S).toInt())); audio.trySend(END) }
                             endWhenIdle()
                         }
                         audio.close()
@@ -132,15 +134,17 @@ class PiperVoice(
     }
 
     private suspend fun start(): Running {
-        running?.takeIf { it.process.isAlive }?.let { return it }
+        val v = store.current ?: throw IOException("No voice is installed")
+        running?.let { if (it.process.isAlive && it.voice == v) return it }
+        end()
         val t0 = System.nanoTime()
-        val p = ProcessBuilder(command.path, voiceFiles().path).redirectError(File("/dev/null")).start()
+        val p = ProcessBuilder(command.path, v.model.path, store.sharedData().path, v.voice.speed.toString()).redirectError(File("/dev/null")).start()
         return withContext(NonCancellable) {
             watched(p, START_MS) {
                 val from = DataInputStream(p.inputStream.buffered(1 shl 15))
                 val magic = ByteArray(4).also(from::readFully)
                 if (!magic.contentEquals("MRV1".toByteArray())) throw IOException("Not the voice program")
-                Running(p, Integer.reverseBytes(from.readInt()), from)
+                Running(v, p, Integer.reverseBytes(from.readInt()), from)
             }
         }.also { running = it; Log.i(TAG, "voice ready in ${(System.nanoTime() - t0) / 1_000_000} ms") }
     }
@@ -153,6 +157,7 @@ class PiperVoice(
 
     private fun failed(e: Throwable) {
         if (e is CancellationException) return
+        store.current?.voice?.id.let { if (it != failedVoice) { failedVoice = it; failures = 0 } }
         failures++
         Log.w(TAG, "voice failed ($failures): ${e::class.simpleName}: ${e.message}", e)
         end()
@@ -165,29 +170,14 @@ class PiperVoice(
         idle = scope.launch { delay(IDLE_MS); lock.withLock { end() } }
     }
 
-    /** The voice's files, copied out of the app once per version: another program can't read inside the APK. */
-    private fun voiceFiles(): File {
-        val dir = File(context.noBackupFilesDir, "voice-${BuildConfig.VERSION_CODE}")
-        if (dir.exists()) return dir
-        context.noBackupFilesDir.listFiles { f -> f.name.startsWith("voice-") }?.forEach { it.deleteRecursively() }
-        val part = File(context.noBackupFilesDir, "voice-part")
-        copyAsset("voice", part)
-        if (!part.renameTo(dir)) throw IOException("The voice could not be unpacked")
-        return dir
-    }
-
-    private fun copyAsset(path: String, to: File) {
-        val children = context.assets.list(path).orEmpty()
-        if (children.isEmpty()) { to.parentFile?.mkdirs(); context.assets.open(path).use { i -> to.outputStream().use(i::copyTo) } }
-        else { children.forEach { copyAsset("$path/$it", File(to, it)) } }
-    }
-
     companion object {
         private const val TAG = "MrChessVoice"
         private const val MAX_FAILURES = 2
         private const val MAX_CHUNK = 1 shl 20
         private const val START_MS = 30_000L
         private const val SENTENCE_MS = 30_000L
+        /** A breath between two sentences. */
+        private const val PAUSE_S = 0.28f
         private const val IDLE_MS = 180_000L
         private val END = ShortArray(0)
 

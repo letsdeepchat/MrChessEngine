@@ -4,10 +4,12 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.ListenerRegistration
@@ -366,14 +368,16 @@ class FirebaseOnlinePlay(@Suppress("UNUSED_PARAMETER") context: Context) : Onlin
         userData(name).get().await().data
     }
 
-    override suspend fun claimUsername(username: String, rating: Int): Result<Unit> = runCatching {
+    override suspend fun claimUsername(username: String, rating: Int, boardRating: Int?): Result<Unit> = runCatching {
         val uid = me()
         val ref = db.collection("usernames").document(username.lowercase())
         db.runTransaction { t ->
             val cur = t.get(ref)
             val owner = cur.getString("uid")
             if (owner != null && owner != uid) throw IllegalStateException("@$username is already taken.")
-            t.set(ref, mapOf("uid" to uid, "username" to username, "rating" to rating, "updatedAt" to FieldValue.serverTimestamp()))
+            t.set(ref, mapOf("uid" to uid, "username" to username, "rating" to rating, "updatedAt" to FieldValue.serverTimestamp()) +
+                // Only players who joined the leaderboard have this field, so the query finds nobody else.
+                (boardRating?.let { mapOf(BOARD to it) } ?: emptyMap()))
             Unit
         }.await()
         // Release names this player held before (best effort), so they become free for others.
@@ -383,6 +387,17 @@ class FirebaseOnlinePlay(@Suppress("UNUSED_PARAMETER") context: Context) : Onlin
                 .forEach { it.reference.delete().await() }
         }
         Unit
+    }
+
+    override suspend fun leaderboard(limit: Int): Result<List<PublicProfile>> = runCatching {
+        // From the server only: the phone's cache could hold a few names from a search and look like a full list.
+        db.collection("usernames").orderBy(BOARD, Query.Direction.DESCENDING).limit(limit.toLong()).get(Source.SERVER).await().documents.mapNotNull { d ->
+            PublicProfile(d.getString("uid") ?: return@mapNotNull null, (d.getString("username") ?: d.id).take(20), d.getLong(BOARD)?.toInt() ?: return@mapNotNull null)
+        }
+    }
+
+    override suspend fun playersAbove(rating: Int): Result<Int> = runCatching {
+        db.collection("usernames").whereGreaterThan(BOARD, rating).count().get(AggregateSource.SERVER).await().count.toInt()
     }
 
     override suspend fun usernameAvailable(username: String): Result<Boolean> = runCatching {
@@ -496,6 +511,7 @@ class FirebaseOnlinePlay(@Suppress("UNUSED_PARAMETER") context: Context) : Onlin
     }
 
     private companion object {
+        const val BOARD = "boardRating"
         const val TAG = "MrChessOnline"
         const val NET_TIMEOUT_MS = 15_000L
         const val NO_ANSWER = "The game server didn't answer. Check your internet connection and try again."

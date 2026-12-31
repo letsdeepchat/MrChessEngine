@@ -154,7 +154,7 @@ fun ProfileScreen(
             ) {
                 item {
                     HeroHeader(
-                        social, username, displayName, email, photoUrl, photo,
+                        social, username, displayName, email, photoUrl, photo, stats.onlineRating,
                         onEdit = c::openEditor, onShare = { actions.share(c.invite("share")) },
                     )
                 }
@@ -227,7 +227,7 @@ private fun SectionCard(title: String?, modifier: Modifier = Modifier, content: 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroHeader(
-    social: SocialState, username: String, accountName: String?, email: String?, googlePhoto: String?, photo: AvatarPhoto,
+    social: SocialState, username: String, accountName: String?, email: String?, googlePhoto: String?, photo: AvatarPhoto, rating: Int,
     onEdit: () -> Unit, onShare: () -> Unit,
 ) {
     val d = social.details
@@ -245,7 +245,12 @@ private fun HeroHeader(
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("@$username", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The handle and the rating share one baseline; a long handle is cut, never the rating. Without a display name the handle is the title.
+                if (name == "@$username") Text("Elo $rating", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MrTokens.AccentPrimary)
+                else Row(Modifier.fillMaxWidth()) {
+                    Text("@$username", Modifier.weight(1f).alignByBaseline(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Elo $rating", Modifier.padding(start = 8.dp).alignByBaseline(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MrTokens.AccentPrimary, maxLines = 1)
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
                     if (email != null) TonalPill("Google Account", MrTokens.SemanticEmerald) else TonalPill("Guest", MrTokens.AccentCoral)
                     Countries.label(d.country).takeIf { it.isNotBlank() }?.let { MiniBadge(it) }
@@ -260,7 +265,7 @@ private fun HeroHeader(
                 Icon(Icons.Filled.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Edit Profile", maxLines = 1)
             }
             SecondaryButton(onClick = onShare, contentPadding = com.mrchess.app.ui.theme.TightButtonPadding, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Icon(Icons.Filled.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Share / Invite", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Filled.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Invite", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -339,9 +344,9 @@ private fun WldBar(r: ProfileReport, modifier: Modifier = Modifier) {
     }
 }
 
-private val WinColor = MrTokens.SemanticEmerald
-private val LossColor = MrTokens.SemanticCrimson
-private val DrawColor = MrTokens.TextSecondary
+private val WinColor get() = MrTokens.SemanticEmerald
+private val LossColor get() = MrTokens.SemanticCrimson
+private val DrawColor get() = MrTokens.TextSecondary
 
 @Composable
 private fun AccountCard(cloud: CloudUi, email: String?, sync: SyncStatus) {
@@ -641,7 +646,7 @@ private fun GameRow(g: GameStat, q: MoveQuality?, onClick: () -> Unit) {
                         fontWeight = if (g.userSide == Side.WHITE) FontWeight.Bold else FontWeight.Normal, color = MrTokens.WhiteSideAccent)
                     Text("B " + (g.blackAccuracy?.let { "%.1f%%".format(it) } ?: "–"), style = MaterialTheme.typography.labelMedium.tabular(),
                         fontWeight = if (g.userSide == Side.BLACK) FontWeight.Bold else FontWeight.Normal, color = MrTokens.BlackSideAccent)
-                    if (q != null) Text("${q.symbol} jump", style = MaterialTheme.typography.labelSmall, color = Color(q.color), fontWeight = FontWeight.Bold)
+                    if (q != null) Text("${q.symbol} jump", style = MaterialTheme.typography.labelSmall, color = MrTokens.readable(Color(q.color)), fontWeight = FontWeight.Bold)
                 }
             }
         }

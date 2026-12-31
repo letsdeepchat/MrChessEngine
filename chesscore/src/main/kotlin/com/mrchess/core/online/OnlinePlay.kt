@@ -278,10 +278,17 @@ interface OnlinePlay {
     suspend fun saveUserData(name: String, fields: Map<String, Any?>): Result<Unit> = Result.failure(UnsupportedOperationException())
     suspend fun loadUserData(name: String): Result<Map<String, Any?>?> = Result.failure(UnsupportedOperationException())
 
-    /** Reserves usernames/{lower} for this account so friends can find it; fails if someone else has it. */
-    suspend fun claimUsername(username: String, rating: Int): Result<Unit> = Result.failure(UnsupportedOperationException())
+    /**
+     * Reserves usernames/{lower} for this account so friends can find it; fails if someone else has it.
+     * [boardRating] is the rating the leaderboard shows; null keeps the player off it.
+     */
+    suspend fun claimUsername(username: String, rating: Int, boardRating: Int? = null): Result<Unit> = Result.failure(UnsupportedOperationException())
     /** Public profiles whose @username starts with [prefix] (lower case), at most 10. */
     suspend fun searchUsers(prefix: String): Result<List<PublicProfile>> = Result.failure(UnsupportedOperationException())
+    /** The highest rated players who joined the leaderboard, best first. */
+    suspend fun leaderboard(limit: Int = Leaderboard.SIZE): Result<List<PublicProfile>> = Result.failure(UnsupportedOperationException())
+    /** How many players on the leaderboard are rated above [rating]. */
+    suspend fun playersAbove(rating: Int): Result<Int> = Result.failure(UnsupportedOperationException())
     /** True when nobody else holds @[username] (the caller's own claim counts as available). */
     suspend fun usernameAvailable(username: String): Result<Boolean> = Result.failure(UnsupportedOperationException())
     /** Sends a challenge to a registered player; returns its id. */

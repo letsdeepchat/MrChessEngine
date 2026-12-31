@@ -64,6 +64,8 @@ import com.mrchess.app.ui.ProfileActions
 import com.mrchess.app.ui.ProfileScreen
 import com.mrchess.app.ui.ShareIntent
 import com.mrchess.app.ui.LocalBoardTheme
+import com.mrchess.app.ui.LocalMoveStyle
+import com.mrchess.app.ui.MoveStyleSheet
 import com.mrchess.app.ui.ImportScreen
 import com.mrchess.app.ui.InfoSheets
 import androidx.compose.runtime.LaunchedEffect
@@ -82,11 +84,17 @@ import com.mrchess.app.ui.MainViewModel
 import com.mrchess.app.ui.PuzzleScreen
 import com.mrchess.app.ui.ReviewList
 import com.mrchess.app.ui.ReviewScreen
+import com.mrchess.app.ui.VoiceSheet
 import com.mrchess.app.ui.WelcomeScreen
+import com.mrchess.core.premium.Tier
 import com.mrchess.app.ui.WorkspaceHooks
 import com.mrchess.app.ui.SoundPackSheet
 import com.mrchess.app.ui.Screen
+import com.mrchess.app.ui.HelpScreen
+import com.mrchess.app.ui.LeaderboardScreen
+import com.mrchess.app.ui.LocalCodeUnlock
 import com.mrchess.app.ui.UnifiedChessWorkspace
+import com.mrchess.app.ui.UnlockSheet
 import com.mrchess.app.ui.WorkspaceController
 
 /** The five tabs of the bottom bar. */
@@ -109,10 +117,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
-            // Dark "Midnight Violet" theme on every launch (see ui/theme/MrChessTheme.kt).
+            // Light pink and white unless another theme was picked (see ui/theme/MrChessTheme.kt).
             MrChessTheme {
+              val moveStyle by vm.moveStyle.collectAsStateWithLifecycle()
               val boardTheme by vm.boardTheme.collectAsStateWithLifecycle()
-              CompositionLocalProvider(LocalBoardTheme provides boardTheme) {
+              CompositionLocalProvider(LocalBoardTheme provides boardTheme, LocalMoveStyle provides moveStyle, LocalCodeUnlock provides vm.codeUnlock) {
                 val screen by vm.screen.collectAsStateWithLifecycle()
                 val importWs by vm.importWorkspace.collectAsStateWithLifecycle()
                 val reviewWs by vm.reviewWorkspace.collectAsStateWithLifecycle()
@@ -121,6 +130,7 @@ class MainActivity : ComponentActivity() {
                 val soundPack by vm.soundPack.collectAsStateWithLifecycle()
                 val soundSheet by vm.showSoundSheet.collectAsStateWithLifecycle()
                 val theme by vm.boardTheme.collectAsStateWithLifecycle()
+                val moveStyles by vm.showMoveStyles.collectAsStateWithLifecycle()
                 val themeSheet by vm.showThemeSheet.collectAsStateWithLifecycle()
                 val account by vm.cloudAccount.collectAsStateWithLifecycle()
                 val accountName by vm.cloudName.collectAsStateWithLifecycle()
@@ -133,6 +143,8 @@ class MainActivity : ComponentActivity() {
                 val timerPreset by vm.timerPreset.collectAsStateWithLifecycle()
                 val showAccuracy by vm.showMoveAccuracy.collectAsStateWithLifecycle()
                 val predictions by vm.movePredictions.collectAsStateWithLifecycle()
+                val twoPlayerBadges by vm.twoPlayerBadges.collectAsStateWithLifecycle()
+                val gameClock by vm.gameClock.collectAsStateWithLifecycle()
                 val showMoveHints by vm.showMoveHints.collectAsStateWithLifecycle()
                 val pendingNewGame by vm.pendingNewGame.collectAsStateWithLifecycle()
                 val playMode by vm.playMode.collectAsStateWithLifecycle()
@@ -171,15 +183,19 @@ class MainActivity : ComponentActivity() {
                     },
                     actionsOverride = actions,
                     showAccuracy = showAccuracy,
+                    showBadges = if (c === vm.twoPlayer) twoPlayerBadges else showAccuracy,
+                    onBadges = if (c === vm.twoPlayer) vm::setTwoPlayerBadges else null,
+                    badgesLocked = quota.limit == Tier.FREE.dailyReviews,
                     // Only where the ⋮ switch is: Learn's guided boards and Import / Review keep their dots.
                     predictions = predictions && (c === vm.play || c === vm.twoPlayer),
-                    timerRow = moveTimer && (c === vm.play || c === vm.twoPlayer),
+                    // A game with chess clocks has no countdown per move.
+                    timerRow = moveTimer && (c === vm.play || (c === vm.twoPlayer && gameClock == null)),
                     showMoveHints = showMoveHints || (c !== vm.play && c !== vm.twoPlayer),
                     quota = quota,
-                    onUpgrade = { vm.openSheet(InfoSheet.PREMIUM) },
+                    onUpgrade = vm::askForInsights,
                     onSummaryLeft = { vm.ads.afterSummary(this@MainActivity) },
                     setup = if (c === vm.play || c === vm.twoPlayer) GameSetup(
-                        timerPreset.takeIf { moveTimer }, { p -> vm.setMoveTimer(p != null); p?.let(vm::setTimerPreset) }, vm::setTwoPlayerView,
+                        timerPreset.takeIf { moveTimer }, { p -> vm.setMoveTimer(p != null); p?.let(vm::setTimerPreset) }, vm::setTwoPlayerView, gameClock, vm::setGameClock,
                     ) else null,
                 )
                 if (showWelcome == null) return@CompositionLocalProvider // settings still loading: avoid a flash of the wrong screen
@@ -223,7 +239,7 @@ class MainActivity : ComponentActivity() {
                             Screen.IMPORT -> importWs != null
                             Screen.LEARN -> learnBoardOpen
                             Screen.REVIEW -> reviewWs != null
-                            Screen.MORE, Screen.SETTINGS -> false
+                            Screen.MORE, Screen.SETTINGS, Screen.HELP, Screen.LEADERBOARD -> false
                             Screen.PLAY, Screen.PUZZLES, Screen.TV -> true
                         },
                     )
@@ -249,7 +265,7 @@ class MainActivity : ComponentActivity() {
                             Screen.LEARN -> {
                                 val ls by vm.learn.state.collectAsStateWithLifecycle()
                                 val learn = vm.learn
-                                LearnScreen(ls, learn, menus.common, onPlans = { vm.openSheet(InfoSheet.PREMIUM) }) { notice ->
+                                LearnScreen(ls, learn, menus.common) { notice ->
                                     Workspace(learn.practice, menus.analysis, hooks(learn.practice, listOf(
                                         BarAction(Icons.AutoMirrored.Filled.ArrowBack, "Practice", onClick = learn::back),
                                         BarAction(Icons.Filled.RestartAlt, "Restart", onClick = learn::restartPractice),
@@ -281,6 +297,8 @@ class MainActivity : ComponentActivity() {
                             )
                             Screen.MORE -> MoreScreen(username, saved.size, if (vm.cloudAvailable && account == null) vm::openAuth else null, vm)
                             Screen.SETTINGS -> SettingsScreen(menus, language, vm)
+                            Screen.LEADERBOARD -> LeaderboardScreen(vm, username, if (vm.cloudAvailable && account == null) vm::openAuth else null)
+                            Screen.HELP -> HelpScreen(packageName, onBack = { vm.onBack() }, onTour = vm::startTour)
                         }
                     }
                 }
@@ -303,7 +321,7 @@ class MainActivity : ComponentActivity() {
                 tour?.let { AppTour(it, onBack = vm::tourBack, onNext = vm::tourNext, onSkip = vm::endTour) }
                 if (confirmExit) AlertDialog(
                     onDismissRequest = { confirmExit = false },
-                    title = { Text(tr("Exit Mr. Chess Trainer?")) },
+                    title = { Text(tr("Exit Mr. Chess?")) },
                     text = { Text(tr("Do you really want to close the app?")) },
                     confirmButton = { GradientButton(onClick = { confirmExit = false; finish() }) { ButtonLabel("Exit") } },
                     dismissButton = { SecondaryButton(onClick = { confirmExit = false }) { ButtonLabel("Stay") } },
@@ -316,7 +334,15 @@ class MainActivity : ComponentActivity() {
                         PremiumPlans(tier, shop, quota, restoring, onBuy = { p -> vm.buy(this@MainActivity, p) }, onRestore = vm::restorePurchases, onManage = manage)
                     }
                 }
+                val locked by vm.lockedFeature.collectAsStateWithLifecycle()
+                locked?.let { f ->
+                    val tier by vm.tier.collectAsStateWithLifecycle()
+                    UnlockSheet(f, tier.paid, onPlans = { vm.openSheet(InfoSheet.PREMIUM) }, onDismiss = vm::closeUnlock)
+                }
+                if (moveStyles) MoveStyleSheet(moveStyle, vm::setMoveStyle, vm::closeMoveStyles)
                 if (themeSheet) BoardThemeSheet(theme, vm::setBoardTheme, vm::closeThemeSheet)
+                val voiceSheet by vm.showVoiceSheet.collectAsStateWithLifecycle()
+                if (voiceSheet) VoiceSheet(vm.narrator.voices, vm::closeVoiceSheet)
                 if (soundSheet) SoundPackSheet(soundPack, vm::setSoundPack, vm::closeSoundSheet)
                 message?.let { m ->
                     AlertDialog(onDismissRequest = vm::clearMessage, confirmButton = { GradientButton(onClick = vm::clearMessage) { ButtonLabel("OK") } }, text = { Text(m) })
@@ -350,7 +376,7 @@ class MainActivity : ComponentActivity() {
     private fun shareText(text: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "MrChess engine review")
+            putExtra(Intent.EXTRA_SUBJECT, "Mr. Chess engine review")
             putExtra(Intent.EXTRA_TEXT, text)
         }
         startActivity(Intent.createChooser(send, "Share engine review"))

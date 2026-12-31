@@ -1,18 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Adaptive launcher icon foreground, and the logo inside the app (MrLogo): a white knight on a pedestal.
-     108 dp canvas; everything sits inside the 66 dp safe zone. No fine lines, so it stays clear at 24 dp. -->
+<!-- Adaptive launcher icon foreground, and the logo inside the app (MrLogo): a white knight on a pedestal, with a
+     deeper pink rim so that white stands out on light pink. 108 dp canvas; everything sits inside the 66 dp safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M40,74 L68,74 C68,64 64.5,58 62,52 C66,52.5 71.5,54 74,50 C75.5,47 72.5,42 66.5,38 L60.5,34 L58.5,27.5 L54,32.5 C46,34 40.5,41 38.5,51 C37,59 40,66 40,74 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="54" android:startY="27" android:endX="54" android:endY="82"
-                android:startColor="#FFFFFF" android:endColor="#E4DEFF" />
-        </aapt:attr>
-    </path>
-    <path android:fillColor="#E4DEFF" android:pathData="M35,76 L73,76 Q75,76 75,78 L75,80 Q75,82 73,82 L35,82 Q33,82 33,80 L33,78 Q33,76 35,76 Z" />
-    <path android:fillColor="#4338CA" android:pathData="M56.8,41 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z" />
-    <path android:fillColor="#00000000" android:strokeColor="#8B7CF0" android:strokeWidth="2" android:strokeLineCap="round"
+    <path android:fillColor="#D9779C" android:strokeColor="#D9779C" android:strokeWidth="3.2" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M40,74 L68,74 C68,64 64.5,58 62,52 C66,52.5 71.5,54 74,50 C75.5,47 72.5,42 66.5,38 L60.5,34 L58.5,27.5 L54,32.5 C46,34 40.5,41 38.5,51 C37,59 40,66 40,74 Z" />
+    <path android:fillColor="#D9779C" android:strokeColor="#D9779C" android:strokeWidth="3.2" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M35,76 L73,76 Q75,76 75,78 L75,80 Q75,82 73,82 L35,82 Q33,82 33,80 L33,78 Q33,76 35,76 Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M40,74 L68,74 C68,64 64.5,58 62,52 C66,52.5 71.5,54 74,50 C75.5,47 72.5,42 66.5,38 L60.5,34 L58.5,27.5 L54,32.5 C46,34 40.5,41 38.5,51 C37,59 40,66 40,74 Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M35,76 L73,76 Q75,76 75,78 L75,80 Q75,82 73,82 L35,82 Q33,82 33,80 L33,78 Q33,76 35,76 Z" />
+    <path android:fillColor="#8E2F58"
+        android:pathData="M56.8,41 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#F0A3BE" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
         android:pathData="M54,32.5 C48,34.5 43,40 41.5,47" />
 </vector>

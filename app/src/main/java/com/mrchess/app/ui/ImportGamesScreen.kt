@@ -107,7 +107,7 @@ fun ImportGamesScreen(
                 item(key = "foot") {
                     footer()
                     Text(
-                        "Uses the public ${platform.label} API and only games anyone can see; no password is needed. MrChess is not affiliated with Chess.com or Lichess.",
+                        "Uses the public ${platform.label} API and only games anyone can see; no password is needed. Mr. Chess is not affiliated with Chess.com or Lichess.",
                         style = MaterialTheme.typography.labelSmall, color = MrTokens.TextMuted, modifier = Modifier.padding(top = 6.dp, bottom = 40.dp),
                     )
                 }

@@ -52,20 +52,22 @@ import kotlin.math.floor
 import kotlin.math.sin
 
 // Board overlays use MrTokens; move badges keep their fixed Chess.com-style colours (MoveQuality).
-private val CheckTint = MrTokens.SemanticCrimson.copy(alpha = 0.67f)
-private val ArrowColor = MrTokens.SemanticEmerald.copy(alpha = 0.85f)
-private val AltArrowColor = MrTokens.SemanticWarning.copy(alpha = 0.75f)
-private val TargetDot = MrTokens.BgCanvas.copy(alpha = 0.33f)
-private val HoverRing = MrTokens.TextPrimary.copy(alpha = 0.8f)
+private val CheckTint = Color(0xFFF46565).copy(alpha = 0.67f)
+private val ArrowColor = Color(0xFF3ECF72).copy(alpha = 0.85f)
+private val AltArrowColor = Color(0xFFF5A25D).copy(alpha = 0.75f)
+private val TargetDot = MrTokens.BoardInk.copy(alpha = 0.33f)
+private val HoverRing = Color.White.copy(alpha = 0.8f)
 /** Calm "not a legal move" feedback: a soft crimson square that fades out. Nothing moves. */
-private val InvalidFlash = MrTokens.SemanticCrimson.copy(alpha = 0.45f)
+private val InvalidFlash = Color(0xFFF46565).copy(alpha = 0.45f)
 private const val INVALID_FLASH_MS = 320
 private val WhiteFill = MrTokens.PieceWhiteFill
 private val WhiteOutline = MrTokens.PieceWhiteOutline
 private val BlackFill = MrTokens.PieceBlackFill
 private val BlackOutline = MrTokens.PieceBlackOutline
-/** The move just played glides from its source square to its target square (ease-out). */
-private const val SLIDE_MS = 180
+/** Dark edge under the lines that mark a move, so they show on light and dark squares. */
+private val MarkEdge = MrTokens.BoardInk.copy(alpha = 0.55f)
+/** How high a hopping piece rises, in squares. */
+private const val HOP_HEIGHT = 0.55f
 /** Soft drop shadow under every piece, offset down-right, for depth. */
 private val PieceShadow = MrTokens.PieceShadow
 /** The landing "settle": a short, damped side-to-side shake of the piece that just moved. */
@@ -146,6 +148,7 @@ fun ChessBoard(
     whiteRotation: Float = 0f,
     blackRotation: Float = 0f,
     theme: BoardTheme = LocalBoardTheme.current,
+    moveStyle: MoveStyle = LocalMoveStyle.current,
 ) {
     val whiteRot = animateFloatAsState(whiteRotation, tween(350, delayMillis = 120), label = "whiteRot")
     val blackRot = animateFloatAsState(blackRotation, tween(350, delayMillis = 120), label = "blackRot")
@@ -171,10 +174,10 @@ fun ChessBoard(
     val slide = landing.first
     val landedSq = landing.second
     val reducedMotion = rememberReducedMotion()
-    val shake = remember(position) { Animatable(if (landedSq != Sq.NONE && !reducedMotion) 0f else 1f) }
-    val progress = remember(position) { Animatable(if (slide != null && !reducedMotion) 0f else 1f) }
+    val shake = remember(position) { Animatable(if (landedSq != Sq.NONE && !reducedMotion && moveStyle.settle) 0f else 1f) }
+    val progress = remember(position) { Animatable(if (slide != null && !reducedMotion && moveStyle.ms > 0) 0f else 1f) }
     LaunchedEffect(progress, shake) {
-        if (progress.value < 1f) progress.animateTo(1f, tween(SLIDE_MS, easing = LinearOutSlowInEasing))
+        if (progress.value < 1f) progress.animateTo(1f, tween(moveStyle.ms, easing = LinearOutSlowInEasing))
         if (shake.value < 1f) shake.animateTo(1f, tween(SHAKE_MS, easing = LinearEasing))
     }
     // Illegal target tapped: a calm fading tint on that square (no displacement).
@@ -280,7 +283,7 @@ fun ChessBoard(
                 val tl = topLeftOf(sq)
                 val dark = (Sq.file(sq) + Sq.rank(sq)) % 2 == 0
                 drawRect(if (dark) theme.dark else theme.light, tl, cellSize)
-                if (lastMove != null && (sq == lastMove.from || sq == lastMove.to)) drawRect(theme.lastMove, tl, cellSize)
+                if (moveStyle.mark == MoveStyle.Mark.TINT && lastMove != null && (sq == lastMove.from || sq == lastMove.to)) drawRect(theme.lastMove, tl, cellSize)
                 if (sq == selected) drawRect(theme.selected, tl, cellSize)
             }
             if (invalidSq != Sq.NONE && invalidAlpha.value > 0f) drawRect(InvalidFlash, topLeftOf(invalidSq), cellSize, alpha = invalidAlpha.value)
@@ -288,6 +291,7 @@ fun ChessBoard(
                 val k = position.kingSquare(position.sideToMove)
                 if (k != Sq.NONE) drawCircle(CheckTint, cell / 2, centerOf(k))
             }
+            if (lastMove != null) drawMoveMark(moveStyle.mark, centerOf(lastMove.from), centerOf(lastMove.to), cell, p, theme.lastMove.copy(alpha = 1f))
             // Coordinates on the edge squares.
             for (i in 0..7) {
                 val rankSq = if (flipped) Sq.of(7, i) else Sq.of(0, i)
@@ -340,7 +344,8 @@ fun ChessBoard(
                 val s = slide!!
                 s.captured?.let { drawPiece(it, centerOf(s.capturedSq), alpha = 1f - p) }
                 if (s.rook != null) drawPiece(s.rook, lerp(centerOf(s.rookFrom), centerOf(s.rookTo), p))
-                drawPiece(s.piece, lerp(centerOf(s.from), centerOf(s.to), p))
+                val up = if (moveStyle.hop) sin(p * Math.PI.toFloat()) else 0f
+                drawPiece(s.piece, lerp(centerOf(s.from), centerOf(s.to), p) - Offset(0f, up * cell * HOP_HEIGHT), lift = 1f + 4f * up)
             }
             badges.forEachIndexed { i, badge ->
                 val badgeText = badgeTexts.getOrNull(i) ?: return@forEachIndexed
@@ -364,6 +369,53 @@ fun ChessBoard(
 }
 
 private fun lerp(a: Offset, b: Offset, t: Float) = Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+
+/** Marks the last move from [a] to [b] under the pieces; it grows with the piece as [p] goes from 0 to 1. */
+private fun DrawScope.drawMoveMark(mark: MoveStyle.Mark, a: Offset, b: Offset, cell: Float, p: Float, color: Color) {
+    val edge = cell * 0.04f
+    fun corners(c: Offset, stroke: Float, ink: Color) {
+        val h = cell * 0.44f; val l = cell * 0.2f
+        for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
+            val k = Offset(c.x + sx * h, c.y + sy * h)
+            drawLine(ink, k, Offset(k.x - sx * l, k.y), stroke, StrokeCap.Square)
+            drawLine(ink, k, Offset(k.x, k.y - sy * l), stroke, StrokeCap.Square)
+        }
+    }
+    fun ring(c: Offset, r: Float) {
+        drawCircle(MarkEdge, r, c, style = Stroke(cell * 0.07f + edge))
+        drawCircle(color, r, c, style = Stroke(cell * 0.07f))
+    }
+    when (mark) {
+        MoveStyle.Mark.TINT -> Unit
+        MoveStyle.Mark.ARROW -> {
+            val d = b - a; val len = d.getDistance(); val u = d / len; val n = Offset(-u.y, u.x)
+            val head = cell * 0.26f
+            // The head stops at the edge of the piece, so it stays visible.
+            val tip = a + u * ((len - cell * 0.3f) * p)
+            val neck = tip - u * minOf(head, (tip - a).getDistance())
+            for ((ink, extra) in listOf(MarkEdge to edge, color to 0f)) {
+                drawLine(ink, a, neck, cell * 0.1f + extra, StrokeCap.Round)
+                val path = Path().apply {
+                    val t = tip + u * extra; val l = neck - u * (extra / 2) + n * (head * 0.6f + extra); val r = neck - u * (extra / 2) - n * (head * 0.6f + extra)
+                    moveTo(t.x, t.y); lineTo(l.x, l.y); lineTo(r.x, r.y); close()
+                }
+                drawPath(path, ink)
+            }
+        }
+        MoveStyle.Mark.TRAIL -> {
+            val dots = maxOf(3, ((b - a).getDistance() / cell * 2.5f).toInt())
+            for (i in 0 until dots) {
+                val t = i / dots.toFloat()
+                if (t > p) break
+                val c = lerp(a, b, t); val r = cell * (0.06f + 0.07f * t)
+                drawCircle(MarkEdge, r + edge / 2, c); drawCircle(color, r, c)
+            }
+            if (p >= 1f) ring(b, cell * 0.44f)
+        }
+        MoveStyle.Mark.RINGS -> { ring(a, cell * 0.16f); if (p >= 1f) ring(b, cell * 0.44f) }
+        MoveStyle.Mark.CORNERS -> for (c in listOf(a, b)) { corners(c, cell * 0.07f + edge, MarkEdge); corners(c, cell * 0.07f, color) }
+    }
+}
 
 private fun DrawScope.drawArrow(m: Move, flipped: Boolean, color: Color) {
     val c = size.width / 8
@@ -396,7 +448,7 @@ fun EvalBar(whiteChances: Double, flipped: Boolean, modifier: Modifier = Modifie
         drawRect(MrTokens.EvalBlack)
         val w = size.width * whiteFrac
         val left = if (flipped) size.width - w else 0f
-        drawRect(MrTokens.TextPrimary, topLeft = Offset(left, 0f), size = androidx.compose.ui.geometry.Size(w, size.height))
+        drawRect(MrTokens.EvalWhite, topLeft = Offset(left, 0f), size = androidx.compose.ui.geometry.Size(w, size.height))
     }
 }
 
@@ -407,7 +459,7 @@ fun VerticalEvalBar(whiteChances: Float, flipped: Boolean, modifier: Modifier = 
     Canvas(modifier) {
         val h = size.height * ((shown + 1f) / 2f).coerceIn(0.03f, 0.97f)
         drawRect(MrTokens.EvalBlack)
-        drawRect(MrTokens.TextPrimary, topLeft = Offset(0f, if (flipped) 0f else size.height - h), size = Size(size.width, h))
+        drawRect(MrTokens.EvalWhite, topLeft = Offset(0f, if (flipped) 0f else size.height - h), size = Size(size.width, h))
         drawLine(MrTokens.AccentPrimary, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), strokeWidth = 1.5f * density)
     }
 }

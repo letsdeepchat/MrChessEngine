@@ -23,6 +23,7 @@ robolectric = "4.14.1"
 billing = "9.2.1"
 playServicesAds = "25.1.0"
 ump = "4.0.0"
+commonsCompress = "1.28.0"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -58,6 +59,7 @@ googleid = { module = "com.google.android.libraries.identity.googleid:googleid",
 kotlinx-coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutines" }
 play-billing = { module = "com.android.billingclient:billing", version.ref = "billing" }
 play-services-ads = { module = "com.google.android.gms:play-services-ads", version.ref = "playServicesAds" }
+commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commonsCompress" }
 ump = { module = "com.google.android.ump:user-messaging-platform", version.ref = "ump" }
 
 [plugins]
