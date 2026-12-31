@@ -73,7 +73,7 @@ private fun ManualImport(vm: MainViewModel, s: ImportState, menu: List<MenuGroup
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
             )
             Text(
-                s.error ?: if (r != null) "Is this the position in your picture?" else "Paste a game or a position, or choose a board screenshot.",
+                s.error ?: if (r != null) "Is this the position in your picture?" else "Paste a game or position, or choose a picture.",
                 color = if (s.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp),

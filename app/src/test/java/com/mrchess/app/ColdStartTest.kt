@@ -37,6 +37,7 @@ class ColdStartTest {
         waitUntil { vm.play.state.value.timeline.nodes.size == 1 && !vm.play.state.value.engineThinking }
         for (m in listOf("e2e4", "c7c5")) vm.twoPlayer.playUci(m)
         val name = vm.username.value
+        assertEquals("a phone stays upright", android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, first.get().requestedOrientation)
         val moves = vm.play.state.value.timeline.nodes.map { it.uci }
         first.pause().stop()
 

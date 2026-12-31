@@ -10,6 +10,7 @@ import com.mrchess.app.ui.AppTour
 import com.mrchess.app.ui.theme.GradientButton
 import com.mrchess.app.ui.theme.ButtonLabel
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -116,6 +117,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // On its side a phone has no room for the board and the controls; tablets turn freely.
+        if (resources.configuration.smallestScreenWidthDp < 600) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             // Light pink and white unless another theme was picked (see ui/theme/MrChessTheme.kt).
