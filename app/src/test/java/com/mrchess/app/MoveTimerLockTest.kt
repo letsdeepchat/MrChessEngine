@@ -17,57 +17,79 @@ class MoveTimerLockTest {
     private lateinit var rig: BoardRig
     @After fun tearDown() = rig.close()
 
-    private fun twoPlayer() { rig = BoardRig(SessionMode.TWO_PLAYER); rig.c.newTwoPlayerGame(); rig.c.setActive(true) }
+    private fun twoPlayer() { rig = BoardRig(SessionMode.TWO_PLAYER); rig.c.newTwoPlayerGame(); rig.c.setActive(true); rig.playOpening() }
     private fun bot(side: Side) { rig = BoardRig(SessionMode.PLAY_AI); rig.c.setActive(true); rig.c.newGame(side, 1500) }
+
+    @Test fun openingMovesHaveNoCountdown() {
+        rig = BoardRig(SessionMode.TWO_PLAYER); rig.c.newTwoPlayerGame(); rig.c.setActive(true)
+        BoardRig.OPENING.forEachIndexed { i, uci ->
+            BoardRig.advance(1)
+            assertFalse("move ${i / 2 + 1} is free", rig.c.moveLocked())
+            assertTrue("the badge says so", rig.c.think.value!!.book)
+            rig.c.playUci(uci)
+        }
+        BoardRig.advance(1)
+        assertEquals(6, rig.c.think.value!!.moveNumber)
+        assertFalse(rig.c.think.value!!.book)
+        assertTrue("move 6 starts the countdown", rig.c.moveLocked())
+    }
 
     @Test fun twoPlayerMovesOnlyAfterEachCountdown() {
         twoPlayer()
-        rig.move("e2", "e4") // at once, before the badge's first tick
-        assertEquals(emptyList<String>(), rig.moves)
-        assertEquals("the piece stays selected", 12, rig.c.state.value.selected)
+        rig.move("a2", "a3")
+        assertEquals(10, rig.moves.size)
+        assertEquals("the piece stays selected", 8, rig.c.state.value.selected)
         assertTrue(rig.c.lockNudge.value)
         BoardRig.advance(2_900)
-        rig.move("e2", "e4")
-        rig.c.playUci("e2e4") // the coach card's "Play" button
-        assertEquals(emptyList<String>(), rig.moves)
+        rig.move("a2", "a3")
+        rig.c.playUci("a2a3") // the coach card's "Play" button
+        assertEquals(10, rig.moves.size)
         BoardRig.advance(100) // 3.0 s: unlocked to the millisecond
         assertEquals(0, rig.secondsLeft)
-        rig.move("e2", "e4")
-        assertEquals(listOf("e2e4"), rig.moves)
-        rig.move("e7", "e5") // Black's own countdown has just started
-        assertEquals(1, rig.moves.size)
+        rig.move("a2", "a3")
+        assertEquals("a2a3", rig.moves[10])
+        rig.move("a7", "a6") // Black's own countdown has just started
+        assertEquals(11, rig.moves.size)
         BoardRig.advance(3_000)
-        rig.move("e7", "e5")
-        assertEquals(listOf("e2e4", "e7e5"), rig.moves)
+        rig.move("a7", "a6")
+        assertEquals("a7a6", rig.moves[11])
     }
 
     @Test fun reachingZeroNeverMovesForThePlayer() {
-        bot(Side.WHITE)
-        rig.tap("e2")
-        BoardRig.advance(60_000)
-        assertEquals(emptyList<String>(), rig.moves)
-        assertFalse(rig.c.moveLocked())
-        rig.tap("e4")
-        assertEquals("e2e4", rig.moves.first())
-    }
-
-    @Test fun playBotLocksTheReplyToTheBotsOpeningMove() {
-        bot(Side.BLACK)
-        rig.awaitPlies(1)
-        assertTrue(rig.c.moveLocked())
-        val reply = rig.c.state.value.position.legalMoves().first().uci
-        rig.c.playUci(reply)
-        assertEquals(1, rig.moves.size)
-        BoardRig.advance(3_000)
-        rig.c.playUci(reply)
-        assertEquals(reply, rig.moves[1])
-    }
-
-    @Test fun newGameRestartsTheClockAndTheLockTogether() {
         twoPlayer()
-        BoardRig.advance(5_000)
+        rig.tap("a2")
+        BoardRig.advance(60_000)
+        assertEquals(10, rig.moves.size)
         assertFalse(rig.c.moveLocked())
-        rig.c.newTwoPlayerGame() // same position as before: the badge must restart with the lock
+        rig.tap("a3")
+        assertEquals("a2a3", rig.moves.last())
+    }
+
+    @Test fun playBotLocksThePlayersSixthMove() {
+        for (side in Side.entries) {
+            bot(side)
+            if (side == Side.BLACK) rig.awaitPlies(1)
+            rig.playBotOpening()
+            assertTrue(rig.c.moveLocked())
+            val n = rig.moves.size
+            val reply = rig.c.state.value.position.legalMoves().first().uci
+            rig.c.playUci(reply)
+            assertEquals(n, rig.moves.size)
+            BoardRig.advance(60_000)
+            assertEquals("nothing is played at zero", n, rig.moves.size)
+            rig.c.playUci(reply)
+            assertEquals(reply, rig.moves[n])
+            if (side == Side.WHITE) rig.close()
+        }
+    }
+
+    @Test fun newGameClearsTheLock() {
+        twoPlayer()
+        assertTrue(rig.c.moveLocked())
+        rig.c.newTwoPlayerGame()
+        BoardRig.advance(1)
+        assertFalse(rig.c.moveLocked())
+        rig.playOpening()
         BoardRig.advance(1)
         assertTrue(rig.c.moveLocked())
         assertEquals(3, rig.secondsLeft)
@@ -79,21 +101,21 @@ class MoveTimerLockTest {
     @Test fun undoGivesAFullCountdownThatEnds() {
         twoPlayer()
         BoardRig.advance(3_000)
-        rig.move("e2", "e4")
+        rig.move("a2", "a3")
         BoardRig.advance(3_000)
         rig.c.undo()
         BoardRig.advance(1)
         assertTrue(rig.c.moveLocked())
         assertEquals(3, rig.secondsLeft)
         BoardRig.advance(3_000)
-        rig.move("e2", "e4")
-        assertEquals(1, rig.moves.size)
+        rig.move("a2", "a3")
+        assertEquals(11, rig.moves.size)
         assertTrue("the same position after a replayed move is locked again", rig.c.moveLocked())
     }
 
     @Test fun pauseKeepsTheRemainingTimeAndResumeFinishesIt() {
         twoPlayer()
-        BoardRig.advance(1_000)
+        BoardRig.advance(1_000 - 1) // the opening helper used the first millisecond
         rig.c.setActive(false)
         BoardRig.advance(60_000)
         rig.c.setActive(true)
@@ -122,7 +144,6 @@ class MoveTimerLockTest {
         rig.c.resign()
         assertFalse(rig.c.moveLocked())
         rig.c.newTwoPlayerGame()
-        BoardRig.advance(3_000)
         rig.move("d2", "d4")
         assertEquals(listOf("d2d4"), rig.moves)
     }

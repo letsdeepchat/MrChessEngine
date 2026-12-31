@@ -389,6 +389,9 @@ object Curriculum {
                 practice("zugzwang", "Zugzwang", "Sometimes the side to move loses only because it has to move.",
                     PracticePosition("advanced-endgames/zugzwang", "Zugzwang", "Win as Black: put White in zugzwang.", "8/8/8/8/8/2k5/2p5/2K5 b - - 0 1", Side.BLACK,
                         "Kd3! White's king must leave c1 and the pawn promotes.", PracticeTarget.WIN)),
+                practice("fortress", "Fortress: Rook against Queen", "A rook guarded by its pawn next to the king builds a wall the queen cannot break.",
+                    PracticePosition("advanced-endgames/fortress", "Fortress: Rook against Queen", "Hold the draw a queen down for a rook.", "6k1/5p2/4r3/8/3K4/8/8/7Q b - - 0 1", Side.BLACK,
+                        "Give the check on d6 first, then keep the rook on squares the f7 pawn guards (e6 and g6) and the king beside the pawn.", PracticeTarget.DRAW, holdMoves = 20)),
                 practice("conversion", "Practical Conversion", "An extra exchange wins by trading down and creating a passed pawn.",
                     PracticePosition("advanced-endgames/conversion", "Practical Conversion", "Convert the extra exchange.", "6k1/5ppp/8/8/8/5b2/5PPP/3R2K1 w - - 0 1", Side.WHITE,
                         "Activate the rook, bring the king up, and trade the bishop if you can.", PracticeTarget.WIN)),
@@ -397,7 +400,21 @@ object Curriculum {
         )
     }
 
-    fun chapters(track: LearnTrack): List<Chapter> = if (track == LearnTrack.FUNDAMENTALS) fundamentals else endgames
+    /** Fundamentals in journey order: board basics → piece mechanics → tactics → checkmates → openings → strategy. */
+    private val journeyOrder = listOf(
+        "board-moves" to "Board basics", "special-rules" to "Piece mechanics", "capture-protect" to "Piece mechanics",
+        "check-mate" to "Piece mechanics", "piece-safety" to "Tactics", "tactics" to "Tactics", "combinations" to "Tactics",
+        "mate-patterns" to "Checkmate patterns", "opening-principles" to "Opening principles", "middlegame" to "Strategy",
+        "basic-mates" to "Basic checkmates", "pawn-endgames" to "Pawn endings", "rook-endgames" to "Rook endings",
+        "minor-pieces" to "Minor-piece endings", "queen-endgames" to "Queen endings", "advanced-endgames" to "Advanced",
+    )
+
+    /** The stage of the journey a chapter belongs to ("Tactics", "Rook endings"). */
+    fun stage(c: Chapter): String = journeyOrder.firstOrNull { it.first == c.id }?.second ?: c.difficulty.label
+
+    private val fundamentalsJourney by lazy { fundamentals.sortedBy { c -> journeyOrder.indexOfFirst { it.first == c.id } } }
+
+    fun chapters(track: LearnTrack): List<Chapter> = if (track == LearnTrack.FUNDAMENTALS) fundamentalsJourney else endgames
 
     val all: List<Chapter> get() = fundamentals + endgames
 

@@ -16,6 +16,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,8 +33,8 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BoardThemeSheet(current: BoardTheme, onPick: (BoardTheme) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = com.mrchess.app.ui.theme.MrTokens.BgElevated) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = com.mrchess.app.ui.theme.MrTokens.BgElevated) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("Board theme", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -56,7 +59,7 @@ fun BoardThemeSheet(current: BoardTheme, onPick: (BoardTheme) -> Unit, onDismiss
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            t.label, style = MaterialTheme.typography.labelSmall,
+                            t.label.removePrefix("Tournament "), textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (t == current) FontWeight.Bold else FontWeight.Normal, maxLines = 2,
                         )
                     }
@@ -70,8 +73,8 @@ fun BoardThemeSheet(current: BoardTheme, onPick: (BoardTheme) -> Unit, onDismiss
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SoundPackSheet(current: com.mrchess.app.audio.SoundPack, onPick: (com.mrchess.app.audio.SoundPack) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = com.mrchess.app.ui.theme.MrTokens.BgElevated) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = com.mrchess.app.ui.theme.MrTokens.BgElevated) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("Board sounds", style = MaterialTheme.typography.titleMedium)
             Text("Tap a pack to hear it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))

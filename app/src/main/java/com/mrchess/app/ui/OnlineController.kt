@@ -9,6 +9,7 @@ import com.mrchess.app.data.ReviewRepository
 import com.mrchess.app.data.SettingsRepository
 import com.mrchess.core.online.Elo
 import com.mrchess.core.online.MatchEvent
+import com.mrchess.core.online.MatchProposal
 import com.mrchess.core.online.OnlineGame
 import com.mrchess.core.online.OnlineIdentity
 import com.mrchess.core.online.OnlinePlay
@@ -30,7 +31,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-enum class OnlinePhase { LOBBY, CONNECTING, SEARCHING, PLAYING, FINISHED }
+enum class OnlinePhase {
+    LOBBY, /** Signing in. */ CONNECTING, SEARCHING,
+    /** A player outside the wanted range or time control is offered; both must accept. */ PROPOSAL,
+    /** The search ended without an opponent. */ NO_MATCH,
+    /** [OnlineUiState.failure] says why the search could not run. */ FAILED,
+    PLAYING, FINISHED;
+
+    val searching get() = this == CONNECTING || this == SEARCHING || this == PROPOSAL
+}
+
+/** Why a search could not run: a short [title] for the screen and the full [detail] for whoever has to fix it. */
+@Immutable
+data class OnlineFailure(val title: String, val detail: String)
 
 @Immutable
 data class OnlineUiState(
@@ -39,6 +52,10 @@ data class OnlineUiState(
     val filter: RatingFilter = RatingFilter.PM_200,
     val rating: Int = Elo.ONLINE_START,
     val searchRange: IntRange? = null,
+    /** The search now also takes any player who is waiting, in any time control. */
+    val openToAny: Boolean = false,
+    val proposal: MatchProposal? = null,
+    val failure: OnlineFailure? = null,
     val game: OnlineGame? = null,
     val mySide: Side = Side.WHITE,
     /** The game as a timeline (built from the move list) for the board, strip and review. */
@@ -126,35 +143,51 @@ class OnlineController(
     fun findMatch() {
         if (searchJob?.isActive == true) return
         if (!online.available) { _state.update { it.copy(message = "Online play isn't set up in this build.") }; return }
-        if (!Connectivity.isOnline(context)) { _state.update { it.copy(message = Connectivity.OFFLINE_MESSAGE) }; return }
-        _state.update { it.copy(phase = OnlinePhase.CONNECTING, message = null, ratingChange = null) }
+        if (!Connectivity.isOnline(context)) { fail("Network unavailable", Connectivity.OFFLINE_MESSAGE); return }
+        _state.update { it.copy(phase = OnlinePhase.CONNECTING, message = null, ratingChange = null, failure = null, proposal = null, openToAny = false) }
         searchJob = scope.launch {
             val id = online.ensureSignedIn().getOrElse { e ->
-                _state.update { it.copy(phase = OnlinePhase.LOBBY, message = e.message ?: "Couldn't connect.") }
+                fail("Sign-in unavailable", e.message ?: "Couldn't connect.")
                 return@launch
             }
             uid = id
             val me = OnlineIdentity(id, username.value, settings.onlineElo.value)
             online.findMatch(me, s.timeControl, s.filter, s.room).collect { ev ->
                 when (ev) {
-                    is MatchEvent.Searching -> _state.update { it.copy(phase = OnlinePhase.SEARCHING, searchRange = ev.range) }
+                    is MatchEvent.Searching -> _state.update { it.copy(phase = OnlinePhase.SEARCHING, searchRange = ev.range, openToAny = ev.fallback, proposal = null) }
+                    is MatchEvent.Proposed -> {
+                        if (s.proposal?.id != ev.proposal.id) sounds.play(BoardSoundManager.Sfx.CHECK)
+                        _state.update { it.copy(phase = OnlinePhase.PROPOSAL, proposal = ev.proposal) }
+                    }
+                    is MatchEvent.NoMatch -> _state.update { it.copy(phase = OnlinePhase.NO_MATCH, searchRange = null, proposal = null) }
                     is MatchEvent.Matched -> join(ev.gameId)
-                    is MatchEvent.Failed -> _state.update { it.copy(phase = OnlinePhase.LOBBY, message = ev.message) }
+                    is MatchEvent.Failed -> fail(if (Connectivity.isOnline(context)) "Matchmaking unavailable" else "Network unavailable", ev.message)
                 }
             }
         }
     }
 
+    private fun fail(title: String, detail: String) =
+        _state.update { it.copy(phase = OnlinePhase.FAILED, failure = OnlineFailure(title, detail), searchRange = null, proposal = null) }
+
+    /** Accept, or decline and keep waiting: the answer comes back through the running search. */
+    fun answerProposal(accept: Boolean) {
+        val p = s.proposal ?: return
+        // Shown at once; the server's copy follows.
+        _state.update { if (accept) it.copy(proposal = p.copy(accepted = true)) else it.copy(proposal = null, phase = OnlinePhase.SEARCHING) }
+        scope.launch { online.answerProposal(p.id, accept).onFailure { e -> if (s.phase.searching) { searchJob?.cancel(); fail("Matchmaking unavailable", e.message ?: "The answer could not be sent.") } } }
+    }
+
     fun cancelSearch() {
         searchJob?.cancel()
         searchJob = null
-        if (s.phase == OnlinePhase.SEARCHING || s.phase == OnlinePhase.CONNECTING) _state.update { it.copy(phase = OnlinePhase.LOBBY, searchRange = null) }
+        if (s.phase.searching || s.phase == OnlinePhase.NO_MATCH || s.phase == OnlinePhase.FAILED) _state.update { it.copy(phase = OnlinePhase.LOBBY, searchRange = null, proposal = null, failure = null) }
         _state.update { it.copy(room = null) }
     }
 
     private fun join(gameId: String) {
         gameJob?.cancel()
-        _state.update { it.copy(phase = OnlinePhase.PLAYING, searchRange = null, game = null, timeline = GameTimeline(), turnStartedAt = null) }
+        _state.update { it.copy(phase = OnlinePhase.PLAYING, searchRange = null, proposal = null, game = null, timeline = GameTimeline(), turnStartedAt = null) }
         gameJob = scope.launch {
             try {
                 online.observeGame(gameId).collect(::onSnapshot)
@@ -211,7 +244,7 @@ class OnlineController(
                 "White" to if (mySide == Side.WHITE) "You" else "@${g.whiteName}",
                 "Black" to if (mySide == Side.BLACK) "You" else "@${g.blackName}",
                 "WhiteElo" to g.whiteRating.toString(), "BlackElo" to g.blackRating.toString(),
-                "Site" to "MrChess online", "Opponent" to g.nameOf(opp),
+                "Site" to "Mr. Chess online", WorkspaceController.GAME_ID to g.id, "Opponent" to g.nameOf(opp),
             ),
         )
         for (uci in g.moves) t = runCatching { t.play(Move.fromUci(uci)) }.getOrElse { return t }
@@ -301,7 +334,7 @@ class OnlineController(
         val now = SystemClock.elapsedRealtime()
         val tc = TimeControl.byId(g.timeControl)
         val spent = st.turnStartedAt?.let { now - it } ?: 0L
-        val remaining = (g.msOf(st.mySide) - spent).coerceAtLeast(0) + if (ply >= 1) tc.incrementMs else 0
+        val remaining = tc.clockAfterMove(g.msOf(st.mySide), spent, ply)
         val next = st.timeline.toEnd().play(m)
         val res = next.result
         val (result, termination) = when {

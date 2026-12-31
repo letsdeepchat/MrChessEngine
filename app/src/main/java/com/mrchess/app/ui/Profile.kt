@@ -1,5 +1,8 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.GradientButton
+import com.mrchess.app.ui.theme.SecondaryButton
+import com.mrchess.app.ui.theme.ButtonLabel
 import com.mrchess.app.ui.theme.MrTokens
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -19,18 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,10 +75,10 @@ object Profile {
     private val ALLOWED = Regex("^[A-Za-z0-9_]{3,20}$")
 
     /** "@deepak_c" style handle from a display name or e-mail; "player" + digits as a last resort. */
-    fun defaultHandle(name: String?, email: String?): String {
+    fun defaultHandle(name: String?, email: String?, guest: Int): String {
         val base = (name?.takeIf { it.isNotBlank() } ?: email?.substringBefore('@') ?: "")
             .lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(20)
-        return if (base.length >= 3) base else "player" + (1000..9999).random()
+        return if (base.length >= 3) base else "player$guest"
     }
 
     /** The cleaned username, or null if it breaks the rules (3–20 letters, digits, underscores). */
@@ -169,17 +168,17 @@ fun ProfileCard(
                 Stat("Accuracy", stats.averageAccuracy?.let { "%.1f%%".format(it) } ?: "–", Modifier.weight(1f))
             }
             onOpenProfile?.let { open ->
-                FilledTonalButton(onClick = open, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("View full profile, stats & friends", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                GradientButton(onClick = open, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { ButtonLabel("View full profile, stats & friends") }
             }
             Spacer(Modifier.height(8.dp))
             when {
                 !cloud.available -> Text("Saved on this phone. Cloud backup isn't set up in this build.", style = MaterialTheme.typography.bodySmall)
                 cloud.account == null -> {
                     Text("Sign in to back up games, puzzles and your username.", style = MaterialTheme.typography.bodySmall)
-                    FilledTonalButton(onClick = cloud.onSignIn, modifier = Modifier.padding(top = 4.dp)) { Text("Sign in / Sign up") }
+                    GradientButton(onClick = cloud.onSignIn, modifier = Modifier.padding(top = 4.dp)) { ButtonLabel("Sign in / Sign up") }
                 }
                 else -> Column {
-                    OutlinedButton(onClick = cloud.onSync) { Text("Sync now") }
+                    SecondaryButton(onClick = cloud.onSync) { ButtonLabel("Sync now") }
                     com.mrchess.app.ui.theme.SignOutButton(cloud.onSignOut, cloud.signingOut, Modifier.padding(top = 8.dp))
                 }
             }
@@ -212,8 +211,8 @@ private fun UsernameDialog(current: String, onDismiss: () -> Unit, onSave: (Stri
                 supportingText = { Text(error ?: "3–20 letters, digits or underscores. Shown to online opponents.") },
             )
         },
-        confirmButton = { Button(onClick = { error = onSave(text) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { GradientButton(onClick = { error = onSave(text) }) { ButtonLabel("Save") } },
+        dismissButton = { SecondaryButton(onClick = onDismiss) { ButtonLabel("Cancel") } },
     )
 }
 
@@ -243,7 +242,7 @@ fun ProfileAvatar(details: ProfileDetails, photo: AvatarPhoto?, googleUrl: Strin
 @Composable
 fun PresetAvatar(p: Avatars.Preset, size: Dp, modifier: Modifier = Modifier) {
     Box(modifier.size(size).background(Color(p.color), CircleShape), contentAlignment = Alignment.Center) {
-        Text(p.symbol, color = MrTokens.OnAccentDark, fontSize = (size.value * 0.55f).sp)
+        Text(p.symbol, color = MrTokens.BoardInk, fontSize = (size.value * 0.55f).sp)
     }
 }
 
@@ -252,7 +251,7 @@ fun Monogram(name: String, size: Dp, modifier: Modifier = Modifier) {
     val palette = AVATAR_PALETTE
     val color = Color(palette[(name.hashCode() and 0x7fffffff) % palette.size])
     Box(modifier.size(size).background(color, CircleShape), contentAlignment = Alignment.Center) {
-        Text(name.trim().removePrefix("@").firstOrNull()?.uppercase() ?: "?", color = MrTokens.OnAccentDark, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
+        Text(name.trim().removePrefix("@").firstOrNull()?.uppercase() ?: "?", color = MrTokens.BoardInk, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
     }
 }
 
@@ -277,7 +276,7 @@ fun Avatar(photoUrl: String?, name: String, size: Dp) {
         val palette = AVATAR_PALETTE
         val color = Color(palette[(name.hashCode() and 0x7fffffff) % palette.size])
         Box(Modifier.size(size).background(color, CircleShape), contentAlignment = Alignment.Center) {
-            Text(name.trim().firstOrNull()?.uppercase() ?: "?", color = MrTokens.OnAccentDark, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
+            Text(name.trim().removePrefix("@").firstOrNull()?.uppercase() ?: "?", color = MrTokens.BoardInk, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
         }
     }
 }
@@ -288,9 +287,9 @@ fun ProfileDialog(content: @Composable () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         text = { content() },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { SecondaryButton(onClick = onDismiss) { ButtonLabel("Close") } },
     )
 }
 
-/** Avatar backgrounds (teal, coral, berry, emerald, bronze, crimson): no yellow, no blue. */
-private val AVATAR_PALETTE = listOf(0xFF2BB3A3, 0xFFFF6E54, 0xFFE06C9F, 0xFF3ECF72, 0xFFC98A4B, 0xFFF05454)
+/** Avatar backgrounds (violet, coral, berry, emerald, teal, crimson). */
+private val AVATAR_PALETTE = listOf(0xFFA78BFA, 0xFFFF7A66, 0xFFF07AB0, 0xFF3ECF72, 0xFF2BB3A3, 0xFFF46565)

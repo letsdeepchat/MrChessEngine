@@ -1,0 +1,8 @@
+<resources>
+    <!-- Android 12+ draws the splash itself: the adaptive icon on the app's canvas colour. -->
+    <style name="Theme.MrChess" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FFF6F9</item>
+        <item name="android:windowSplashScreenBackground">#FFF6F9</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#F7B2CA</item>
+    </style>
+</resources>

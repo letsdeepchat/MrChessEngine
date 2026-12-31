@@ -214,7 +214,7 @@ class GoogleAuthHelper(private val auth: FirebaseAuth, private val webClientId: 
             if (config || !all.contains("network", ignoreCase = true)) {
                 append("Google didn't accept this app's sign-in setup.\n\n")
                 if (cert.sha1 != null) {
-                    append("This copy of MrChess")
+                    append("This copy of Mr. Chess")
                     if (cert.fromPlay) append(" was installed from Google Play, so it is signed with Play's app signing key. It")
                     append(" is signed with:\nSHA-1 ${cert.sha1}\nSHA-256 ${cert.sha256}\n\n")
                     append("In the Firebase console open Project settings → Your apps → com.mrchess.app → Add fingerprint and add both, ")

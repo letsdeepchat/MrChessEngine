@@ -1,5 +1,6 @@
 package com.mrchess.core.tv
 
+import com.mrchess.core.engine.Score
 import com.mrchess.core.rules.Move
 import com.mrchess.core.rules.Position
 import com.mrchess.core.rules.Side
@@ -39,6 +40,8 @@ data class TvFrame(
     val whiteClock: Int?,
     val blackClock: Int?,
     val receivedAtMs: Long,
+    /** White's view of the evaluation, when the stream sends one; usually it doesn't and the phone's engine works it out. */
+    val eval: Score? = null,
 ) {
     /** Remaining seconds for [side], counting down for the side to move. */
     fun clock(side: Side, nowMs: Long): Int? {
@@ -63,7 +66,6 @@ object LichessTv {
     fun gamesUrl(c: TvChannel, nb: Int = 12) = "$HOST/api/tv/${c.key}?nb=$nb&moves=false&pgnInJson=false&clocks=false&opening=false"
     fun feedUrl(c: TvChannel) = "$HOST/api/tv/${c.key}/feed"
     fun gameStreamUrl(id: String) = "$HOST/api/stream/game/$id"
-    fun watchUrl(id: String) = "$HOST/$id"
 
     private val finished = setOf("mate", "resign", "stalemate", "timeout", "draw", "outoftime", "cheat", "noStart", "aborted", "variantEnd", "insufficientMaterialClaim", "unknownFinish")
 
@@ -101,7 +103,7 @@ object LichessTv {
             return TvEvent.Start(d.str("id") ?: "", side("white"), side("black"), if (d.str("orientation") == "black") Side.BLACK else Side.WHITE, frame)
         }
         if (t == "fen" && d != null) {
-            val f = frame(d.str("fen") ?: return null, d.str("lm"), d.int("wc"), d.int("bc"), nowMs) ?: return null
+            val f = frame(d.str("fen") ?: return null, d.str("lm"), d.int("wc"), d.int("bc"), nowMs, eval(d)) ?: return null
             return TvEvent.Update(f)
         }
         if (t != null) return null
@@ -115,7 +117,7 @@ object LichessTv {
             return TvEvent.Start(o.str("id")!!, player(players?.obj("white")), player(players?.obj("black")), Side.WHITE, frame)
         }
         if (o.containsKey("fen")) {
-            val f = frame(o.str("fen")!!, o.str("lm"), o.int("wc"), o.int("bc"), nowMs) ?: return null
+            val f = frame(o.str("fen")!!, o.str("lm"), o.int("wc"), o.int("bc"), nowMs, eval(o)) ?: return null
             return TvEvent.Update(f)
         }
         val status = (o["status"] as? Map<*, *>)?.str("name") ?: o.str("status")
@@ -123,13 +125,16 @@ object LichessTv {
         return null
     }
 
+    /** `"eval":{"cp":34}` or `{"mate":-3}`, from White's side. */
+    private fun eval(o: Map<*, *>): Score? = o.obj("eval")?.let { e -> e.int("mate")?.let { Score(mate = it) } ?: e.int("cp")?.let { Score(cp = it) } }
+
     private fun winner(w: String?) = when (w) { "white" -> Side.WHITE; "black" -> Side.BLACK; else -> null }
 
     /** Lichess sends a FEN that may hold only the placement and side to move; the board fills in the rest. */
-    fun frame(fen: String, lm: String?, wc: Int?, bc: Int?, nowMs: Long): TvFrame? {
+    fun frame(fen: String, lm: String?, wc: Int?, bc: Int?, nowMs: Long, eval: Score? = null): TvFrame? {
         val pos = runCatching { Position.fromFen(fen) }.getOrNull() ?: return null
         val move = lm?.takeIf { it.length in 4..5 }?.let { runCatching { Move.fromUci(it) }.getOrNull() }
-        return TvFrame(pos, move?.let { normaliseCastle(it, pos) }, wc, bc, nowMs)
+        return TvFrame(pos, move?.let { normaliseCastle(it, pos) }, wc, bc, nowMs, eval)
     }
 
     /** Lichess may write castling as king-takes-rook (e1h1); the board highlights the king's real square. */

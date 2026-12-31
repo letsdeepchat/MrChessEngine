@@ -1,13 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Adaptive launcher icon background: warm espresso with a soft mahogany glow behind the teal knight (MrTokens.BgCanvas / BgElevated). -->
+<!-- Adaptive launcher icon background: the soft light pink of the app's buttons and logo (BrandPink in MrChessTheme.kt). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M0,0 L108,0 L108,108 L0,108 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="radial" android:centerX="54" android:centerY="43" android:gradientRadius="76"
-                android:startColor="#2E221B" android:endColor="#140F0C" />
-        </aapt:attr>
-    </path>
+    <path android:fillColor="#F7B2CA" android:pathData="M0,0 L108,0 L108,108 L0,108 Z" />
 </vector>

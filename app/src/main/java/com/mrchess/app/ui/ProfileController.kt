@@ -20,6 +20,7 @@ import com.mrchess.core.profile.ModeFilter
 import com.mrchess.core.profile.ProfileAnalytics
 import com.mrchess.core.profile.ProfileReport
 import com.mrchess.core.profile.TimeRange
+import com.mrchess.core.review.MovePoints
 import com.mrchess.core.review.MoveQuality
 import com.mrchess.core.rules.Side
 import com.mrchess.core.social.ChallengeLink
@@ -380,11 +381,21 @@ class ProfileController(
                 }
             }
             val skills = JsonMaps.decode(e.skillsJson).orEmpty().mapNotNull { (k, v) -> (v as? Number)?.toDouble()?.let { k to it } }.toMap()
+            // 1.14 / 1.15 dropped the points columns but kept the prediction tag inside the saved PGN.
+            val whiteFirst = e.initialFen.split(' ').getOrNull(1) != "b"
+            val lost = if (e.whitePoints == null && MovePoints.TAG in e.pgn)
+                MovePoints.decode(Regex("\\[${MovePoints.TAG} \"([^\"]*)\"]").find(e.pgn)?.groupValues?.get(1)) else emptyMap()
+            fun hits(white: Boolean) = lost.filterKeys { ((it % 2 == 0) == whiteFirst) == white }.let { m -> m.size to m.count { (i, q) -> qualities.getOrNull(i) == q } }
+            val (wg, wc) = if (lost.isEmpty()) e.whiteGuesses to e.whiteCorrect else hits(true)
+            val (bg, bc) = if (lost.isEmpty()) e.blackGuesses to e.blackCorrect else hits(false)
             return GameStat(
                 id = e.id, timestamp = e.timestamp, category = category, userSide = side, result = e.result,
                 opponent = e.opponentLabel, opponentRating = e.opponentRating, userRating = e.userRating,
                 eco = e.eco, openingName = e.openingName, whiteAccuracy = e.whiteAccuracy, blackAccuracy = e.blackAccuracy,
-                qualities = qualities, whiteMovesFirst = e.initialFen.split(' ').getOrNull(1) != "b",
+                qualities = qualities, whiteMovesFirst = whiteFirst,
+                whitePoints = e.whitePoints, blackPoints = e.blackPoints,
+                whiteBonus = wc * MovePoints.PREDICTION_BONUS, blackBonus = bc * MovePoints.PREDICTION_BONUS,
+                whiteGuesses = wg, whiteCorrect = wc, blackGuesses = bg, blackCorrect = bc,
                 skills = skills,
             )
         }

@@ -224,13 +224,13 @@ object ChallengeLink {
     fun challengeMessage(c: Challenge): String = buildString {
         append("♟ @${c.from} challenges you to a ${c.timeControl.label} game")
         append(if (c.rated) " (rated)" else " (casual)")
-        append(" on MrChess!\n\n")
+        append(" on Mr. Chess!\n\n")
         append("Open the challenge: ${build(c)}\n")
         append("Or open Play → Play Online → Join with code and type ${c.code}.\n\n")
         append("No app yet? Install it: $DOWNLOAD_URL")
     }
 
     fun inviteMessage(username: String, referral: String): String =
-        "Play chess with me on MrChess! Add me as @$username (code $referral).\n\n" +
+        "Play chess with me on Mr. Chess! Add me as @$username (code $referral).\n\n" +
             "Install: $DOWNLOAD_URL\nThen open: ${invite(username, referral)}"
 }

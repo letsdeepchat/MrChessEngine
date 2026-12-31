@@ -12,7 +12,15 @@ import com.mrchess.app.data.GameRecordEntity
 import com.mrchess.app.data.ProgressSync
 import com.mrchess.app.data.SyncStatus
 import com.mrchess.app.vision.ImageToFen
+import com.mrchess.app.ui.theme.MrTokens
+import com.mrchess.app.ui.theme.ThemeColor
 import com.mrchess.app.vision.Recognition
+import com.mrchess.app.data.ReviewDatabase
+import com.mrchess.app.premium.QuotaStatus
+import com.mrchess.app.premium.ShopState
+import com.mrchess.core.importer.PublicGame
+import com.mrchess.core.premium.Tier
+import com.mrchess.core.rules.ClockPreset
 import com.mrchess.core.rules.GameTimeline
 import com.mrchess.core.rules.Pgn
 import com.mrchess.core.rules.Position
@@ -23,13 +31,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { PLAY, LEARN, IMPORT, REVIEW, PUZZLES, TV }
+/** PLAY, LEARN, PUZZLES, TV and MORE are the five tabs; IMPORT, REVIEW, SETTINGS and HELP and LEADERBOARD open from More. */
+enum class Screen(val inMore: Boolean = false) { PLAY, LEARN, PUZZLES, TV, MORE(true), IMPORT(true), REVIEW(true), SETTINGS(true), HELP(true), LEADERBOARD(true) }
 
 /** The three tabs at the top of the Play hub. */
 enum class PlayMode(val label: String) { BOT("Play Bot"), TWO_PLAYER("Two Player"), ONLINE("Play Online") }
@@ -64,6 +74,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val cloudAvailable: Boolean get() = history.cloud.available
     val cloudAccount: StateFlow<String?> get() = history.cloud.account
     val cloudName: StateFlow<String?> get() = history.cloud.profileName
+    val moveStyle: StateFlow<MoveStyle> = mrApp.settings.moveStyle.stateIn(viewModelScope, SharingStarted.Eagerly, MoveStyle.DEFAULT)
+    private val _showMoveStyles = MutableStateFlow(false)
+    val showMoveStyles: StateFlow<Boolean> = _showMoveStyles
     private val _showThemeSheet = MutableStateFlow(false)
     val showThemeSheet: StateFlow<Boolean> = _showThemeSheet
     private val _playMode = MutableStateFlow(PlayMode.BOT)
@@ -95,11 +108,71 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _authBusy = MutableStateFlow(false)
     val authBusy: StateFlow<Boolean> = _authBusy
 
+    /** The code typed into any Premium lock; it opens everything on this phone. */
+    val codeUnlock get() = mrApp.codeUnlock
+    private val _locked = MutableStateFlow<LockedFeature?>(null)
+    /** A locked feature was tapped: the unlock sheet is open for it. */
+    val lockedFeature: StateFlow<LockedFeature?> = _locked
+    fun askToUnlock(f: LockedFeature) { _locked.value = f }
+    fun closeUnlock() { _locked.value = null }
+
+    /** Two Player "Move badges": on only with a paid plan (or the code) and the player's switch. */
+    val twoPlayerBadges: StateFlow<Boolean> by lazy {
+        combine(mrApp.settings.twoPlayerBadges, tier) { on, t -> on && t.paid }.stateIn(viewModelScope, SharingStarted.Eagerly, mrApp.settings.twoPlayerBadges.value && tier.value.paid)
+    }
+    fun setTwoPlayerBadges(on: Boolean) {
+        if (on && !tier.value.paid) askToUnlock(LockedFeature("Move badges in Two Player", "Brilliant, Best, Book, Mistake and the other move types appear on the board after every move of both players.") { setTwoPlayerBadges(true) })
+        else mrApp.settings.setTwoPlayerBadges(on)
+    }
+    val gameClock: StateFlow<ClockPreset?> get() = mrApp.settings.gameClock
+    fun setGameClock(p: ClockPreset?) = mrApp.settings.setGameClock(p)
+
+    fun askForInsights() = askToUnlock(LockedFeature("Live insights", "Today's free game reviews are used up. Accuracy, move badges, hints, Game Summary and Game Review open again at midnight, or now with Premium."))
+
     private fun controller(mode: SessionMode) =
         WorkspaceController(
             ctx, viewModelScope, mode, sounds, history,
             timerEnabled = mrApp.settings.moveTimer, timerPreset = mrApp.settings.timerPreset,
+            coach = mrApp.settings.liveCoach, setCoach = mrApp.settings::setLiveCoach,
+            quota = mrApp.quota, onLocked = ::askForInsights,
+            insightsOn = if (mode != SessionMode.TWO_PLAYER) mrApp.settings.showMoveAccuracy
+                else combine(mrApp.settings.showMoveAccuracy, twoPlayerBadges) { a, b -> a || b }.stateIn(viewModelScope, SharingStarted.Eagerly, true),
+            gameClock = mrApp.settings.gameClock, onGameEnded = mrApp.ads::gameFinished,
         )
+
+    // ------------------------------------------------------------------ plans, daily reviews, ads
+
+    val tier: StateFlow<Tier> get() = mrApp.quota.tier
+    val shop: StateFlow<ShopState> get() = mrApp.entitlements.shop
+    val quota: StateFlow<QuotaStatus> get() = mrApp.quota.status
+    val ads get() = mrApp.ads
+    /** Debug builds only: pretend to own a plan. */
+    val debugTier get() = mrApp.debugTier
+    fun resetReviews() = mrApp.quota.resetForTesting()
+    fun buy(activity: Activity, plan: Tier) = mrApp.entitlements.buy(activity, plan)
+    private val _restoring = MutableStateFlow(false)
+    val restoring: StateFlow<Boolean> = _restoring
+    fun restorePurchases() {
+        if (_restoring.value) return
+        _restoring.value = true
+        viewModelScope.launch {
+            _message.value = mrApp.entitlements.restore()
+            _restoring.value = false
+        }
+    }
+
+    /** Games from Chess.com and Lichess. */
+    val gamesImport by lazy {
+        ImportController(viewModelScope, ReviewDatabase.get(ctx).imported(), ctx.getSharedPreferences("mrchess_import", android.content.Context.MODE_PRIVATE), { Connectivity.isOnline(ctx) })
+    }
+    fun reviewImported(g: PublicGame) {
+        viewModelScope.launch {
+            val t = withContext(Dispatchers.Default) { runCatching { GameTimeline.fromGame(Pgn.parse(g.pgn), atEnd = false).withTag(WorkspaceController.GAME_ID, g.id) }.getOrNull() }
+                ?: run { _message.value = "Could not open that game"; return@launch }
+            openReview(t, "${g.white} vs ${g.black}")
+            if (g.userSide == Side.BLACK && _reviewWs.value?.state?.value?.flipped == false) _reviewWs.value?.flip()
+        }
+    }
 
     /** ⋮ "Move timer" (Play Bot and Two Player think time); persisted. */
     val moveTimer: StateFlow<Boolean> get() = mrApp.settings.moveTimer
@@ -112,9 +185,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val showMoveAccuracy: StateFlow<Boolean> get() = mrApp.settings.showMoveAccuracy
     fun setShowMoveAccuracy(on: Boolean) = mrApp.settings.setShowMoveAccuracy(on)
 
+    /** ⋮ "Move predictions" (pre-move quality chips); persisted. */
+    val movePredictions: StateFlow<Boolean> get() = mrApp.settings.movePredictions
+    fun setMovePredictions(on: Boolean) = mrApp.settings.setMovePredictions(on)
+
     /** ⋮ "Show Move Hints" (legal-move dots in Play Bot and Two Player); persisted. */
     val showMoveHints: StateFlow<Boolean> get() = mrApp.settings.showMoveHints
     fun setShowMoveHints(on: Boolean) = mrApp.settings.setShowMoveHints(on)
+
+    /** "Live coach" on every board; persisted. */
+    val liveCoach: StateFlow<Boolean> get() = mrApp.settings.liveCoach
+    fun setLiveCoach(on: Boolean) = mrApp.settings.setLiveCoach(on)
+
+    /** How the Two Player board faces the players; persisted. */
+    val twoPlayerView: StateFlow<TwoPlayerView> get() = mrApp.settings.twoPlayerView
+    fun setTwoPlayerView(v: TwoPlayerView) { mrApp.settings.setTwoPlayerView(v); twoPlayer.setTwoPlayerView(v) }
+
+    val themeColor: StateFlow<ThemeColor> get() = mrApp.settings.themeColor
+    fun setThemeColor(c: ThemeColor) { mrApp.settings.setThemeColor(c); MrTokens.themeColor = c }
+    val language: StateFlow<AppLanguage> get() = mrApp.settings.language
+    fun setLanguage(l: AppLanguage) { mrApp.settings.setLanguage(l); AppLanguage.current = l }
+
+    private val _sheet = MutableStateFlow<InfoSheet?>(null)
+    /** Premium, Support & Payment, Help or About, open over any screen. */
+    val sheet: StateFlow<InfoSheet?> = _sheet
+    fun openSheet(s: InfoSheet) { _sheet.value = s }
+    fun closeSheet() { _sheet.value = null }
 
     val puzzles by lazy { PuzzleController(viewModelScope, mrApp.settings, sounds, onHistoryChanged = { }) }
 
@@ -128,8 +224,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The @username: the one the player chose, else a handle derived from the account name / e-mail. */
     val username: StateFlow<String> = combine(mrApp.settings.username, history.cloud.profileName, history.cloud.account) { u, n, e ->
-        u ?: Profile.defaultHandle(n, e)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, mrApp.settings.username.value ?: Profile.defaultHandle(null, null))
+        u ?: Profile.defaultHandle(n, e, mrApp.settings.guestNumber)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, mrApp.settings.username.value ?: Profile.defaultHandle(null, null, mrApp.settings.guestNumber))
 
     val profileStats: StateFlow<ProfileStats> = combine(mrApp.settings.puzzleHistory, mrApp.settings.onlineElo, saved) { ph, elo, games ->
         ProfileStats(puzzleRating = ph.elo, puzzleProvisional = ph.attempts < PuzzleRating.PROVISIONAL, onlineRating = elo,
@@ -154,7 +250,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val onlineController: OnlineController by lazy {
         OnlineController(ctx, viewModelScope, online, mrApp.settings, sounds, history, username, onReview = ::reviewOnline, onRatingChanged = ::pushProfileSoon,
-            onGameFinished = { opp, room -> profile.onGameFinished(opp, room) })
+            onGameFinished = { opp, room -> mrApp.ads.gameFinished(); profile.onGameFinished(opp, room) })
+    }
+
+    val leaderboard: LeaderboardController by lazy { LeaderboardController(ctx, viewModelScope, online, mrApp.settings) }
+    /** Joining needs an account, so that a rating belongs to one player and survives a new phone. */
+    fun setOnLeaderboard(on: Boolean) {
+        if (!Connectivity.isOnline(ctx)) { _message.value = Connectivity.OFFLINE_MESSAGE; return }
+        mrApp.settings.setOnLeaderboard(on); pushProfileSoon()
     }
 
     /** Puzzles, Learn and social state per account, synced to users/{uid}/data with an offline queue. */
@@ -209,9 +312,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         profileJob?.cancel()
         profileJob = viewModelScope.launch {
             kotlinx.coroutines.delay(1_500)
-            online.saveProfile(Profile.toCloud(username.value, mrApp.settings.puzzleHistory.value, mrApp.settings.onlineElo.value, mrApp.settings.onlineGames))
+            online.saveProfile(Profile.toCloud(username.value, mrApp.settings.puzzleHistory.value, mrApp.settings.onlineElo.value, mrApp.settings.onlineGames) + ("onLeaderboard" to mrApp.settings.onLeaderboard.value))
             // Public @username → uid entry, so friends can find and challenge this player.
-            kotlinx.coroutines.withTimeoutOrNull(15_000) { online.claimUsername(username.value, mrApp.settings.onlineElo.value) }
+            kotlinx.coroutines.withTimeoutOrNull(15_000) { online.claimUsername(username.value, mrApp.settings.onlineElo.value, mrApp.settings.onlineElo.value.takeIf { mrApp.settings.onLeaderboard.value && mrApp.settings.onlineGames > 0 }) }
+            leaderboard.changed(); if (_screen.value == Screen.LEADERBOARD) leaderboard.refresh()
         }
     }
 
@@ -221,6 +325,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val remote = online.loadProfile().getOrNull() ?: return
         val st = mrApp.settings
         (remote["username"] as? String)?.let { if (st.username.value == null) st.setUsername(it) }
+        (remote["onLeaderboard"] as? Boolean)?.let { if (!st.leaderboardAnswered) st.setOnLeaderboard(it) }
         // Puzzles, Learn and social state are merged by ProgressSync (users/{uid}/data).
         val games = (remote["onlineGames"] as? Number)?.toInt() ?: 0
         if (games > st.onlineGames) (remote["onlineElo"] as? Number)?.toInt()?.let { st.setOnlineElo(it, games) }
@@ -237,16 +342,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         openReview(t.toStart(), title)
     }
     val play = controller(SessionMode.PLAY_AI)
-    val twoPlayer = controller(SessionMode.TWO_PLAYER).also { it.newTwoPlayerGame() }
+    val twoPlayer = controller(SessionMode.TWO_PLAYER).also { it.newTwoPlayerGame(); it.setTwoPlayerView(mrApp.settings.twoPlayerView.value) }
 
     /** Learn tab: Classic Basics, Practice (positions against the bot) and Opening Practice. */
     val learn by lazy {
         LearnController(
             viewModelScope, sounds, mrApp.settings.progress,
-            practice = WorkspaceController(ctx, viewModelScope, SessionMode.PLAY_AI, sounds, history, thinkTime = false),
+            practice = WorkspaceController(ctx, viewModelScope, SessionMode.PLAY_AI, sounds, history, thinkTime = false,
+                coach = mrApp.settings.liveCoach, setCoach = mrApp.settings::setLiveCoach),
             initialTab = LearnTab.byId(mrApp.settings.learnTab),
             onTabChanged = { mrApp.settings.learnTab = it.id },
             onChanged = { activate() },
+            premium = tier.map { it.paid }, onLocked = ::askToUnlock,
         )
     }
     private val _importWs = MutableStateFlow<WorkspaceController?>(null)
@@ -265,8 +372,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Cold start: the saved default bot (SharedPreferences, read synchronously) is set up
         // before the first frame, so the header, the engine strength and the New Game slider all
         // start at the saved Elo instead of flashing 1500.
+        MrTokens.themeColor = mrApp.settings.themeColor.value
+        AppLanguage.current = mrApp.settings.language.value
         val d = mrApp.settings.readBotDefaults()
         play.newGame(if (d.saved) d.color.resolve() else Side.WHITE, d.elo)
+        mrApp.settings.openGame(PlayMode.BOT.name)?.let(play::resume)
+        mrApp.settings.openGame(PlayMode.TWO_PLAYER.name)?.let(twoPlayer::resume)
         activate()
         viewModelScope.launch {
             // Defaults saved by 1.6 or earlier live in DataStore: copy them over once.
@@ -281,16 +392,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             history.requestSync() // background, and skipped while offline
         }
         viewModelScope.launch { soundPack.collect { sounds.pack = it } }
+        viewModelScope.launch { mrApp.entitlements.messages.collect { _message.value = it } }
+        mrApp.quota.refresh()
+        mrApp.entitlements.refresh() // silent: restores the plan at every launch
     }
+
+    private var helpFrom = Screen.MORE
 
     fun go(s: Screen) {
         if (s == Screen.LEARN) learnStarted = true
         val was = _screen.value
+        if (s == Screen.HELP && was != Screen.HELP) helpFrom = if (was == Screen.SETTINGS) was else Screen.MORE
         _screen.value = s
         narrator.stop()
         activate()
         if (s == Screen.PUZZLES && was != Screen.PUZZLES) puzzles.onOpened()
     }
+
+    private val _tour = MutableStateFlow<TourStep?>(null)
+    /** The walkthrough's current step; null while it isn't running. */
+    val tour: StateFlow<TourStep?> = _tour
+    /** After the welcome screen, once; a file or link that opened the app comes first. */
+    fun tourIfNew() { if (!mrApp.settings.tourSeen && _screen.value == Screen.PLAY && _tour.value == null) startTour() }
+    fun startTour() { setPlayMode(PlayMode.BOT); showTour(TourStep.WELCOME) }
+    fun tourNext() { _tour.value?.let { s -> TourStep.entries.getOrNull(s.ordinal + 1)?.let(::showTour) ?: endTour() } }
+    fun tourBack() { _tour.value?.let { s -> TourStep.entries.getOrNull(s.ordinal - 1)?.let(::showTour) } }
+    fun endTour() { mrApp.settings.tourSeen = true; _tour.value = null; go(Screen.PLAY) }
+    private fun showTour(s: TourStep) { if (_screen.value != s.screen) go(s.screen); _tour.value = s }
 
     /** Only the visible session may use the engine. */
     private fun activate() {
@@ -308,8 +436,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (appVisible == v) return
         appVisible = v
         activate()
-        if (v) progressSync.requestSync()
+        if (!v) {
+            // Android may close the app from here on without another word.
+            mrApp.settings.keepGame(PlayMode.BOT.name, play.keep())
+            mrApp.settings.keepGame(PlayMode.TWO_PLAYER.name, twoPlayer.keep())
+        }
+        if (v) {
+            progressSync.requestSync()
+            mrApp.quota.refresh() // a new day may have begun
+            mrApp.entitlements.refresh()
+        }
     }
+
+    private val _voiceSheet = MutableStateFlow(false)
+    /** The coach's voices: listen, download, switch, delete. */
+    val showVoiceSheet: StateFlow<Boolean> = _voiceSheet
+    fun openVoiceSheet() { narrator.stop(); _voiceSheet.value = true }
+    fun closeVoiceSheet() { _voiceSheet.value = false }
 
     fun openSoundSheet() { _showSoundSheet.value = true }
     fun closeSoundSheet() { _showSoundSheet.value = false }
@@ -318,6 +461,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { mrApp.settings.setSoundPack(p) }
     }
 
+    fun openMoveStyles() { _showMoveStyles.value = true }
+    fun closeMoveStyles() { _showMoveStyles.value = false }
+    fun setMoveStyle(s: MoveStyle) { viewModelScope.launch { mrApp.settings.setMoveStyle(s) } }
+
     fun openThemeSheet() { _showThemeSheet.value = true }
     fun closeThemeSheet() { _showThemeSheet.value = false }
     fun setBoardTheme(t: BoardTheme) {
@@ -325,7 +472,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _showThemeSheet.value = false
     }
 
-    fun downloadNaturalVoice() = narrator.installVoiceData(ctx)
 
     fun clearMessage() { _message.value = null }
 
@@ -464,6 +610,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun importImage(uri: Uri) {
+        gamesImport.setSource(ImportSource.MANUAL)
         _screen.value = Screen.IMPORT
         closeImported()
         _import.update { it.copy(recognizing = true, recognition = null, error = null) }
@@ -526,6 +673,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var reviewOrigin: ReviewOrigin? = null
 
     private fun openReview(t: GameTimeline, title: String, recordId: String? = null, origin: ReviewOrigin? = currentOrigin()) {
+        // The daily limit is checked here once for every way into Review.
+        if (!mrApp.quota.allows(t.tags[WorkspaceController.GAME_ID] ?: WorkspaceController.gameIdOf(t))) { askForInsights(); return }
         reviewOrigin = origin
         _reviewWs.value?.setActive(false)
         val c = controller(SessionMode.POST_GAME_REVIEW)
@@ -565,6 +714,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * came from; from any other tab back to Play. Returns false only on the Play root.
      */
     fun onBack(): Boolean {
+        if (_showMoveStyles.value) { closeMoveStyles(); return true }
         if (_showThemeSheet.value) { closeThemeSheet(); return true }
         if (_showSoundSheet.value) { closeSoundSheet(); return true }
         activeWorkspace()?.let { ws ->
@@ -574,14 +724,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         when (_screen.value) {
             Screen.PLAY -> return false
-            Screen.REVIEW -> if (_reviewWs.value != null) leaveReview() else go(Screen.PLAY)
-            Screen.IMPORT -> if (_importWs.value != null) closeImported() else go(Screen.PLAY)
+            Screen.REVIEW -> if (_reviewWs.value != null) leaveReview() else go(Screen.MORE)
+            Screen.IMPORT -> if (_importWs.value != null) closeImported() else go(Screen.MORE)
             Screen.LEARN -> {
                 val l = learn.state.value
-                if (l.boardOpen || l.chapter != null) learn.back() else go(Screen.PLAY)
+                if (l.boardOpen) learn.back() else go(Screen.PLAY)
             }
             Screen.TV -> if (!tv.state.value.featured) tv.watchFeatured() else go(Screen.PLAY)
-            Screen.PUZZLES -> go(Screen.PLAY)
+            Screen.SETTINGS -> go(Screen.MORE)
+            Screen.HELP -> go(helpFrom)
+            Screen.LEADERBOARD -> go(Screen.MORE)
+            Screen.PUZZLES, Screen.MORE -> go(Screen.PLAY)
         }
         return true
     }
@@ -599,7 +752,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val st = c.state.value
         if (st.timeline.nodes.isEmpty()) return
         openReview(st.timeline.toStart(), st.title)
-        if (fromMove1) _reviewWs.value?.startReview()
+        if (fromMove1 && _screen.value == Screen.REVIEW) _reviewWs.value?.startReview()
     }
 
     override fun onCleared() {

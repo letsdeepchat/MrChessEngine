@@ -18,6 +18,12 @@ playServicesAuth = "21.2.0"
 googleid = "1.1.1"
 googleServices = "4.4.2"
 robolectric = "4.14.1"
+# Google Play Billing (one-time and subscription purchases), AdMob and its consent form.
+# play-services-ads: 25.1.0 is the newest release Kotlin 2.1 can read (25.3+ carries Kotlin 2.3 metadata).
+billing = "9.2.1"
+playServicesAds = "25.1.0"
+ump = "4.0.0"
+commonsCompress = "1.28.0"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -51,6 +57,10 @@ play-services-auth = { module = "com.google.android.gms:play-services-auth", ver
 credentials-play = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
 googleid = { module = "com.google.android.libraries.identity.googleid:googleid", version.ref = "googleid" }
 kotlinx-coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutines" }
+play-billing = { module = "com.android.billingclient:billing", version.ref = "billing" }
+play-services-ads = { module = "com.google.android.gms:play-services-ads", version.ref = "playServicesAds" }
+commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commonsCompress" }
+ump = { module = "com.google.android.ump:user-messaging-platform", version.ref = "ump" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

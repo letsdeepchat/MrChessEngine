@@ -1,4 +1,5 @@
 import java.io.File
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -22,6 +23,13 @@ val webClientId: String = if (!cloudSyncEnabled) "" else runCatching {
         .firstOrNull { (it["client_type"] as? Number)?.toInt() == 3 }?.get("client_id") as? String
 }.getOrNull() ?: ""
 
+// Values that don't belong in the repository: environment variable, -P property or local.properties, in that order.
+val localProps = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load) }
+fun config(name: String): String = System.getenv(name) ?: findProperty(name) as String? ?: localProps.getProperty(name) ?: ""
+
+// Google's public sample ids: they only ever serve test ads (developers.google.com/admob/android/test-ads).
+val testAdMobApp = "ca-app-pub-3940256099942544~3347511713"
+
 android {
     namespace = "com.mrchess.app"
     compileSdk = 36
@@ -30,12 +38,15 @@ android {
         applicationId = "com.mrchess.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 25
-        versionName = "1.15.5"
+        versionCode = 32
+        versionName = "1.21.1"
         buildConfigField("boolean", "CLOUD_SYNC", cloudSyncEnabled.toString())
         buildConfigField("String", "WEB_CLIENT_ID", "\"$webClientId\"")
+        // Sent in the User-Agent of Chess.com and Lichess imports, so the sites can reach the maker of the app.
+        buildConfigField("String", "API_CONTACT", "\"${config("MRCHESS_API_CONTACT").ifEmpty { "https://play.google.com/store/apps/details?id=com.mrchess.app" }}\"")
         // Stockfish is built for arm64 only (see scripts/build_stockfish_android.sh).
-        ndk { abiFilters += "arm64-v8a" }
+        // -Pmrchess.abi=x86_64 makes a build for emulators, with an engine for that processor in jniLibs/x86_64.
+        ndk { abiFilters += (findProperty("mrchess.abi") as String?) ?: "arm64-v8a" }
     }
 
     signingConfigs {
@@ -50,8 +61,18 @@ android {
     }
 
     buildTypes {
-        debug { signingConfig = signingConfigs.getByName("sideload") }
+        debug {
+            signingConfig = signingConfigs.getByName("sideload")
+            // Always Google's test ads, whatever is configured: live ids must never be used while testing.
+            manifestPlaceholders["admobAppId"] = testAdMobApp
+            buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-3940256099942544/9214589741\"")
+            buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"ca-app-pub-3940256099942544/1033173712\"")
+        }
         release {
+            // Without your own ids the release shows no ads (the SDK still needs a valid app id to start).
+            manifestPlaceholders["admobAppId"] = config("MRCHESS_ADMOB_APP_ID").ifEmpty { testAdMobApp }
+            buildConfigField("String", "ADMOB_BANNER_ID", "\"${config("MRCHESS_ADMOB_BANNER_ID")}\"")
+            buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"${config("MRCHESS_ADMOB_INTERSTITIAL_ID")}\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -67,7 +88,7 @@ android {
     buildFeatures { compose = true; buildConfig = true }
 
     packaging {
-        // The engine runs as a separate process, so its "lib" must be extracted to nativeLibraryDir.
+        // The engine and the voice run as separate processes, so their "libs" must be extracted to nativeLibraryDir.
         jniLibs { useLegacyPackaging = true }
     }
 
@@ -77,7 +98,7 @@ android {
         unitTests.isIncludeAndroidResources = true
         // One process per test class, like a real app start: AndroidX's view-model factory, DataStore and
         // the engine are process-wide singletons that would otherwise keep the previous test's Application.
-        unitTests.all { it.setForkEvery(1) }
+        unitTests.all { it.setForkEvery(1); it.maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3) }
     }
 }
 
@@ -108,6 +129,11 @@ dependencies {
     ksp(libs.room.compiler)
     implementation(libs.datastore.preferences)
     if (cloudSyncEnabled) implementation(project(":cloudsync"))
+    implementation(libs.play.billing)
+    implementation(libs.play.services.ads)
+    implementation(libs.ump)
+    // bzip2, for the coach voices the player downloads (VoiceStore).
+    implementation(libs.commons.compress)
     // JVM tests of the real activity, board sessions and board gestures (Robolectric, test-only).
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

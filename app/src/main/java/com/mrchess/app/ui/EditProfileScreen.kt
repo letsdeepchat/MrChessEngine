@@ -1,5 +1,9 @@
 package com.mrchess.app.ui
 
+import com.mrchess.app.ui.theme.GradientButton
+import com.mrchess.app.ui.theme.SecondaryButton
+import com.mrchess.app.ui.theme.DestructiveButton
+import com.mrchess.app.ui.theme.ButtonLabel
 import com.mrchess.app.ui.theme.MrTokens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,7 +38,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -43,13 +46,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.mrchess.app.ui.theme.MrSwitch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -151,13 +152,13 @@ fun EditProfileScreen(
                 title = { Text("Edit Profile") },
                 navigationIcon = { IconButton(onClick = c::closeEditor) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
-                    TextButton(
-                        enabled = !saving && check !is UsernameCheck.Error && birthError == null && !preparing,
+                    GradientButton(
+                        loading = saving, enabled = check !is UsernameCheck.Error && birthError == null && !preparing,
                         onClick = {
                             saving = true
                             c.save(ProfileEdit(name, displayName, bio, country, birth, showAge, avatar, newPhoto)) { e -> saving = false; error = e }
                         },
-                    ) { Text(if (saving) "Saving…" else "Save", fontWeight = FontWeight.Bold) }
+                    ) { ButtonLabel(if (saving) "Saving…" else "Save") }
                 },
             )
             Column(
@@ -180,7 +181,7 @@ fun EditProfileScreen(
                         }
                     }
                 }
-                TextButton(onClick = { avatarMenu = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Change profile picture") }
+                SecondaryButton(onClick = { avatarMenu = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) { ButtonLabel("Change profile picture") }
 
                 // ---- identity
                 OutlinedTextField(
@@ -220,7 +221,7 @@ fun EditProfileScreen(
                         Text("Show age on public profile", style = MaterialTheme.typography.bodyLarge)
                         Text("Only your age is shown, never the date.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(showAge, { showAge = it }, enabled = birthDate != null && birthError == null)
+                    MrSwitch(showAge, { showAge = it }, enabled = birthDate != null && birthError == null)
                 }
 
                 HorizontalDivider()
@@ -236,7 +237,7 @@ fun EditProfileScreen(
         title = { Text("Profile picture") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { avatarMenu = false; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.fillMaxWidth()) {
+                GradientButton(onClick = { avatarMenu = false; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Choose a photo")
                 }
                 Text("Or pick an avatar", style = MaterialTheme.typography.labelLarge)
@@ -250,12 +251,12 @@ fun EditProfileScreen(
                         )
                     }
                 }
-                OutlinedButton(onClick = { avatar = Avatars.INITIALS; newPhoto = null; avatarMenu = false }, modifier = Modifier.fillMaxWidth()) {
+                SecondaryButton(onClick = { avatar = Avatars.INITIALS; newPhoto = null; avatarMenu = false }, modifier = Modifier.fillMaxWidth()) {
                     Text("Remove photo (use initials)")
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { avatarMenu = false }) { Text("Close") } },
+        confirmButton = { GradientButton(onClick = { avatarMenu = false }) { ButtonLabel("Close") } },
     )
 
     // Crop preview: the photo as it will be saved (centre square, shown round and square).
@@ -273,8 +274,8 @@ fun EditProfileScreen(
                     Text("Cropped to the centre square, ${bytes.size / 1024} KB.", style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { Button(onClick = { newPhoto = bytes; avatar = Avatars.PHOTO; pendingPhoto = null }) { Text("Use photo") } },
-            dismissButton = { TextButton(onClick = { pendingPhoto = null }) { Text("Cancel") } },
+            confirmButton = { GradientButton(onClick = { newPhoto = bytes; avatar = Avatars.PHOTO; pendingPhoto = null }) { ButtonLabel("Use photo") } },
+            dismissButton = { SecondaryButton(onClick = { pendingPhoto = null }) { ButtonLabel("Cancel") } },
         )
     }
 
@@ -292,16 +293,16 @@ fun EditProfileScreen(
         DatePickerDialog(
             onDismissRequest = { datePicker = false },
             confirmButton = {
-                TextButton(onClick = {
+                GradientButton(onClick = {
                     state.selectedDateMillis?.let { ms -> birth = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString() }
                     datePicker = false
-                }) { Text("OK") }
+                }) { ButtonLabel("OK") }
             },
-            dismissButton = { TextButton(onClick = { datePicker = false }) { Text("Cancel") } },
+            dismissButton = { SecondaryButton(onClick = { datePicker = false }) { ButtonLabel("Cancel") } },
         ) { DatePicker(state) }
     }
 
-    error?.let { m -> AlertDialog(onDismissRequest = { error = null }, confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } }, text = { Text(m) }) }
+    error?.let { m -> AlertDialog(onDismissRequest = { error = null }, confirmButton = { GradientButton(onClick = { error = null }) { ButtonLabel("OK") } }, text = { Text(m) }) }
 }
 
 private fun formatDate(ms: Long): String =
@@ -318,7 +319,7 @@ private fun PickerField(label: String, value: String, onClick: () -> Unit, onCle
                 Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(value, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            onClear?.let { TextButton(onClick = it) { Text("Clear") } }
+            onClear?.let { DestructiveButton(onClick = it) { ButtonLabel("Clear") } }
         }
     }
 }
@@ -360,6 +361,6 @@ private fun CountryDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { SecondaryButton(onClick = onDismiss) { ButtonLabel("Cancel") } },
     )
 }

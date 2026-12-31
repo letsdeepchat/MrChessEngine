@@ -5,11 +5,14 @@ import com.mrchess.app.data.ProgressStore
 import com.mrchess.core.learn.Chapter
 import com.mrchess.core.learn.CustomOpening
 import com.mrchess.core.learn.Curriculum
+import com.mrchess.core.learn.LearnAccess
 import com.mrchess.core.learn.LearnProgress
 import com.mrchess.core.learn.LearnTrack
 import com.mrchess.core.learn.Lesson
 import com.mrchess.core.learn.OpeningDrill
 import com.mrchess.core.learn.OpeningLine
+import com.mrchess.core.review.OpeningTracker
+import com.mrchess.core.learn.OpeningCatalog
 import com.mrchess.core.learn.OpeningMoves
 import com.mrchess.core.learn.PracticeJudge
 import com.mrchess.core.learn.PracticeTarget
@@ -22,9 +25,11 @@ import com.mrchess.core.rules.Side
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -47,6 +52,8 @@ data class LessonRun(
     val position: Position = Position.fromFen(lesson.tasks[0].fen),
     val lastMove: Move? = null,
     val done: Boolean = false,
+    /** Exercises answered with Show Solution and not yet solved by the player: the lesson isn't complete with them. */
+    val shown: Set<Int> = emptySet(),
 ) {
     val current get() = lesson.tasks[task]
     val last: Boolean get() = task == lesson.tasks.lastIndex
@@ -78,8 +85,6 @@ data class LearnUiState(
     val tab: LearnTab = LearnTab.FUNDAMENTALS,
     /** Openings tab: White or Black repertoire. */
     val openingSide: Side = Side.WHITE,
-    /** Chapter opened from a journey (its lesson list), if any. */
-    val chapter: Chapter? = null,
     val lesson: LessonRun? = null,
     val drill: OpeningDrill? = null,
     /** Opening of the drill position, from the book (changes as the line goes deeper). */
@@ -94,7 +99,12 @@ data class LearnUiState(
     val message: String? = null,
     val good: Boolean? = null,
     val progress: LearnProgress = LearnProgress(),
+    /** All sections are open: a paid plan, or the unlock code. */
+    val unlocked: Boolean = false,
 ) {
+    fun isOpen(c: Chapter) = unlocked || LearnAccess.isFree(c)
+    fun isOpen(l: OpeningLine, side: Side) = unlocked || LearnAccess.isFree(l, side)
+
     val practice get() = practiceLesson?.second?.practice
     /** A board is on screen (the screen stays on). */
     val boardOpen: Boolean get() = lesson != null || drill != null || practiceLesson != null || editor != null
@@ -115,6 +125,10 @@ class LearnController(
     initialTab: LearnTab,
     private val onTabChanged: (LearnTab) -> Unit,
     private val onChanged: () -> Unit,
+    /** A plan that includes all of Learn. */
+    premium: Flow<Boolean>,
+    /** A locked section was tapped: the app's one unlock sheet opens. */
+    private val onLocked: (LockedFeature) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(LearnUiState(tab = initialTab, progress = store.learn.value))
     val state: StateFlow<LearnUiState> = _state
@@ -124,6 +138,7 @@ class LearnController(
 
     init {
         scope.launch { store.learn.collect { p -> _state.update { it.copy(progress = p) } } }
+        scope.launch { premium.collect { p -> _state.update { it.copy(unlocked = p) } } }
         // Practice lessons complete when their goal is reached on the board.
         scope.launch {
             practice.state.map { it.timeline }.distinctUntilChanged().collect { t ->
@@ -146,38 +161,49 @@ class LearnController(
 
     fun setTab(t: LearnTab) {
         if (t == s.tab) return
-        _state.update { it.copy(tab = t, chapter = null) }
+        _state.update { it.copy(tab = t) }
         onTabChanged(t)
     }
 
     fun setOpeningSide(side: Side) = _state.update { it.copy(openingSide = side) }
 
-    fun openChapter(c: Chapter) = _state.update { it.copy(chapter = c) }
-
     fun clearMessage() = _state.update { it.copy(message = null, good = null) }
 
-    /** Back: from a board to its list, from a chapter to its journey. */
+    /** Back: from a board to its journey. */
     fun back() {
         job?.cancel()
         val st = s
         _state.update {
             if (st.boardOpen) it.copy(lesson = null, drill = null, practiceLesson = null, practiceDone = false, editor = null, selected = null, targets = emptySet(), hintSquare = null, message = null, good = null)
-            else it.copy(chapter = null)
+            else it
         }
         onChanged()
     }
 
     /** "Continue" on a journey: the exact next unfinished lesson. */
     fun continueTrack(track: LearnTrack) {
-        val (c, l) = s.progress.nextLesson(track) ?: return
+        val (c, l) = s.progress.nextLesson(track, s::isOpen) ?: return
         openLesson(c, l)
     }
 
+    /** The unlock sheet for a section that needs Premium; [then] runs once it is open. */
+    fun askToUnlock(section: String, then: () -> Unit = {}) = onLocked(LockedFeature(
+        section, "Section 1 of Fundamentals, Openings and Endgames is free. Every later section comes with any Premium plan. Your own openings are always free.", then,
+    ))
+
+    private fun whenUnlocked(go: () -> Unit) { scope.launch { state.first { it.unlocked }; go() } }
+
+    fun resetProgress() {
+        store.updateLearn { it.reset(now()) }
+        _state.update { it.copy(message = "Learn progress is back to the start. Your own openings are kept.", good = null) }
+    }
+
     fun openLesson(c: Chapter, l: Lesson) {
+        if (!s.isOpen(c)) { askToUnlock(c.title) { whenUnlocked { openLesson(c, l) } }; return }
         store.updateLearn { it.touch(c.track, c.key(l), now()) }
         if (l.practice != null) startPractice(c, l)
         else _state.update {
-            it.copy(chapter = c, lesson = LessonRun(c, l), selected = null, targets = emptySet(), hintSquare = null, message = null, good = null)
+            it.copy(lesson = LessonRun(c, l), selected = null, targets = emptySet(), hintSquare = null, message = null, good = null)
         }
     }
 
@@ -185,9 +211,17 @@ class LearnController(
 
     fun nextTask() {
         val run = s.lesson ?: return
+        if (run.last && run.shown.isNotEmpty()) {
+            val i = run.shown.min()
+            _state.update {
+                it.copy(lesson = run.copy(task = i, position = Position.fromFen(run.lesson.tasks[i].fen), lastMove = null, done = false),
+                    selected = null, targets = emptySet(), hintSquare = null, message = "Now solve it without the solution to complete the lesson.", good = null)
+            }
+            return
+        }
         if (run.last) {
             store.updateLearn { it.complete(run.key, now()) }
-            // Straight on to the next lesson of the chapter, or back to the chapter when it is finished.
+            // Straight on to the next lesson of the chapter, or back to the journey when it is finished.
             val next = run.chapter.lessons.getOrNull(run.number)
             if (next != null && next.practice == null) {
                 openLesson(run.chapter, next)
@@ -217,6 +251,34 @@ class LearnController(
         _state.update { it.copy(message = "Hint: ${run.current.hint}", good = null) }
     }
 
+    /** Plays an accepted move of the exercise and explains it. */
+    fun lessonSolution() {
+        val run = s.lesson ?: return
+        if (run.done) return
+        val m = run.position.legalMoves().firstOrNull { run.current.goal.accepts(run.position, it) } ?: return
+        val san = run.position.toSan(m)
+        playSound(run.position, m)
+        _state.update {
+            it.copy(lesson = run.copy(position = run.position.play(m), lastMove = m, done = true, shown = run.shown + run.task), selected = null, targets = emptySet(),
+                hintSquare = null, message = "Solution: $san. ${run.current.success}", good = null)
+        }
+    }
+
+    val hasPreviousTask: Boolean get() = s.lesson?.let { it.task > 0 || previousLesson(it) != null } == true
+
+    private fun previousLesson(run: LessonRun): Lesson? =
+        run.chapter.lessons.take(run.number - 1).lastOrNull { it.practice == null }
+
+    /** The exercise before this one; from a lesson's first exercise, the lesson before it in the section. */
+    fun previousTask() {
+        val run = s.lesson ?: return
+        val to = if (run.task > 0) run.copy(task = run.task - 1) else LessonRun(run.chapter, previousLesson(run) ?: return)
+        _state.update {
+            it.copy(lesson = to.copy(position = Position.fromFen(to.current.fen), lastMove = null, done = false),
+                selected = null, targets = emptySet(), hintSquare = null, message = null, good = null)
+        }
+    }
+
     // ------------------------------------------------------------------ practice lessons
 
     private fun startPractice(c: Chapter, l: Lesson) {
@@ -226,7 +288,7 @@ class LearnController(
         ))
         practice.newGame(p.side, PRACTICE_ELO)
         practice.load(t, p.title)
-        _state.update { it.copy(chapter = c, practiceLesson = c to l, practiceDone = false, message = p.goal + " " + p.tip, good = null) }
+        _state.update { it.copy(practiceLesson = c to l, practiceDone = false, message = p.goal + " " + p.tip, good = null) }
         onChanged()
     }
 
@@ -235,6 +297,7 @@ class LearnController(
     // ------------------------------------------------------------------ opening drills
 
     fun startDrill(line: OpeningLine, side: Side = line.side) {
+        if (!s.isOpen(line, side)) { askToUnlock(line.family) { whenUnlocked { startDrill(line, side) } }; return }
         job?.cancel()
         _state.update {
             it.copy(drill = OpeningDrill(line, side), drillOpening = null, selected = null, targets = emptySet(), hintSquare = null,
@@ -265,6 +328,40 @@ class LearnController(
         if (!d.userTurn) return
         _state.update { it.copy(hintSquare = d.expected?.from, selected = null, targets = emptySet(), message = "Hint: move the highlighted piece.", good = null) }
     }
+
+    /** Plays the main-line move for the player; the run then no longer counts as a clean one. */
+    fun drillSolution() {
+        val d = s.drill ?: return
+        if (!d.userTurn) return
+        val m = d.expected ?: return
+        val before = d.position
+        val (next, outcome) = d.copy(misses = d.misses + 1).userMove(m)
+        playSound(before, m)
+        _state.update {
+            it.copy(drill = next, selected = null, targets = emptySet(), hintSquare = null, message = "Main line: ${before.toSan(m)}.", good = null,
+                drillOpening = OpeningBook.lookup(next.position) ?: it.drillOpening)
+        }
+        if (outcome == OpeningDrill.Outcome.COMPLETE) complete(next) else scheduleDrillReply()
+    }
+
+    /** Back to the player's previous move of the line. */
+    fun drillPrevious() {
+        val to = s.drill?.previousTurn() ?: return
+        job?.cancel()
+        _state.update {
+            it.copy(drill = to, drillOpening = to.line.moves.take(to.ply).fold(GameTimeline()) { t, u -> t.play(Move.fromUci(u)) }.let { t -> OpeningTracker.at(t) }, selected = null, targets = emptySet(), hintSquare = null,
+                message = "Your move as ${to.userSide.label}.", good = null)
+        }
+    }
+
+    /** The line after this one in the same repertoire (built-in lines, else the player's own). */
+    val nextLine: OpeningLine? get() {
+        val d = s.drill ?: return null
+        val all = if (d.line.id.startsWith("custom:")) s.progress.customFor(d.userSide).map { it.toLine() } else OpeningCatalog.forSide(d.userSide)
+        return all.getOrNull(all.indexOfFirst { it.id == d.line.id } + 1)
+    }
+
+    fun drillNextLine() { val d = s.drill ?: return; nextLine?.let { startDrill(it, d.userSide) } }
 
     private fun complete(d: OpeningDrill) {
         store.updateLearn { it.lineCompleted(d.line.id, d.userSide, d.misses, now()) }
@@ -371,7 +468,7 @@ class LearnController(
             if (task.goal.accepts(run.position, m)) {
                 playSound(run.position, m)
                 _state.update {
-                    it.copy(lesson = run.copy(position = run.position.play(m), lastMove = m, done = true), hintSquare = null, message = task.success, good = true)
+                    it.copy(lesson = run.copy(position = run.position.play(m), lastMove = m, done = true, shown = run.shown - run.task), hintSquare = null, message = task.success, good = true)
                 }
             } else {
                 sounds.play(BoardSoundManager.Sfx.CHECK)
