@@ -199,6 +199,8 @@ object MrTokens {
 
     /** Tonal fill for chips / badges: 16 % of the accent. */
     fun tonal(accent: Color): Color = accent.copy(alpha = 0.16f)
+    /** The same tint over the card colour: a clean, opaque banner whatever is behind it. */
+    fun wash(accent: Color): Color = lerp(BgSurface, accent, 0.14f)
     /** Matching tonal border: 30 % of the accent. */
     fun tonalBorder(accent: Color): BorderStroke = BorderStroke(1.dp, accent.copy(alpha = 0.30f))
 }

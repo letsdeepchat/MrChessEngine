@@ -180,10 +180,19 @@ class SettingsRepository(private val context: Context) {
 
     // ------------------------------------------------------------------ profile & online
 
+    /** The digits of a guest's "player1234": drawn once, so the name is the same at every start. */
+    val guestNumber: Int by lazy {
+        prefs.getInt(KEY_GUEST, 0).takeIf { it > 0 } ?: (1000..9999).random().also { prefs.edit().putInt(KEY_GUEST, it).commit() }
+    }
+
     private val _username = MutableStateFlow(prefs.getString(KEY_USERNAME, null))
     /** The player's chosen @username (null: not chosen yet, a default is derived from the account). */
     val username: StateFlow<String?> = _username
     fun setUsername(name: String) { prefs.edit().putString(KEY_USERNAME, name).commit(); _username.value = name }
+
+    /** The unfinished local game of a play mode, see WorkspaceController.keep(). */
+    fun openGame(mode: String): String? = prefs.getString(KEY_OPEN_GAME + mode, null)
+    fun keepGame(mode: String, game: String?) { prefs.edit().putString(KEY_OPEN_GAME + mode, game).commit() }
 
     private val _onlineElo = MutableStateFlow(prefs.getInt(KEY_ONLINE_ELO, Elo.ONLINE_START))
     val onlineElo: StateFlow<Int> = _onlineElo
@@ -259,6 +268,8 @@ class SettingsRepository(private val context: Context) {
         private const val KEY_LANGUAGE = "app_language"
         private const val KEY_ON_BOARD = "on_leaderboard"
         private const val KEY_USERNAME = "username"
+        private const val KEY_OPEN_GAME = "open_game_"
+        private const val KEY_GUEST = "guest_number"
         private const val KEY_ONLINE_ELO = "online_elo"
         private const val KEY_ONLINE_GAMES = "online_games_played"
         private const val KEY_RATED_GAMES = "online_rated_game_ids"

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import com.mrchess.app.ui.FitSmallPhone
 import com.mrchess.app.ui.theme.MrChessTheme
 import com.mrchess.app.ui.theme.BottomTab
 import com.mrchess.app.ui.theme.MrBottomBar
@@ -118,7 +119,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             // Light pink and white unless another theme was picked (see ui/theme/MrChessTheme.kt).
-            MrChessTheme {
+            MrChessTheme { FitSmallPhone {
               val moveStyle by vm.moveStyle.collectAsStateWithLifecycle()
               val boardTheme by vm.boardTheme.collectAsStateWithLifecycle()
               CompositionLocalProvider(LocalBoardTheme provides boardTheme, LocalMoveStyle provides moveStyle, LocalCodeUnlock provides vm.codeUnlock) {
@@ -348,7 +349,7 @@ class MainActivity : ComponentActivity() {
                     AlertDialog(onDismissRequest = vm::clearMessage, confirmButton = { GradientButton(onClick = vm::clearMessage) { ButtonLabel("OK") } }, text = { Text(m) })
                 }
               }
-            }
+            } }
         }
     }
 

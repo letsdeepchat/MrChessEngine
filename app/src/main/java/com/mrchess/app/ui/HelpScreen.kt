@@ -48,8 +48,8 @@ internal class HelpTopic(val title: String, val items: List<Pair<String, String>
 internal val HelpTopics = listOf(
     HelpTopic("Moves and accuracy", listOf(
         "What do the move badges mean?" to
-            "The engine compares every move with its own best one. ★ Best: the strongest move. 👍 Excellent and ✓ Good: nearly as strong. ! Great: the only move that keeps the position. !! Brilliant: a sound sacrifice. 📖 Book: a known opening move. " +
-            "?! Inaccuracy, ? Mistake and ?? Blunder give away a little, a lot or the game. ❌ Miss: a chance to win that was not taken.",
+            "The engine compares every move with its own best one.\n!! Brilliant: a sound sacrifice\n! Great: the only move that keeps the position\n★ Best: the strongest move\n👍 Excellent and ✓ Good: nearly as strong\n📖 Book: a known opening move\n" +
+            "?! Inaccuracy, ? Mistake and ?? Blunder: give away a little, a lot or the game\n❌ Miss: a chance to win that was not taken",
         "How is accuracy % calculated?" to
             "Every move is scored by how much of your winning chances it keeps, from 100% down to 0. The game's accuracy is an average in which bad moves weigh more and book moves less, so a few blunders pull it down.",
         "A badge is missing" to

@@ -224,8 +224,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The @username: the one the player chose, else a handle derived from the account name / e-mail. */
     val username: StateFlow<String> = combine(mrApp.settings.username, history.cloud.profileName, history.cloud.account) { u, n, e ->
-        u ?: Profile.defaultHandle(n, e)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, mrApp.settings.username.value ?: Profile.defaultHandle(null, null))
+        u ?: Profile.defaultHandle(n, e, mrApp.settings.guestNumber)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, mrApp.settings.username.value ?: Profile.defaultHandle(null, null, mrApp.settings.guestNumber))
 
     val profileStats: StateFlow<ProfileStats> = combine(mrApp.settings.puzzleHistory, mrApp.settings.onlineElo, saved) { ph, elo, games ->
         ProfileStats(puzzleRating = ph.elo, puzzleProvisional = ph.attempts < PuzzleRating.PROVISIONAL, onlineRating = elo,
@@ -376,6 +376,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         AppLanguage.current = mrApp.settings.language.value
         val d = mrApp.settings.readBotDefaults()
         play.newGame(if (d.saved) d.color.resolve() else Side.WHITE, d.elo)
+        mrApp.settings.openGame(PlayMode.BOT.name)?.let(play::resume)
+        mrApp.settings.openGame(PlayMode.TWO_PLAYER.name)?.let(twoPlayer::resume)
         activate()
         viewModelScope.launch {
             // Defaults saved by 1.6 or earlier live in DataStore: copy them over once.
@@ -434,6 +436,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (appVisible == v) return
         appVisible = v
         activate()
+        if (!v) {
+            // Android may close the app from here on without another word.
+            mrApp.settings.keepGame(PlayMode.BOT.name, play.keep())
+            mrApp.settings.keepGame(PlayMode.TWO_PLAYER.name, twoPlayer.keep())
+        }
         if (v) {
             progressSync.requestSync()
             mrApp.quota.refresh() // a new day may have begun

@@ -188,6 +188,9 @@ class PiperVoice(
     }
 }
 
+/** A quarter of a second, or more if the phone asks for it. Always whole 16-bit samples: Android refuses an odd size. */
+internal fun speakerBufferBytes(minimum: Int, rate: Int): Int = maxOf(minimum, rate / 4 * 2)
+
 /** Streams to the media volume and lowers other apps' sound meanwhile. */
 private class SpeakerSink(context: Context, private val rate: Int) : AudioSink {
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
@@ -195,7 +198,7 @@ private class SpeakerSink(context: Context, private val rate: Int) : AudioSink {
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attributes).build()
     private val track = AudioTrack.Builder().setAudioAttributes(attributes)
         .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-        .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT), rate / 2))
+        .setBufferSizeInBytes(speakerBufferBytes(AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT), rate))
         .setTransferMode(AudioTrack.MODE_STREAM).build()
     private var written = 0
     private var closed = false

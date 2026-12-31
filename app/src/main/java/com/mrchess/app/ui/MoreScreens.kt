@@ -87,7 +87,7 @@ fun MoreScreen(username: String, savedGames: Int, signIn: (() -> Unit)?, vm: Mai
             add(MenuRow("Profile", "@$username · stats, history and friends", Icons.Filled.AccountCircle) { vm.openProfile() })
             add(MenuRow("Leaderboard", "The best rated Mr. Chess players", Icons.Filled.Leaderboard) { vm.go(Screen.LEADERBOARD) })
             add(MenuRow("Import", "Chess.com, Lichess, PGN or screenshot", Icons.Filled.FileOpen) { vm.go(Screen.IMPORT) })
-            add(MenuRow("Review", if (savedGames == 0) "Go through your games with the engine" else "$savedGames saved games to go through", Icons.Filled.Analytics) { vm.go(Screen.REVIEW) })
+            add(MenuRow("Review", if (savedGames == 0) "Go through your games with the engine" else if (savedGames == 1) "1 saved game to go through" else "$savedGames saved games to go through", Icons.Filled.Analytics) { vm.go(Screen.REVIEW) })
             if (signIn != null) add(MenuRow("Sign in to back up", "Keep your games when you change phones", Icons.Filled.CloudUpload, onClick = signIn))
         }))
         MenuCard(MenuGroup("Preferences & info", listOf(

@@ -67,7 +67,15 @@ class GameClock private constructor(
         return GameClock(preset, turns.take(p + 1), if ((plies - p) % 2 == 0) toMove else toMove.opposite, if (p == 0) null else since?.let { now })
     }
 
+    /** All times as text, standing still at [now], for [decode] after the app was closed. */
+    fun encode(now: Long): String = paused(now).let { c -> "${preset.id};${toMove.name};" + c.turns.joinToString(",") { "${it.first}:${it.second}" } }
+
     companion object {
+        fun decode(text: String): GameClock? = runCatching {
+            val (id, side, times) = text.split(';')
+            GameClock(ClockPreset.byId(id)!!, times.split(',').map { t -> t.split(':').let { it[0].toLong() to it[1].toLong() } }, Side.valueOf(side), null)
+        }.getOrNull()
+
         /** "9:58", "1:02:03", and tenths under ten seconds: "0:07.4". Rounded up, so 0:00 means out of time. */
         fun format(ms: Long): String {
             if (ms <= 0) return "0:00"

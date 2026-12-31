@@ -40,7 +40,7 @@ class MoveHintsSettingTest {
         awaitText("Skip") // the walkthrough of a first launch
         compose.onNodeWithText("Skip").performClick()
         awaitText("New Game")
-        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithContentDescription("More options").performClick()
         compose.waitForIdle() // the sheet slides in
         compose.onNodeWithText("Show Move Hints").performScrollTo().assertIsDisplayed()
         compose.waitForIdle()

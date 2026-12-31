@@ -75,10 +75,10 @@ object Profile {
     private val ALLOWED = Regex("^[A-Za-z0-9_]{3,20}$")
 
     /** "@deepak_c" style handle from a display name or e-mail; "player" + digits as a last resort. */
-    fun defaultHandle(name: String?, email: String?): String {
+    fun defaultHandle(name: String?, email: String?, guest: Int): String {
         val base = (name?.takeIf { it.isNotBlank() } ?: email?.substringBefore('@') ?: "")
             .lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(20)
-        return if (base.length >= 3) base else "player" + (1000..9999).random()
+        return if (base.length >= 3) base else "player$guest"
     }
 
     /** The cleaned username, or null if it breaks the rules (3–20 letters, digits, underscores). */
@@ -276,7 +276,7 @@ fun Avatar(photoUrl: String?, name: String, size: Dp) {
         val palette = AVATAR_PALETTE
         val color = Color(palette[(name.hashCode() and 0x7fffffff) % palette.size])
         Box(Modifier.size(size).background(color, CircleShape), contentAlignment = Alignment.Center) {
-            Text(name.trim().firstOrNull()?.uppercase() ?: "?", color = MrTokens.BoardInk, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
+            Text(name.trim().removePrefix("@").firstOrNull()?.uppercase() ?: "?", color = MrTokens.BoardInk, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
         }
     }
 }

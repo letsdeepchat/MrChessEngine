@@ -49,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -76,6 +77,8 @@ fun WelcomeScreen(
     onGuest: () -> Unit,
 ) {
     var showEmail by remember { mutableStateOf(false) }
+    // On a small phone every button still fits without scrolling.
+    val short = LocalConfiguration.current.screenHeightDp < 680
     Box(
         Modifier.fillMaxSize().landingBackground(),
     ) {
@@ -88,9 +91,9 @@ fun WelcomeScreen(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(72.dp))
-            MrLogo(112.dp)
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(if (short) 28.dp else 72.dp))
+            MrLogo(if (short) 76.dp else 112.dp)
+            Spacer(Modifier.height(if (short) 12.dp else 24.dp))
             Text("Mr. Chess", color = MrTokens.TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text("Play. Analyze. Master Chess.", color = Muted, fontSize = 17.sp)
@@ -99,8 +102,13 @@ fun WelcomeScreen(
                 "A chess engine up to 3200 Elo, fully offline",
                 "Best move + why, live coach and Engine Review",
                 "Grandmaster puzzles with your Elo estimate",
-            ).forEach { Text("•  $it", color = MrTokens.TextPrimary, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) }
-            Spacer(Modifier.height(40.dp))
+            ).forEach {
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                    Text("•", color = MrTokens.TextPrimary, fontSize = 14.sp, modifier = Modifier.width(14.dp))
+                    Text(it, color = MrTokens.TextPrimary, fontSize = 14.sp)
+                }
+            }
+            Spacer(Modifier.height(if (short) 16.dp else 40.dp))
             GradientButton(onGoogle, Modifier.fillMaxWidth(), enabled = !busy && cloudAvailable) {
                 Box(Modifier.size(28.dp).background(MrTokens.WhiteChip, CircleShape), contentAlignment = Alignment.Center) { GoogleG(18.dp) }
                 Spacer(Modifier.width(ButtonIconGap)); ButtonLabel("Continue with Google")

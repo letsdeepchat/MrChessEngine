@@ -91,7 +91,7 @@ class StructureTest(private val qualifiers: String, private val font: Float) {
     @Test fun menuAndSettingsAreTheSameSwitches() = app { app ->
         val vm = app.vm
         vm.setLiveCoach(false); vm.setShowMoveAccuracy(true); app.settle() // stored by an earlier run in this JVM
-        app.clickDescribed("More"); app.shotDialog("menu-play")
+        app.clickDescribed("More options"); app.shotDialog("menu-play")
         for (row in listOf("Game Summary", "Move timer", "Fast / Blitz", "Show Move Hints", "Move predictions", "Show Move Accuracy", "Live coach", "Board theme", "Board sounds", "Profile", "About & licenses")) assertTrue(row, app.has(row))
         app.click("Show Move Accuracy"); app.click("Live coach"); app.click("Deep Thinking")
         assertFalse(vm.showMoveAccuracy.value)

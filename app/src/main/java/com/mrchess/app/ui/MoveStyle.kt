@@ -3,8 +3,10 @@ package com.mrchess.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -61,7 +63,7 @@ enum class MoveStyle(val id: String, val label: String, val note: String, val ma
 val LocalMoveStyle = staticCompositionLocalOf { MoveStyle.DEFAULT }
 
 /** Board & audio → Move style: tap one and the small board plays three moves with it. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MoveStyleSheet(current: MoveStyle, onPick: (MoveStyle) -> Unit, onDismiss: () -> Unit) {
     val line = remember {
@@ -75,21 +77,21 @@ fun MoveStyleSheet(current: MoveStyle, onPick: (MoveStyle) -> Unit, onDismiss: (
         for (i in line.indices) { ply = i; delay(if (i == 0) 250 else 700) }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MrTokens.BgCanvas) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("Move style"), style = MaterialTheme.typography.titleLarge)
             Text("For every board: Play Bot, Two Player, Play Online, Live, puzzles, lessons and review.", style = MaterialTheme.typography.bodySmall, color = MrTokens.TextSecondary)
             ChessBoard(line[ply].first, Modifier.widthIn(max = 220.dp).align(Alignment.CenterHorizontally), lastMove = line[ply].second, moveStyle = shown)
-            FlowRow(maxItemsInEachRow = 2, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (s in MoveStyle.entries) {
+            for (pair in MoveStyle.entries.chunked(2)) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (s in pair) {
                     val on = s == current
                     Surface(
-                        Modifier.weight(1f).fillMaxRowHeight().selectable(on, role = Role.RadioButton) { shown = s; plays++; onPick(s) },
+                        Modifier.weight(1f).fillMaxHeight().selectable(on, role = Role.RadioButton) { shown = s; plays++; onPick(s) },
                         shape = RoundedCornerShape(14.dp), color = if (on) MrTokens.BgElevated else MrTokens.BgSurface,
                         border = if (on) BorderStroke(2.dp, MrTokens.AccentPrimary) else MrTokens.CardBorder,
                     ) {
                         Column(Modifier.heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
                             Text(tr(s.label), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text(s.note, style = MaterialTheme.typography.bodySmall, color = MrTokens.TextSecondary, minLines = 2)
+                            Text(s.note, style = MaterialTheme.typography.bodySmall, color = MrTokens.TextSecondary)
                         }
                     }
                 }

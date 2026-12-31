@@ -27,6 +27,34 @@ class ColdStartTest {
         }
     }
 
+    /** Android may close the app in the background at any time: the running games and a guest's name are there afterwards. */
+    @Test fun aRunningGameSurvivesTheAppBeingClosed() {
+        val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("mrchess_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putInt("default_bot_elo", 1500).putString("default_bot_color", "WHITE").commit()
+        fun start() = Robolectric.buildActivity(MainActivity::class.java).setup().let { it to ViewModelProvider(it.get())[MainViewModel::class.java] }
+        val (first, vm) = start()
+        vm.play.newGame(Side.BLACK, 1800)
+        waitUntil { vm.play.state.value.timeline.nodes.size == 1 && !vm.play.state.value.engineThinking }
+        for (m in listOf("e2e4", "c7c5")) vm.twoPlayer.playUci(m)
+        val name = vm.username.value
+        val moves = vm.play.state.value.timeline.nodes.map { it.uci }
+        first.pause().stop()
+
+        val (second, again) = start()
+        again.play.state.value.let { st ->
+            assertEquals(moves, st.timeline.nodes.map { it.uci })
+            assertEquals(Side.BLACK, st.userSide); assertEquals(1800, st.elo); assertEquals(true, st.flipped)
+        }
+        assertEquals(listOf("e2e4", "c7c5"), again.twoPlayer.state.value.timeline.nodes.map { it.uci })
+        assertEquals("the chess clocks go on where they stood", true, again.twoPlayer.clock.value?.let { it.whiteMs in 590_000..600_000 })
+        assertEquals(name, again.username.value)
+
+        // A finished game is not brought back.
+        again.play.resign()
+        second.pause().stop()
+        assertEquals(null, prefs.getString("open_game_BOT", null))
+    }
+
     @Test fun botPlaysItsFirstMoveAsWhiteRightAfterLaunch() {
         ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("mrchess_prefs", Context.MODE_PRIVATE)
             .edit().putInt("default_bot_elo", 1500).putString("default_bot_color", "BLACK").commit()

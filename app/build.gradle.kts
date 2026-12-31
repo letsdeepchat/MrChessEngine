@@ -38,14 +38,15 @@ android {
         applicationId = "com.mrchess.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "1.21.0"
+        versionCode = 32
+        versionName = "1.21.1"
         buildConfigField("boolean", "CLOUD_SYNC", cloudSyncEnabled.toString())
         buildConfigField("String", "WEB_CLIENT_ID", "\"$webClientId\"")
         // Sent in the User-Agent of Chess.com and Lichess imports, so the sites can reach the maker of the app.
         buildConfigField("String", "API_CONTACT", "\"${config("MRCHESS_API_CONTACT").ifEmpty { "https://play.google.com/store/apps/details?id=com.mrchess.app" }}\"")
         // Stockfish is built for arm64 only (see scripts/build_stockfish_android.sh).
-        ndk { abiFilters += "arm64-v8a" }
+        // -Pmrchess.abi=x86_64 makes a build for emulators, with an engine for that processor in jniLibs/x86_64.
+        ndk { abiFilters += (findProperty("mrchess.abi") as String?) ?: "arm64-v8a" }
     }
 
     signingConfigs {

@@ -82,7 +82,8 @@ fun LiveTvScreen(st: TvUiState, c: LiveTvController, menu: List<MenuGroup>, bann
     BoardScaffold(
         header = {
             ScreenHeader("Live", menu = menu) {
-                Surface(color = MrTokens.SemanticCrimson, contentColor = MrTokens.OnAccent, shape = RoundedCornerShape(50)) {
+                // Never "LIVE" over a board that has stopped moving.
+                if (frame != null && !st.connecting && st.error == null) Surface(color = MrTokens.SemanticCrimson, contentColor = MrTokens.OnAccent, shape = RoundedCornerShape(50)) {
                     Text("LIVE", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                 }
                 IconButton(onClick = c::flip) { Icon(Icons.Filled.SwapVert, "Flip board") }

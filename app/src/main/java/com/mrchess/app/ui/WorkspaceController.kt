@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 enum class SessionMode { PLAY_AI, TWO_PLAYER, IMPORT_ANALYSIS, POST_GAME_REVIEW }
 
@@ -498,6 +499,36 @@ class WorkspaceController(
         reschedule()
     }
 
+    /**
+     * The running game as text, so it is still there after Android has closed the app in the background; null when
+     * there is nothing to keep. Chess clocks stand still in the background, so their times are kept as they are.
+     */
+    fun keep(): String? {
+        val t = s.timeline.toEnd()
+        if (t.nodes.isEmpty() || t.result != GameResult.ONGOING) return null
+        return JSONObject().put("fen", t.startFen).put("moves", t.nodes.joinToString(" ") { it.uci }).put("tags", JSONObject(t.tags))
+            .put("side", s.userSide.name).put("player1", s.player1Side.name).put("elo", s.elo).put("paused", s.paused).put("clock", chessClock.value?.encode(now())).toString()
+    }
+
+    /** Puts a game from [keep] back on the board. Text that can't be read changes nothing. */
+    fun resume(kept: String) {
+        val o = runCatching { JSONObject(kept) }.getOrNull() ?: return
+        val t = runCatching {
+            val tags = o.getJSONObject("tags").let { j -> j.keys().asSequence().associateWith { k -> j.getString(k) } }
+            o.getString("moves").split(' ').fold(GameTimeline(o.getString("fen"), tags = tags)) { g, uci -> g.play(Move.fromUci(uci)) }
+        }.getOrNull() ?: return
+        if (s.mode == SessionMode.TWO_PLAYER) {
+            newTwoPlayerGame(Side.valueOf(o.getString("player1")))
+            load(t); setTwoPlayerView(s.twoPlayerView)
+            chessClock.value = o.optString("clock").let(GameClock::decode)?.takeIf { it.plies == t.nodes.size }
+            _state.update { it.copy(paused = o.optBoolean("paused") && chessClock.value != null) }
+            runClock()
+        } else {
+            newGame(Side.valueOf(o.getString("side")), o.getInt("elo"))
+            load(t)
+        }
+    }
+
     /** New 2 Player game; [player1] is the colour of the player at the bottom edge. */
     fun newTwoPlayerGame(player1: Side = s.player1Side) {
         val t = GameTimeline(tags = mapOf(
@@ -688,13 +719,15 @@ class WorkspaceController(
 
     fun toggleLiveCoach() {
         val on = !s.liveCoach
+        // Out of free reviews: say so, instead of a switch that goes on and never speaks.
+        if (on && s.timeline.nodes.isNotEmpty() && !openInsights()) { onLocked(); return }
         applyLiveCoach(on)
         setCoach(on)
     }
 
     private fun applyLiveCoach(on: Boolean) {
         if (s.liveCoach == on) return
-        _state.update { it.copy(liveCoach = on, cardOpen = on || it.cardOpen) }
+        _state.update { it.copy(liveCoach = on, cardOpen = on) }
         reschedule()
     }
 

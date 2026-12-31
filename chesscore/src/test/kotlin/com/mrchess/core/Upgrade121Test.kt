@@ -35,6 +35,14 @@ class Upgrade121Test {
         assertEquals(1, back.plies); assertFalse(c.backTo(0, 700_000).running)
     }
 
+    @Test fun clockSurvivesTheAppBeingClosed() {
+        val c = GameClock(ClockPreset.BLITZ_3_2).moved(1_000).moved(11_000)
+        val back = GameClock.decode(c.encode(16_000))!!
+        assertFalse(back.running); assertEquals(2, back.plies); assertEquals(Side.WHITE, back.toMove)
+        assertEquals(175_000, back.left(Side.WHITE, 999)); assertEquals(172_000, back.left(Side.BLACK, 999))
+        assertEquals(null, GameClock.decode("")); assertEquals(null, GameClock.decode("3+2;WHITE;x"))
+    }
+
     @Test fun clockTextAndTimeouts() {
         assertEquals(listOf("0:00", "0:00.1", "0:09.9", "0:10", "1:00", "10:00", "1:00:01"), listOf(0L, 40L, 9_900L, 9_950L, 59_001L, 600_000L, 3_600_001L).map(GameClock::format))
         assertEquals("0-1", GameClock.timeoutTags(Side.WHITE, Position.start())["Result"])

@@ -410,7 +410,7 @@ private fun DrillActionBar(vararg rows: List<DrillAction>) {
 @Composable
 private fun Feedback(st: LearnUiState, text: String, modifier: Modifier = Modifier, compact: Boolean = false) {
     Surface(
-        color = when (st.good) { true -> MrTokens.tonal(MrTokens.SemanticEmerald); false -> MrTokens.tonal(MrTokens.SemanticCrimson); null -> MrTokens.BgElevated },
+        color = when (st.good) { true -> MrTokens.wash(MrTokens.SemanticEmerald); false -> MrTokens.wash(MrTokens.SemanticCrimson); null -> MrTokens.BgElevated },
         contentColor = when (st.good) { true -> MrTokens.SemanticEmerald; false -> MrTokens.SemanticCrimson; null -> MaterialTheme.colorScheme.onSurfaceVariant },
         shape = RoundedCornerShape(10.dp),
         modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp),

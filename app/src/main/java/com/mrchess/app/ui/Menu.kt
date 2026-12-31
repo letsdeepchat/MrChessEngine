@@ -91,7 +91,7 @@ internal fun List<MenuGroup>.withMatchRows(own: List<MenuRow>): List<MenuGroup> 
 @Composable
 internal fun OverflowMenu(groups: List<MenuGroup>) {
     var open by remember { mutableStateOf(false) }
-    IconButton(onClick = { open = true }, Modifier.tourSpot(TourSpot.MENU)) { Icon(Icons.Filled.MoreVert, tr("More")) }
+    IconButton(onClick = { open = true }, Modifier.tourSpot(TourSpot.MENU)) { Icon(Icons.Filled.MoreVert, "More options") }
     if (open) MenuSheet(groups) { open = false }
 }
 
@@ -153,7 +153,7 @@ private fun MenuRowView(r: MenuRow, onAction: () -> Unit) {
                 tr(r.title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (r.destructive) MrTokens.SemanticCrimson else MrTokens.TextPrimary,
             )
-            Text(r.subtitle, style = MaterialTheme.typography.bodySmall, color = MrTokens.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(r.subtitle, style = MaterialTheme.typography.bodySmall, color = MrTokens.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         when {

@@ -81,6 +81,15 @@ class CoachVoiceTest {
         return shadowOf(tts).spokenTextList.toList()
     }
 
+    /** 22 050 Hz used to give an odd buffer, and every downloaded voice fell silent for the phone's own. */
+    @Test fun `the loudspeaker buffer holds whole samples`() {
+        for (rate in listOf(16_000, 22_050, 24_000, 44_100, 48_000)) for (minimum in listOf(-1, 3_528, 14_112)) {
+            val size = com.mrchess.app.audio.speakerBufferBytes(minimum, rate)
+            org.junit.Assert.assertEquals("$rate Hz", 0, size % 2)
+            org.junit.Assert.assertTrue(size >= minimum && size >= rate / 2 - 1)
+        }
+    }
+
     @Test fun theOwnVoiceSpeaksAndStops() {
         assumeTrue(program.canExecute() && model.exists())
         val n = narrator(program)

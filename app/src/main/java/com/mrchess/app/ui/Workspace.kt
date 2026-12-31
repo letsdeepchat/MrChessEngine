@@ -96,6 +96,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -133,7 +136,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // Floating cards and the review dialog use the elevated tokens.
-internal val CardBg get() = MrTokens.BgElevated.copy(alpha = 0.97f)
+internal val CardBg get() = MrTokens.BgElevated
 internal val CardBorder get() = MrTokens.BorderSubtle
 internal val CardText get() = MrTokens.TextPrimary
 internal val CardMuted get() = MrTokens.TextSecondary
@@ -332,9 +335,10 @@ fun UnifiedChessWorkspace(
         }
 
         // ---- overlay layer (never affects layout) ----
-        if (st.cardOpen) {
+        // Only while it has something to say, and below the mode tabs so they stay in reach.
+        if (st.cardOpen && (st.inspecting || hint != null || st.hintLoading)) {
             val maxCard = maxOf(maxHeight * 0.42f, 220.dp)
-            Box(Modifier.fillMaxWidth().padding(top = HeaderH + 4.dp, start = 10.dp, end = 10.dp)) {
+            Box(Modifier.fillMaxWidth().padding(top = HeaderH + (if (hooks.topSlot != null) TabsH else 0.dp) + 4.dp, start = 10.dp, end = 10.dp)) {
                 CoachCard(st, c, narrator, speaking, Modifier.heightIn(max = maxCard))
             }
         }
@@ -878,9 +882,14 @@ private fun ModeBar(st: WorkspaceState, c: WorkspaceController, hooks: Workspace
             else -> Text("Analysis board", style = MaterialTheme.typography.labelLarge)
         }
         Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
-        Text(tr("Live coach"), style = MaterialTheme.typography.labelLarge, maxLines = 1)
-        Spacer(Modifier.width(8.dp))
-        MrSwitch(checked = st.liveCoach, onCheckedChange = { c.toggleLiveCoach() })
+        Row(
+            Modifier.fillMaxHeight().toggleable(st.liveCoach, role = Role.Switch) { c.toggleLiveCoach() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(tr("Live coach"), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Spacer(Modifier.width(8.dp))
+            MrSwitch(checked = st.liveCoach, onCheckedChange = null)
+        }
     }
 }
 
@@ -922,8 +931,7 @@ private fun CoachCard(st: WorkspaceState, c: WorkspaceController, narrator: Ches
                 val title = when {
                     node != null -> "${node.san} — ${node.moveQualityBadge?.label ?: "analysing…"}"
                     hint != null -> hint.headline
-                    st.hintLoading -> "Analysing…"
-                    else -> "Coach"
+                    else -> "Analysing…"
                 }
                 Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 2)
                 val evalText = node?.annotation?.evalBeforeWhite?.display() ?: hint?.scoreWhite?.display()
@@ -946,8 +954,7 @@ private fun CoachCard(st: WorkspaceState, c: WorkspaceController, narrator: Ches
                 when {
                     node != null -> InsightBody(node.annotation, node.san)
                     hint != null -> HintBody(hint, st.position, onPlay = { c.playUci(it.uci) }, canPlay = st.canMovePieces)
-                    st.hintLoading -> Text("The engine is analysing at full strength…", color = CardMuted)
-                    else -> Text("Tap “Best move” for the engine’s move and the reasons behind it.", color = CardMuted)
+                    else -> Text("The engine is analysing at full strength…", color = CardMuted)
                 }
             }
         }
@@ -1064,7 +1071,7 @@ internal fun SummaryDialog(st: WorkspaceState, c: WorkspaceController, hooks: Wo
                 SectionTitle("Move classifications")
                 Row {
                     Spacer(Modifier.weight(1.4f))
-                    for (side in Side.entries) Text(st.timeline.tags[side.label] ?: side.label, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    for (side in Side.entries) Text(st.timeline.tags[side.label] ?: side.label, Modifier.weight(1f).padding(end = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 for (q in MoveQuality.SUMMARY) {
                     Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1273,8 +1280,12 @@ fun NewGameDialog(initialElo: Int, initialColor: SideChoice, onDismiss: () -> Un
                     Text("Set as default Elo level and colour", style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SideChoice.entries.forEach { ch -> MrChip(color == ch, { color = ch }, { Text(ch.label, maxLines = 1) }, Modifier.heightIn(min = 48.dp)) }
+                Text("You play", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SideChoice.entries.forEach { ch ->
+                        MrChip(color == ch, { color = ch }, { Text(ch.label.removePrefix("Play "), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1) }, Modifier.weight(1f).heightIn(min = 48.dp))
+                    }
                 }
             }
         },

@@ -26,11 +26,13 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -38,11 +40,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -72,6 +76,19 @@ private val MinBoard = 160.dp
 private val HandleH = 24.dp
 /** px/s: a flick faster than this decides which way the panel goes. */
 private const val SETTLE_SPEED = 300f
+
+/**
+ * On a small phone (360 × 640 dp with a button bar) the rows around the board leave it little room, so
+ * everything is drawn up to 15 % smaller there and the board gains that space. Never with a large font.
+ */
+@Composable
+internal fun FitSmallPhone(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val conf = LocalConfiguration.current
+    val h = conf.screenHeightDp
+    val scale = if (h in 480 until 620 && conf.screenWidthDp < h && density.fontScale <= 1.1f) (h / 668f).coerceIn(0.85f, 1f) else 1f
+    CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale), content = content)
+}
 
 /** One status row above the board; it grows with the font, the same on every screen. */
 internal fun Density.statusRowHeight(): Dp = 24.dp * fontScale.coerceAtLeast(1f)
@@ -194,8 +211,9 @@ private fun Panel(state: PanelState, content: @Composable ColumnScope.() -> Unit
     val list = rememberScrollState()
     val lifted by remember { derivedStateOf { state.lift > state.max / 2 && state.lift > 0f } }
     val turn by animateFloatAsState(if (lifted) 180f else 0f, label = "panelChevron")
-    // Typing into a field of the panel needs room above the keyboard.
-    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // Typing into a field of the panel needs room above the keyboard; a field above the board does not.
+    var focused by remember { mutableStateOf(false) }
+    val typing = focused && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     LaunchedEffect(typing) { if (typing) state.settle(true) }
     Surface(color = MrTokens.BgCanvas, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().imePadding()) {
@@ -211,7 +229,7 @@ private fun Panel(state: PanelState, content: @Composable ColumnScope.() -> Unit
                     Modifier.size(44.dp, 20.dp).background(AccentBrush, RoundedCornerShape(50)), contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp).rotate(turn), tint = MrTokens.OnGradient) }
             }
-            Column(Modifier.fillMaxWidth().weight(1f).nestedScroll(state.scroll).verticalScroll(list), content = content)
+            Column(Modifier.fillMaxWidth().weight(1f).onFocusChanged { focused = it.hasFocus }.nestedScroll(state.scroll).verticalScroll(list), content = content)
         }
     }
 }
